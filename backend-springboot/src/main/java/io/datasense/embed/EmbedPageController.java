@@ -33,9 +33,14 @@ public class EmbedPageController {
     private final EmbedRepository repo;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public EmbedPageController(EmbedService service, EmbedRepository repo) {
+    /** Carpeta del frontend (local: ../frontend; en Docker: /app/frontend). */
+    private final String frontendDir;
+
+    public EmbedPageController(EmbedService service, EmbedRepository repo,
+                               @org.springframework.beans.factory.annotation.Value("${datasense.frontend-dir:../frontend}") String frontendDir) {
         this.service = service;
         this.repo = repo;
+        this.frontendDir = frontendDir;
     }
 
     @GetMapping(value = "/embed/{token}", produces = MediaType.TEXT_HTML_VALUE + ";charset=UTF-8")
@@ -55,7 +60,7 @@ public class EmbedPageController {
 
         String html;
         try {
-            html = Files.readString(Path.of("../frontend/pages/embed.html"), StandardCharsets.UTF_8);
+            html = Files.readString(Path.of(frontendDir, "pages", "embed.html"), StandardCharsets.UTF_8);
         } catch (Exception ex) {
             return error(500, "No se encontró la plantilla de embedding.", origins);
         }

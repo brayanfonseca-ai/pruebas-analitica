@@ -1,0 +1,27 @@
+# PROTHEO en Docker, accesible desde la red local.
+#
+#   docker compose up -d --build      # construir y arrancar
+#   docker compose logs -f protheo    # ver el registro
+#   docker compose down               # detener (los datos se conservan)
+#
+# Abre http://<IP-de-este-equipo>:8080/pages/index.html desde cualquier equipo de la red.
+
+services:
+  protheo:
+    build: .
+    image: protheo:latest
+    container_name: protheo
+    restart: unless-stopped
+    ports:
+      # 0.0.0.0 = escucha en todas las interfaces: la red local puede entrar.
+      # Cambia el primer número si el 8080 ya está ocupado en este equipo (p. ej. "8090:8080").
+      - "0.0.0.0:${PROTHEO_PORT:-8080}:8080"
+    volumes:
+      # Datos: los mismos que usa el proyecto local (apps, hojas, usuarios, tablas cargadas).
+      - ./backend-springboot/data:/data
+      # Credenciales de AWS (Bedrock para la IA, S3 y Athena), solo lectura.
+      - ${USERPROFILE:-~}/.aws:/home/app/.aws:ro
+    environment:
+      DATASENSE_AI_REGION: ${DATASENSE_AI_REGION:-us-east-2}
+      DATASENSE_AI_PROFILE: ${DATASENSE_AI_PROFILE:-default}
+      TZ: America/Bogota

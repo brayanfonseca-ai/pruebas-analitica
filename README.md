@@ -64,6 +64,25 @@ $env:JAVA_HOME="C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot"
 Abre **http://localhost:8080/** (puerto 8080). Detener con **Ctrl+C**. Tras cambios en el
 frontend basta **Ctrl+F5**; los cambios en Java requieren reiniciar.
 
+## Arrancar con Docker (accesible en la red local)
+
+Requiere Docker Desktop. Desde la raíz del repositorio:
+
+```powershell
+docker compose up -d --build     # construir y arrancar
+docker compose logs -f protheo   # ver el registro
+docker compose down              # detener (los datos se conservan)
+```
+
+- Desde cualquier equipo de la misma red: **http://\<IP-de-este-equipo\>:8080/pages/index.html** (la IP sale con `ipconfig`).
+- **Datos**: el contenedor usa `backend-springboot/data` (los mismos que el modo local). No corras el modo local y Docker a la vez: comparten puerto y base de datos.
+- **AWS** (IA, S3, Athena): se monta `%USERPROFILE%\.aws` en solo lectura.
+- **Otro puerto**: `$env:PROTHEO_PORT=8090; docker compose up -d`.
+- **Firewall de Windows**: si otros equipos no entran, permite el puerto una vez (PowerShell como administrador):
+  `New-NetFirewallRule -DisplayName "PROTHEO 8080" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private`.
+- Rutas configurables por variable: `DATASENSE_DB_PATH`, `DATASENSE_DATA_DIR`, `DATASENSE_FRONTEND_DIR`.
+- El frontend va dentro de la imagen: tras cambiarlo, `docker compose up -d --build`.
+
 ## Apariencia: modo claro / oscuro
 
 Identidad visual propia «Neon Grid»: marco oscuro con línea de neón, fondo con rejilla y

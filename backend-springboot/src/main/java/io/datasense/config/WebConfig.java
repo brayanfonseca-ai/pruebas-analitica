@@ -20,9 +20,13 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class WebConfig implements WebMvcConfigurer {
 
     private final AuthInterceptor authInterceptor;
+    /** Carpeta del frontend (local: ../frontend; en Docker: /app/frontend). */
+    private final String frontendDir;
 
-    public WebConfig(AuthInterceptor authInterceptor) {
+    public WebConfig(AuthInterceptor authInterceptor,
+                     @org.springframework.beans.factory.annotation.Value("${datasense.frontend-dir:../frontend}") String frontendDir) {
         this.authInterceptor = authInterceptor;
+        this.frontendDir = frontendDir;
     }
 
     @Override
@@ -35,7 +39,7 @@ public class WebConfig implements WebMvcConfigurer {
         // setCachePeriod(0) + sin resourceChain: el navegador siempre recibe la
         // última versión del frontend (evita ver una página cacheada/antigua).
         registry.addResourceHandler("/**")
-                .addResourceLocations("file:../frontend/")
+                .addResourceLocations("file:" + (frontendDir.endsWith("/") ? frontendDir : frontendDir + "/"))
                 .setCachePeriod(0)
                 .resourceChain(false);
     }

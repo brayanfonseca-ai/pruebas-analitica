@@ -1,0 +1,18 @@
+# Solo entran a la imagen backend-springboot (pom + src) y frontend.
+.git
+.kiro
+.agents
+docs
+samples
+mcp-server
+**/node_modules
+backend-springboot/target
+backend-springboot/data
+docker-data
+*.db
+*.log
+.env
+.env.*
+**/credentials
+*.pem
+*.key

@@ -15,8 +15,10 @@ spring:
 # Base de datos SQLite local (archivo junto al proyecto). Mismo enfoque que el
 # backend Python: una sola fuente de verdad para apps, tablas, hojas y colecciones.
 datasense:
-  db-path: ./data/datasense.db
-  data-dir: ./data
+  # Rutas configurables por variable de entorno (Docker usa /data y /app/frontend).
+  db-path: ${DATASENSE_DB_PATH:./data/datasense.db}
+  data-dir: ${DATASENSE_DATA_DIR:./data}
+  frontend-dir: ${DATASENSE_FRONTEND_DIR:../frontend}
   # Conexiones de datos reales (S3, Athena, JDBC, HTTP). Límites configurables.
   connections:
     row-limit: ${DATASENSE_CONN_ROW_LIMIT:1000}
