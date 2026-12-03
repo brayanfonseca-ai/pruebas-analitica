@@ -14,6 +14,7 @@ Plataforma de analítica de datos **estilo Qlik Sense**, local y autocontenida: 
 | [`glosario.md`](./glosario.md) | Términos del dominio (app, hoja, dimensión, medida, modelo lógico…). |
 | [`diagramas.md`](./diagramas.md) | Diagramas de flujo (carga de datos, consulta asociativa, IA, informes, MCP). |
 | [`api-referencia.md`](./api-referencia.md) | Catálogo de endpoints REST del backend. |
+| [`base-de-datos.md`](./base-de-datos.md) | PostgreSQL + Prisma: esquema, migraciones, usuarios, importación desde SQLite, respaldos. |
 | **Módulos** | |
 | [`modulos/00-login-hub.md`](./modulos/00-login-hub.md) | Login, Inicio, Catálogo, Crear. |
 | [`modulos/21-cuaderno-analisis.md`](./modulos/21-cuaderno-analisis.md) | Cuaderno de análisis (SQL, perfil, Pareto/ABC, correlación, atípicos, notas) y Analizar como galería de cuadernos. |
@@ -38,13 +39,18 @@ Plataforma de analítica de datos **estilo Qlik Sense**, local y autocontenida: 
 
 ## Cómo correr (resumen)
 
-**Backend (Spring Boot, Java 21):**
+**Todo con Docker (recomendado):** PostgreSQL, migraciones Prisma y aplicación.
 ```powershell
-$env:JAVA_HOME="C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot"
-& "C:\Users\brayan.fonseca\tools\apache-maven-3.9.9\bin\mvn.cmd" `
-  -f ".\backend-springboot\pom.xml" -q -DskipTests spring-boot:run
+copy .env.example .env      # y pon contraseñas propias (solo la primera vez)
+docker compose up -d --build
 ```
-Sirve el frontend y la API en **http://localhost:8080**.
+Sirve el frontend y la API en **http://localhost:8080**. Detalle en [`base-de-datos.md`](./base-de-datos.md).
+
+**Backend en local (Spring Boot, Java 21)** contra el PostgreSQL de Docker (`docker compose up -d postgres db-migrate`):
+```powershell
+$env:DATASENSE_DB_PASSWORD="<APP_DB_PASSWORD de .env>"
+mvn -f .\backend-springboot\pom.xml -q -DskipTests spring-boot:run
+```
 
 **Frontend:** vanilla JS/ESM en `frontend/` (`pages/`, `css/`, `js/`), servido por el propio backend (no requiere build). Las páginas se abren en `http://localhost:8080/pages/<pagina>.html`. Tras cambios, **Ctrl+F5** para recargar sin caché.
 

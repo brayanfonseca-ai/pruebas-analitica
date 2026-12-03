@@ -14,7 +14,7 @@ import java.util.Map;
  * Capa de "preparación visual de datos" (field overrides) por tabla: renombrar,
  * forzar tipo u ocultar columnas sin escribir script. Los overrides se aplican
  * al servir la tabla (ver {@link io.datasense.web.DataController}) y persisten en
- * SQLite.
+ * PostgreSQL (tabla field_overrides).
  */
 @RestController
 @RequestMapping("/api/v1/apps/{appId}/tables/{tableId}/field-overrides")

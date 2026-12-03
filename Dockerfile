@@ -1,8 +1,8 @@
 # PROTHEO · imagen de la aplicación (backend Spring Boot + frontend estático).
 #
 # Etapa 1: compila el backend con Maven (Java 21).
-# Etapa 2: solo el JRE, el .jar y el frontend. Los datos (SQLite y tablas) viven en /data,
-#          que se monta como volumen para que no se pierdan al recrear el contenedor.
+# Etapa 2: solo el JRE, el .jar y el frontend. Los metadatos viven en PostgreSQL (servicio «postgres»);
+#          los CSV de las tablas cargadas, en /data, que se monta como volumen.
 
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /src
@@ -23,8 +23,7 @@ WORKDIR /app
 COPY --from=build --chown=app:app /src/app.jar /app/app.jar
 COPY --chown=app:app frontend /app/frontend
 
-ENV DATASENSE_DB_PATH=/data/datasense.db \
-    DATASENSE_DATA_DIR=/data \
+ENV DATASENSE_DATA_DIR=/data \
     DATASENSE_FRONTEND_DIR=/app/frontend \
     JAVA_OPTS="-XX:MaxRAMPercentage=75 -Dfile.encoding=UTF-8 -Duser.timezone=America/Bogota"
 

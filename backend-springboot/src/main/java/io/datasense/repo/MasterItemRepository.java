@@ -55,10 +55,10 @@ public class MasterItemRepository {
     public List<Map<String, Object>> list(String appId, String kind) {
         if (kind != null && !kind.isBlank()) {
             return jdbc.query("SELECT " + COLS + " FROM master_items WHERE app_id = ? AND kind = ? "
-                    + "ORDER BY kind, name COLLATE NOCASE", mapRow, appId, kind);
+                    + "ORDER BY kind, LOWER(name)", mapRow, appId, kind);
         }
         return jdbc.query("SELECT " + COLS + " FROM master_items WHERE app_id = ? "
-                + "ORDER BY kind, name COLLATE NOCASE", mapRow, appId);
+                + "ORDER BY kind, LOWER(name)", mapRow, appId);
     }
 
     public Optional<Map<String, Object>> get(String id) {
@@ -133,8 +133,11 @@ public class MasterItemRepository {
 
     private void addVersion(String id, int version, String name, String expression, String description,
                             String message, String author, String at) {
-        jdbc.update("INSERT OR REPLACE INTO master_item_versions (item_id, version, name, expression, description, message, author_name, created_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, version, name, expression, description, message == null ? "" : message, author, at);
+        jdbc.update("INSERT INTO master_item_versions (item_id, version, name, expression, description, message, author_name, created_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                + "ON CONFLICT (item_id, version) DO UPDATE SET name = excluded.name, expression = excluded.expression, "
+                + "description = excluded.description, message = excluded.message, author_name = excluded.author_name, created_at = excluded.created_at",
+                id, version, name, expression, description, message == null ? "" : message, author, at);
     }
 
     /** Historial de versiones, la más reciente primero: [{version, name, expression, description, message, author_name, created_at, is_current}]. */

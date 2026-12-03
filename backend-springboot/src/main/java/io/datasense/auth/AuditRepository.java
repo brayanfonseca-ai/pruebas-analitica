@@ -23,9 +23,7 @@ public class AuditRepository {
 
     public AuditRepository(SchemaInitializer schema, JdbcTemplate jdbc) {
         this.jdbc = jdbc;
-        jdbc.execute("CREATE TABLE IF NOT EXISTS security_audit (id TEXT PRIMARY KEY, at TEXT NOT NULL, actor_id TEXT, actor_name TEXT, "
-                + "action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT, target_label TEXT, summary TEXT, detail_json TEXT)");
-        jdbc.execute("CREATE INDEX IF NOT EXISTS ix_security_audit_at ON security_audit(at)");
+        // Tabla security_audit: la crea la migración de Prisma (database/prisma/schema.prisma).
     }
 
     /** Registra un evento. {@code detail} admite listas/mapas (se guarda como JSON). Nunca lanza. */

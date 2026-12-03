@@ -161,7 +161,7 @@ public class ConnectionRepository {
         jdbc.update("DELETE FROM connection_shares WHERE connection_id = ?", connId);
         String now = Ids.now();
         for (String uid : new java.util.LinkedHashSet<>(userIds)) {
-            jdbc.update("INSERT OR IGNORE INTO connection_shares (connection_id, user_id, shared_by, created_at) VALUES (?, ?, ?, ?)",
+            jdbc.update("INSERT INTO connection_shares (connection_id, user_id, shared_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
                     connId, uid, sharedBy, now);
         }
     }

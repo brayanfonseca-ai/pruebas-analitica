@@ -12,11 +12,16 @@ spring:
       max-file-size: 50MB
       max-request-size: 50MB
 
-# Base de datos SQLite local (archivo junto al proyecto). Mismo enfoque que el
-# backend Python: una sola fuente de verdad para apps, tablas, hojas y colecciones.
 datasense:
-  # Rutas configurables por variable de entorno (Docker usa /data y /app/frontend).
-  db-path: ${DATASENSE_DB_PATH:./data/datasense.db}
+  # Base de datos PostgreSQL «protheo». El esquema lo crean las migraciones de Prisma (database/);
+  # el backend entra con el usuario de aplicación (solo lectura/escritura de filas).
+  # La contraseña NUNCA va aquí: llega por DATASENSE_DB_PASSWORD (archivo .env en Docker).
+  db:
+    url: ${DATASENSE_DB_URL:jdbc:postgresql://localhost:5432/protheo}
+    username: ${DATASENSE_DB_USER:protheo_app}
+    password: ${DATASENSE_DB_PASSWORD:}
+    pool-size: ${DATASENSE_DB_POOL:10}
+  # Datos de las tablas cargadas (CSV) y frontend. Docker usa /data y /app/frontend.
   data-dir: ${DATASENSE_DATA_DIR:./data}
   frontend-dir: ${DATASENSE_FRONTEND_DIR:../frontend}
   # Conexiones de datos reales (S3, Athena, JDBC, HTTP). Límites configurables.

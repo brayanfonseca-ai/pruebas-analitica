@@ -4,7 +4,8 @@
 
 PROTHEO es una aplicación **cliente-servidor monolítica local**:
 
-- **Backend**: Spring Boot (Java 21). Expone una API REST bajo `/api/v1/**`, sirve el frontend estático y es la **única fuente de verdad** de los datos (apps, tablas, hojas, modelo, conexiones, modelo lógico). Persiste en **SQLite** (`backend-springboot/data/datasense.db`) y materializa las tablas como **CSV** en `backend-springboot/data/tables/<appId>/<tableId>.csv`.
+- **Backend**: Spring Boot (Java 21). Expone una API REST bajo `/api/v1/**`, sirve el frontend estático y es la **única fuente de verdad** de los datos (apps, tablas, hojas, modelo, conexiones, modelo lógico). Persiste los metadatos en **PostgreSQL** (base `protheo`) y materializa las tablas como **CSV** en `backend-springboot/data/tables/<appId>/<tableId>.csv`.
+- **Base de datos**: PostgreSQL 16. El esquema (46 tablas) lo define y versiona **Prisma** en `database/prisma/schema.prisma`; `prisma migrate deploy` lo aplica. El backend entra con un usuario de solo filas (`protheo_app`) y no crea tablas. Ver [`base-de-datos.md`](./base-de-datos.md).
 - **Frontend**: HTML + CSS + **JavaScript vanilla (ESM)** en la carpeta `frontend/` (`pages/`, `css/`, `js/`), servida por el backend (`WebConfig` apunta a `../frontend/`). La raíz `/` redirige a `/pages/index.html`. No hay framework ni paso de build. Chart.js, jsPDF y SheetJS se cargan por CDN.
 - **IA**: el backend llama a **Amazon Bedrock (Nova Micro)** vía la API Converse, usando un *inference profile* en `us-east-2`. Las credenciales salen de `~/.aws` (DefaultCredentialsProvider); nunca se hardcodean ni llegan al navegador.
 - **MCP**: un servidor aparte en **TypeScript/Node** que expone la plataforma como herramientas para agentes de IA, consumiendo la misma API REST.
@@ -16,10 +17,11 @@ Navegador (vanilla JS/ESM)
 Spring Boot  ───────────────►  Amazon Bedrock (Nova Micro, us-east-2)
   ├─ web/      controladores REST
   ├─ engine/   motor analítico (perfilado, consulta asociativa, conexiones)
-  ├─ repo/     acceso a SQLite
-  └─ data/     datasense.db + tables/<appId>/*.csv
+  ├─ repo/     acceso JDBC a PostgreSQL ──────►  PostgreSQL «protheo» (esquema: Prisma)
+  └─ data/     tables/<appId>/*.csv
 
 Servidor MCP (TypeScript) ──► consume /api/v1/** del mismo backend
+database/ (Prisma) ──► migrate deploy: crea y versiona el esquema de PostgreSQL
 ```
 
 ## Stack y herramientas
@@ -27,7 +29,8 @@ Servidor MCP (TypeScript) ──► consume /api/v1/** del mismo backend
 | Pieza | Tecnología |
 |---|---|
 | Backend | Java 21 (Temurin), Spring Boot 3.3.5, Maven |
-| Persistencia | SQLite (`org.xerial:sqlite-jdbc`) + CSV en disco |
+| Persistencia | PostgreSQL 16 (driver `org.postgresql`, pool HikariCP) + CSV en disco |
+| Esquema y migraciones | Prisma 6 (`database/prisma`), contenedor `db-migrate` |
 | Lectura de datos | Apache POI (Excel), Commons CSV |
 | IA | AWS SDK v2 `bedrockruntime` (Converse API) |
 | Conexiones reales | AWS SDK v2 (S3, Athena), JDBC (Postgres/MySQL/SQL Server/…), HTTP |
@@ -37,7 +40,10 @@ Servidor MCP (TypeScript) ──► consume /api/v1/** del mismo backend
 ## Estructura del backend (`io.datasense`)
 
 ```
-config/    DatabaseConfig (SQLite + esquema), WebConfig (sirve el frontend)
+config/    DatabaseConfig (pool PostgreSQL + comprobación del esquema), WebConfig (sirve el frontend)
+auth/      AuthService, AuthInterceptor, Permissions, AccessService, UserRepository, AuditRepository
+agent/ knowledge/ flow/ automation/ notebook/ embed/ ask/   agentes, conocimiento, automatizaciones,
+           alertas, cuadernos, embedding y «Pregúntale a tus datos»
 web/       Controladores REST:
            AppController, DataController, QueryController, ModelController,
            SheetController, MasterController, ScriptController, CollectionController,
@@ -140,24 +146,25 @@ Preferencias (por navegador, `localStorage`), aplicadas por `theme.js` en `<html
 frontend/             pages/ (HTML), css/, js/
 backend-springboot/   API + motor + servidor de estáticos (data/ = estado, fuera de git)
 mcp-server/           Servidor MCP (TypeScript)
+database/             Prisma: esquema, migraciones y permisos de PostgreSQL
 docs/                 Esta documentación
-samples/              Datos de ejemplo
 ```
 
 El proyecto no incluye pruebas automáticas ni scaffolds sin uso; la verificación se hace
 contra el servidor en ejecución.
 
-## Modelo de datos (SQLite)
+## Modelo de datos (PostgreSQL)
 
-Tablas principales: `apps`, `tables`, `columns`, `app_sheets`, `collections`,
-`master_items`, `associations`, `data_connections` + `connection_shares` (conexiones por usuario), `table_sources`, `field_overrides`, `logical_model`, `scripts` + `script_versions`, `app_notes`/`table_notes`/`column_notes`, `embeds`, `users`, `role_permissions`.
-Los **datos** de cada tabla no viven en SQLite sino como **CSV** por app/tabla
+46 tablas definidas en `database/prisma/schema.prisma` (detalle por grupo en [`base-de-datos.md`](./base-de-datos.md)).
+Principales: `apps`, `tables`, `columns`, `app_sheets`, `collections`,
+`master_items`, `associations`, `data_connections` + `connection_shares` (conexiones por usuario), `table_sources`, `field_overrides`, `logical_model`, `scripts` + `script_versions`, `app_notes`/`table_notes`/`column_notes`, `embeds`, `users`, `sessions`, `role_permissions`, `custom_roles`, `security_audit`, `flows`, `agents`, `knowledge_*`.
+Los **datos** de cada tabla cargada no viven en la base sino como **CSV** por app/tabla
 (`TableStore`), para que el motor los lea y agregue.
 
 ## Flujo de datos (resumen)
 
 1. **Cargar**: el usuario sube Excel/CSV → `DataController` lo perfila (`Profiler`
-   infiere text/number/date), crea la tabla en SQLite y materializa el CSV.
+   infiere text/number/date), registra la tabla y sus columnas en PostgreSQL y materializa el CSV.
 2. **Script**: `ScriptController` genera/ejecuta un script Qlik (`LOAD ... FROM
    [lib://DataFiles/...]`) y reconstruye el modelo.
 3. **Modelo**: `ModelController` expone tablas y asociaciones (por nombre de campo).
@@ -173,5 +180,7 @@ Los **datos** de cada tabla no viven en SQLite sino como **CSV** por app/tabla
 
 - Credenciales AWS: solo en `~/.aws`, nunca en el repo ni en el navegador.
 - Secretos de conexiones: enmascarados en las respuestas (`ConnectionRepository`).
-- El repositorio git excluye `data/` (base de datos con conexiones), `target/`,
+- Base de datos: el backend usa `protheo_app` (solo SELECT/INSERT/UPDATE/DELETE, sin DDL); el dueño del esquema
+  (`protheo`) solo lo usan las migraciones. PostgreSQL escucha únicamente en `127.0.0.1`. Contraseñas en `.env`.
+- El repositorio git excluye `.env`, `data/` (CSV y respaldos), `target/`,
   `node_modules/`, credenciales y temporales (`.gitignore`).

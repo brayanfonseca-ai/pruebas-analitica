@@ -39,7 +39,7 @@ public class FieldOverrideRepository {
     public List<Map<String, Object>> list(String appId, String tableId) {
         return jdbc.query(
                 "SELECT source_field, rename, forced_type, hidden FROM field_overrides "
-                        + "WHERE app_id = ? AND table_id = ? ORDER BY rowid",
+                        + "WHERE app_id = ? AND table_id = ? ORDER BY seq",
                 mapRow, appId, tableId);
     }
 

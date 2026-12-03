@@ -1,0 +1,3 @@
+# Los scripts que corren dentro de contenedores Linux deben tener fin de línea LF.
+*.sh text eol=lf
+database/prisma/**/*.sql text eol=lf

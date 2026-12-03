@@ -111,13 +111,7 @@ public class AgentService {
         this.knowledge = knowledge;
         this.apps = apps;
         this.access = access;
-        jdbc.execute("CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, owner_name TEXT, name TEXT NOT NULL, description TEXT, "
-                + "icon TEXT, color TEXT, template TEXT, instructions TEXT, app_id TEXT, tools TEXT, knowledge INTEGER NOT NULL DEFAULT 1, memory INTEGER NOT NULL DEFAULT 8, "
-                + "max_steps INTEGER NOT NULL DEFAULT 5, style TEXT, guard_pii INTEGER NOT NULL DEFAULT 1, starters_json TEXT, status TEXT NOT NULL DEFAULT 'draft', "
-                + "layout_json TEXT, uses INTEGER NOT NULL DEFAULT 0, last_used_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS agent_conversations (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, user_id TEXT NOT NULL, title TEXT, "
-                + "messages_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)");
-        jdbc.execute("CREATE INDEX IF NOT EXISTS ix_agent_conv ON agent_conversations(agent_id, user_id, updated_at)");
+        // Tablas agents y agent_conversations: las crea la migración de Prisma (database/prisma/schema.prisma).
     }
 
     public Map<String, Object> catalog() {

@@ -1,5 +1,5 @@
 // store.js — capa de estado/persistencia del CLIENTE (localStorage).
-// Tras FEAT-002/003 el backend (motor Python + SQLite) es la ÚNICA fuente de
+// El backend (Spring Boot + PostgreSQL) es la ÚNICA fuente de
 // verdad de los DATOS de la aplicación (apps, tablas, asociaciones, modelo,
 // gráficas). Aquí SOLO se conservan preocupaciones de cliente:
 //   - session  (sesión del usuario, consumida por auth-service.js)

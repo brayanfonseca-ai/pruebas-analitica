@@ -46,9 +46,7 @@ public class RolePermissionController {
 
     @PostConstruct
     void load() {
-        jdbc.execute("CREATE TABLE IF NOT EXISTS role_permissions (role TEXT PRIMARY KEY, permissions TEXT NOT NULL)");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS custom_roles (id TEXT PRIMARY KEY, label TEXT NOT NULL, description TEXT, permissions TEXT NOT NULL, "
-                + "created_by TEXT, created_at TEXT, updated_at TEXT)");
+        // Tablas role_permissions y custom_roles: las crea la migración de Prisma (database/prisma/schema.prisma).
         jdbc.query("SELECT id, label, description, permissions FROM custom_roles", rs -> {
             Permissions.putCustomRole(new Permissions.RoleDef(rs.getString("id"), rs.getString("label"),
                     Objects.toString(rs.getString("description"), ""), split(rs.getString("permissions"))));

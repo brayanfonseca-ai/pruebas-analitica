@@ -79,16 +79,7 @@ public class KnowledgeService {
         this.masters = masters;
         this.access = access;
         this.query = query;
-        jdbc.execute("CREATE TABLE IF NOT EXISTS knowledge_settings (user_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, "
-                + "sources TEXT, retention_days INTEGER NOT NULL DEFAULT 0, enabled_at TEXT, updated_at TEXT)");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS knowledge_docs (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, app_id TEXT, app_name TEXT, kind TEXT NOT NULL, "
-                + "ref TEXT, title TEXT NOT NULL, text TEXT, meta_json TEXT, entities TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)");
-        jdbc.execute("CREATE INDEX IF NOT EXISTS ix_kdocs_user ON knowledge_docs(user_id, created_at)");
-        jdbc.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_kdocs_ref ON knowledge_docs(user_id, ref)");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS knowledge_entities (user_id TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL, type TEXT NOT NULL, "
-                + "app_id TEXT, docs INTEGER NOT NULL DEFAULT 0, first_at TEXT, last_at TEXT, PRIMARY KEY (user_id, key))");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS knowledge_edges (user_id TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, weight INTEGER NOT NULL DEFAULT 0, "
-                + "PRIMARY KEY (user_id, a, b))");
+        // Tablas knowledge_*: las crea la migración de Prisma (database/prisma/schema.prisma).
     }
 
     /* =============================== Ajustes =============================== */

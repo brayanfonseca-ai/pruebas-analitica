@@ -7,8 +7,10 @@ lee tus datos reales.
 
 - **Backend** — Spring Boot 3 (Java 21). Única fuente de verdad de datos y cálculo:
   perfilado, asociaciones, consultas agregadas con filtro asociativo, modelo lógico,
-  conexiones reales y **experimentos de ML** (24 algoritmos). Persiste en **SQLite** + CSV en disco. Sirve
-  también el frontend, así que todo vive en el mismo origen (sin CORS).
+  conexiones reales y **experimentos de ML** (24 algoritmos). Persiste los metadatos en **PostgreSQL** y los
+  datos de las tablas como CSV en disco. Sirve también el frontend, así que todo vive en el mismo origen (sin CORS).
+- **Base de datos** — PostgreSQL 16 (base `protheo`). El esquema y las migraciones los gestiona **Prisma**
+  (`database/`); el backend entra con un usuario de solo filas. Ver [`docs/base-de-datos.md`](./docs/base-de-datos.md).
 - **Frontend** — HTML + CSS + JavaScript ESM, sin framework ni build. Chart.js, jsPDF,
   CodeMirror y SheetJS llegan por CDN.
 - **IA** — Amazon Bedrock (Nova Micro) mediante la API Converse.
@@ -28,17 +30,17 @@ Preuba/
     js/               Módulos ES: app.js (shell) y un módulo por vista (app-*.js)
   backend-springboot/ API REST + motor analítico + servidor del frontend
     src/main/java/io/datasense/
-      config/         Base de datos SQLite, servidor de estáticos (WebConfig)
+      config/         Pool de PostgreSQL y comprobación del esquema, servidor de estáticos (WebConfig)
       web/            Controladores REST /api/v1
       engine/         Perfilado, consulta asociativa, overrides, modelo lógico, conexiones
       ml/             Experimentos de ML (controladores, algoritmos, AutoML)
       ai/             Cliente de Amazon Bedrock
-      repo/           Repositorios JDBC
+      repo/           Repositorios JDBC (PostgreSQL)
       model/          DTOs
-    data/             Estado en ejecución (SQLite + CSV). Reseteable, fuera de git
+    data/             CSV de las tablas cargadas. Fuera de git
+  database/           Prisma: schema.prisma, migraciones y permisos de PostgreSQL
   mcp-server/         Servidor MCP (TypeScript)
   docs/               Documentación técnica y de usuario
-  samples/            Datos de ejemplo (datos_demo_ventas.xlsx)
 ```
 
 Las páginas viven en `frontend/pages/` y referencian sus recursos con `../css/` y `../js/`.
@@ -47,41 +49,51 @@ El backend sirve `frontend/` en la raíz web, por lo que las URLs son
 
 ## Requisitos
 
-- **JDK 21** (Eclipse Temurin) y **Maven**.
-- **Node.js** solo si vas a compilar el servidor MCP (`mcp-server/`).
+- **Docker Desktop** (PostgreSQL, migraciones y la aplicación).
+- **JDK 21** (Eclipse Temurin) y **Maven** solo para correr el backend fuera de Docker.
+- **Node.js 22+** solo para compilar el servidor MCP (`mcp-server/`) o crear migraciones nuevas (`database/`).
 - Internet en la primera carga del navegador (CDNs de Chart.js, jsPDF, CodeMirror, SheetJS).
 - Para el asistente de IA: credenciales AWS en `~/.aws` con acceso a Bedrock (us-east-2).
 
-## Arrancar
-
-Desde `backend-springboot/`:
-
-```powershell
-$env:JAVA_HOME="C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot"
-& "C:\Users\brayan.fonseca\tools\apache-maven-3.9.9\bin\mvn.cmd" -q -DskipTests spring-boot:run
-```
-
-Abre **http://localhost:8080/** (puerto 8080). Detener con **Ctrl+C**. Tras cambios en el
-frontend basta **Ctrl+F5**; los cambios en Java requieren reiniciar.
-
-## Arrancar con Docker (accesible en la red local)
+## Arrancar con Docker (recomendado, accesible en la red local)
 
 Requiere Docker Desktop. Desde la raíz del repositorio:
 
 ```powershell
-docker compose up -d --build     # construir y arrancar
+copy .env.example .env           # solo la primera vez: pon contraseñas propias (letras y números)
+docker compose up -d --build     # PostgreSQL + migraciones Prisma + aplicación
 docker compose logs -f protheo   # ver el registro
 docker compose down              # detener (los datos se conservan)
 ```
 
+Se levantan tres servicios: `postgres` (base `protheo`), `db-migrate` (aplica las migraciones de Prisma y termina)
+y `protheo` (la aplicación, que espera a que las migraciones acaben bien).
+
 - Desde cualquier equipo de la misma red: **http://\<IP-de-este-equipo\>:8080/pages/index.html** (la IP sale con `ipconfig`).
-- **Datos**: el contenedor usa `backend-springboot/data` (los mismos que el modo local). No corras el modo local y Docker a la vez: comparten puerto y base de datos.
+- **Base de datos**: PostgreSQL en el volumen `protheo-pgdata`, solo accesible desde este equipo (`127.0.0.1:5432`).
+  Usuarios, conexión, respaldos y cambios de esquema en [`docs/base-de-datos.md`](./docs/base-de-datos.md).
+- **CSV de las tablas**: `backend-springboot/data/tables/`.
 - **AWS** (IA, S3, Athena): se monta `%USERPROFILE%\.aws` en solo lectura.
 - **Otro puerto**: `$env:PROTHEO_PORT=8090; docker compose up -d`.
-- **Firewall de Windows**: si otros equipos no entran, permite el puerto una vez (PowerShell como administrador):
-  `New-NetFirewallRule -DisplayName "PROTHEO 8080" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private`.
-- Rutas configurables por variable: `DATASENSE_DB_PATH`, `DATASENSE_DATA_DIR`, `DATASENSE_FRONTEND_DIR`.
+- **Firewall de Windows**: si otros equipos no entran, permite el puerto una vez (PowerShell como administrador),
+  con el perfil de tu red (`Domain` en una red corporativa):
+  `New-NetFirewallRule -DisplayName "PROTHEO 8080" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Domain,Private`.
 - El frontend va dentro de la imagen: tras cambiarlo, `docker compose up -d --build`.
+
+## Arrancar el backend fuera de Docker (desarrollo)
+
+Necesita PostgreSQL con el esquema aplicado; lo más simple es usar el de Docker:
+
+```powershell
+docker compose up -d postgres db-migrate
+$env:DATASENSE_DB_PASSWORD="<APP_DB_PASSWORD de .env>"
+cd backend-springboot
+mvn -q -DskipTests spring-boot:run
+```
+
+Abre **http://localhost:8080/**. No lo corras a la vez que el contenedor `protheo` (mismo puerto). Variables:
+`DATASENSE_DB_URL` (por defecto `jdbc:postgresql://localhost:5432/protheo`), `DATASENSE_DB_USER` (`protheo_app`),
+`DATASENSE_DB_PASSWORD`, `DATASENSE_DATA_DIR`, `DATASENSE_FRONTEND_DIR`.
 
 ## Apariencia: modo claro / oscuro
 
@@ -173,14 +185,15 @@ eliminar). Todo en Java puro, sin librerías externas.
 | Clasificación | Logística · Naive Bayes · Árbol · Bosque aleatorio · Gradient Boosting · KNN |
 | Series y AutoML | Pronóstico · AutoML de regresión y de clasificación |
 
-Datos de ejemplo para probarlo: `samples/clientes_demo_ml.csv`. Detalle en [`docs/modulos/11-laboratorio-ml.md`](./docs/modulos/11-laboratorio-ml.md).
+Detalle en [`docs/modulos/11-laboratorio-ml.md`](./docs/modulos/11-laboratorio-ml.md).
 
 ## Datos en ejecución
 
-El backend crea `backend-springboot/data/` al vuelo: `datasense.db` (SQLite con apps, hojas,
-conexiones, overrides y modelo lógico) y `tables/<appId>/<tableId>.csv`. Es estado
-reseteable: borrar la carpeta reinicia la plataforma. Está excluida de git porque puede
-contener credenciales de conexiones.
+- **Metadatos** (apps, hojas, usuarios, conexiones, overrides, modelo lógico, ML, automatizaciones, agentes):
+  PostgreSQL, volumen Docker `protheo-pgdata`. Esquema en `database/prisma/schema.prisma`.
+- **Datos de las tablas**: `backend-springboot/data/tables/<appId>/<tableId>.csv`, excluido de git.
+- Respaldos de la base: `backups/` (fuera de git). Cómo hacerlos y restaurarlos en [`docs/base-de-datos.md`](./docs/base-de-datos.md#respaldos).
+- Empezar de cero: `docker compose down -v` (borra la base) y mover `data/tables/`.
 
 ## Servidor MCP
 

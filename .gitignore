@@ -28,6 +28,7 @@ package-lock.json.bak
 *.key
 .env
 .env.*
+!.env.example
 **/credentials
 aws-credentials*
 *secret*
@@ -42,4 +43,6 @@ qa-*.html
 ~$*
 _chrome_prof/
 *.xlsx
-!samples/*.xlsx
+
+# --- Respaldos de la base de datos (pg_dump) ---
+backups/

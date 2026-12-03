@@ -58,7 +58,7 @@ public class NotificationRepository {
         UNION ALL
         SELECT 'run:' || r.id, 'run', COALESCE(NULLIF(r.label, ''), r.algorithm), e.name, e.app_id, e.id,
                CASE WHEN r.metric_name IS NOT NULL AND r.metric_value IS NOT NULL
-                    THEN r.algorithm || '|' || r.metric_name || '|' || printf('%.4f', r.metric_value)
+                    THEN r.algorithm || '|' || r.metric_name || '|' || to_char(r.metric_value, 'FM9999999990.0000')
                     ELSE r.algorithm END,
                r.created_at
           FROM ml_runs r JOIN ml_experiments e ON e.id = r.experiment_id
@@ -139,7 +139,7 @@ public class NotificationRepository {
 
     /** Marca una como leída. */
     public void markRead(String userId, String id) {
-        jdbc.update("INSERT OR IGNORE INTO notification_reads (id, read_at) VALUES (?, ?)", userId + "|" + id, Ids.now());
+        jdbc.update("INSERT INTO notification_reads (id, read_at) VALUES (?, ?) ON CONFLICT DO NOTHING", userId + "|" + id, Ids.now());
     }
 
     /** Oculta del panel todo lo existente (no borra ningún dato de la plataforma). */

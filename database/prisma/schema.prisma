@@ -1,0 +1,797 @@
+// =====================================================================================
+// PROTHEO · esquema de la base de datos (PostgreSQL)
+//
+// Fuente de verdad ÚNICA de las tablas de metadatos de la plataforma. El backend Java NO
+// crea ni altera tablas: solo lee y escribe. Cualquier cambio de estructura se hace aquí y
+// se publica como migración:
+//
+//   cd database
+//   npx prisma migrate dev --name <cambio>     # en desarrollo: genera la migración SQL
+//   npx prisma migrate deploy                  # en Docker/producción: la aplica
+//
+// Convenciones (las mismas que usa el backend):
+//   - ids de texto generados por la aplicación (no autoincrementales);
+//   - fechas como texto ISO-8601 UTC (Ids.now()); las sesiones guardan milisegundos (BigInt);
+//   - indicadores 0/1 como Int (no boolean) y JSON como texto (*_json);
+//   - columnas y tablas en snake_case, exactamente como las nombra el SQL del backend.
+// Los DATOS de cada tabla cargada no viven aquí: siguen en CSV (data/tables/<appId>/<tableId>.csv).
+// =====================================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ------------------------------------------------------------------ Aplicaciones y modelo
+
+model App {
+  id         String  @id
+  name       String
+  created_at String
+  owner_id   String?
+  /// personal | desarrollo | produccion
+  stage      String  @default("desarrollo")
+
+  tables         DataTable[]
+  sheets         AppSheet[]
+  master_items   MasterItem[]
+  script         Script?
+  script_history ScriptVersion[]
+  associations   Association[]
+  table_sources  TableSource[]
+  field_overrides FieldOverride[]
+  logical_model  LogicalModel?
+  experiments    MlExperiment[]
+  note           AppNote?
+  table_notes    TableNote[]
+  column_notes   ColumnNote[]
+  embeds         Embed[]
+  notebooks      Notebook[]
+  comments       Comment[]
+  schedule       Schedule?
+  reload_runs    ReloadRun[]
+  table_loads    TableLoad[]
+  alerts         Alert[]
+  action_lists   ActionList[]
+  watchdog       Watchdog?
+
+  @@map("apps")
+}
+
+model DataTable {
+  id          String  @id
+  app_id      String
+  name        String
+  source_name String?
+  created_at  String
+
+  app     App           @relation(fields: [app_id], references: [id], onDelete: Cascade)
+  columns TableColumn[]
+
+  @@index([app_id])
+  @@map("tables")
+}
+
+/// Perfil de columnas de una tabla cargada. `seq` conserva el orden original de las columnas.
+model TableColumn {
+  id             String  @id
+  seq            BigInt  @unique @default(autoincrement())
+  table_id       String
+  name           String
+  logical_type   String?
+  null_count     Int?
+  distinct_count Int?
+
+  table DataTable @relation(fields: [table_id], references: [id], onDelete: Cascade)
+
+  @@index([table_id])
+  @@map("columns")
+}
+
+model AppSheet {
+  id          String  @id
+  app_id      String
+  title       String
+  description String?
+  position    Int     @default(0)
+  doc_json    String
+  /// privada | publica
+  visibility  String  @default("privada")
+  created_at  String
+  updated_at  String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@index([app_id])
+  @@map("app_sheets")
+}
+
+model Collection {
+  id          String  @id
+  name        String
+  description String?
+  visibility  String  @default("privada")
+  created_at  String
+  updated_at  String
+
+  @@map("collections")
+}
+
+/// Medidas y dimensiones maestras (kind: dimension | measure; restricción CHECK en la migración).
+model MasterItem {
+  id             String  @id
+  app_id         String
+  kind           String
+  name           String
+  expression     String
+  description    String?
+  resolved_json  String
+  created_at     String
+  updated_at     String
+  certified      Int     @default(0)
+  certified_by   String?
+  certified_at   String?
+  certified_note String?
+  version        Int     @default(1)
+  format_json    String?
+
+  app      App                 @relation(fields: [app_id], references: [id], onDelete: Cascade)
+  versions MasterItemVersion[]
+
+  @@index([app_id])
+  @@map("master_items")
+}
+
+model MasterItemVersion {
+  item_id     String
+  version     Int
+  name        String
+  expression  String
+  description String?
+  message     String  @default("")
+  author_name String?
+  created_at  String
+
+  item MasterItem @relation(fields: [item_id], references: [id], onDelete: Cascade)
+
+  @@id([item_id, version])
+  @@map("master_item_versions")
+}
+
+model Script {
+  app_id     String @id
+  text       String
+  updated_at String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@map("scripts")
+}
+
+model ScriptVersion {
+  app_id      String
+  version     Int
+  text        String
+  message     String  @default("")
+  author_id   String?
+  author_name String?
+  created_at  String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@id([app_id, version])
+  @@map("script_versions")
+}
+
+model Association {
+  id          String  @id
+  app_id      String
+  left_table  String
+  right_table String
+  fields_json String
+  basis       String?
+  confidence  Float?
+  is_custom   Int     @default(0)
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@index([app_id])
+  @@map("associations")
+}
+
+/// Origen de las tablas cargadas desde una conexión (para regenerar el script y recargar).
+model TableSource {
+  table_id    String @id
+  app_id      String
+  conn_id     String
+  conn_name   String
+  connector   String
+  params_json String
+  created_at  String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@index([app_id])
+  @@map("table_sources")
+}
+
+/// Preparación visual de campos. `seq` conserva el orden en que se crearon.
+model FieldOverride {
+  id           String  @id
+  seq          BigInt  @unique @default(autoincrement())
+  app_id       String
+  table_id     String
+  source_field String
+  rename       String?
+  forced_type  String?
+  hidden       Int     @default(0)
+  updated_at   String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@unique([table_id, source_field])
+  @@index([app_id])
+  @@map("field_overrides")
+}
+
+model LogicalModel {
+  app_id     String @id
+  enabled    Int    @default(1)
+  doc_json   String
+  updated_at String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@map("logical_model")
+}
+
+// ------------------------------------------------------------------ Machine Learning
+
+model MlExperiment {
+  id          String  @id
+  app_id      String
+  name        String
+  description String?
+  table_ref   String?
+  created_at  String
+  updated_at  String
+
+  app  App     @relation(fields: [app_id], references: [id], onDelete: Cascade)
+  runs MlRun[]
+
+  @@index([app_id])
+  @@map("ml_experiments")
+}
+
+model MlRun {
+  id            String  @id
+  experiment_id String
+  algorithm     String
+  label         String?
+  params_json   String
+  result_json   String
+  metric_name   String?
+  metric_value  Float?
+  created_at    String
+
+  experiment MlExperiment @relation(fields: [experiment_id], references: [id], onDelete: Cascade)
+
+  @@index([experiment_id])
+  @@map("ml_runs")
+}
+
+// ------------------------------------------------------------------ Notificaciones
+
+model NotificationState {
+  key   String @id
+  value String
+
+  @@map("notification_state")
+}
+
+model NotificationRead {
+  id      String @id
+  read_at String
+
+  @@map("notification_reads")
+}
+
+// ------------------------------------------------------------------ Seguridad
+
+/// Contraseña con PBKDF2 (PasswordHasher). permissions_json = {grant:[], deny:[]}.
+model User {
+  id               String  @id
+  email            String  @unique
+  name             String
+  role             String
+  active           Int     @default(1)
+  permissions_json String  @default("{}")
+  password_hash    String
+  created_at       String
+  updated_at       String
+  last_login       String?
+
+  sessions Session[]
+
+  @@map("users")
+}
+
+/// Solo se guarda el SHA-256 del token. Fechas en milisegundos desde epoch.
+model Session {
+  token_hash String @id
+  user_id    String
+  created_at BigInt
+  expires_at BigInt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([expires_at])
+  @@map("sessions")
+}
+
+model RolePermission {
+  role        String @id
+  permissions String
+
+  @@map("role_permissions")
+}
+
+model CustomRole {
+  id          String  @id
+  label       String
+  description String?
+  permissions String
+  created_by  String?
+  created_at  String?
+  updated_at  String?
+
+  @@map("custom_roles")
+}
+
+model SecurityAudit {
+  id           String  @id
+  at           String
+  actor_id     String?
+  actor_name   String?
+  action       String
+  target_type  String
+  target_id    String?
+  target_label String?
+  summary      String?
+  detail_json  String?
+
+  @@index([at], map: "ix_security_audit_at")
+  @@map("security_audit")
+}
+
+// ------------------------------------------------------------------ Conexiones (por usuario)
+
+/// config_json contiene secretos de la conexión: se enmascaran en la API (ConnectionRepository).
+model DataConnection {
+  id          String  @id
+  owner_id    String?
+  name        String
+  connector   String
+  space       String?
+  description String?
+  config_json String
+  created_at  String
+  updated_at  String
+
+  @@index([owner_id])
+  @@map("data_connections")
+}
+
+model ConnectionShare {
+  connection_id String
+  user_id       String
+  shared_by     String?
+  created_at    String
+
+  @@id([connection_id, user_id])
+  @@map("connection_shares")
+}
+
+// ------------------------------------------------------------------ Notas para el agente
+
+model AppNote {
+  app_id     String  @id
+  text       String  @default("")
+  updated_by String?
+  updated_at String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@map("app_notes")
+}
+
+model TableNote {
+  app_id      String
+  table_name  String
+  description String  @default("")
+  grain       String  @default("")
+  updated_by  String?
+  updated_at  String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@id([app_id, table_name])
+  @@map("table_notes")
+}
+
+model ColumnNote {
+  app_id      String
+  table_name  String
+  column_name String
+  description String  @default("")
+  semantic    String  @default("")
+  synonyms    String  @default("")
+  joins_json  String  @default("[]")
+  updated_by  String?
+  updated_at  String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@id([app_id, table_name, column_name])
+  @@map("column_notes")
+}
+
+// ------------------------------------------------------------------ Embedding
+
+model Embed {
+  id              String  @id
+  name            String
+  app_id          String
+  sheet_id        String
+  token           String  @unique
+  enabled         Int     @default(1)
+  allowed_origins String  @default("")
+  expires_at      String?
+  options_json    String  @default("{}")
+  created_by      String?
+  created_at      String
+  last_used_at    String?
+  views           Int     @default(0)
+  /// ids de hoja separados por coma, en el orden de las pestañas
+  sheet_ids       String?
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@index([app_id])
+  @@map("embeds")
+}
+
+// ------------------------------------------------------------------ Análisis
+
+model Notebook {
+  id          String  @id
+  app_id      String
+  name        String
+  description String?
+  cells_json  String
+  owner_id    String?
+  owner_name  String?
+  created_at  String
+  updated_at  String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@index([app_id])
+  @@map("notebooks")
+}
+
+model Comment {
+  id              String  @id
+  app_id          String
+  sheet_id        String
+  object_id       String
+  point           String?
+  text            String
+  author_id       String?
+  author_name     String?
+  resolved        Int     @default(0)
+  selections_json String?
+  created_at      String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@index([app_id, sheet_id])
+  @@map("comments")
+}
+
+// ------------------------------------------------------------------ Automatización
+
+model AutomationEvent {
+  id         String  @id
+  kind       String
+  title      String
+  detail     String?
+  app_id     String?
+  ref_id     String?
+  extra      String?
+  user_id    String?
+  created_at String
+
+  @@index([user_id, created_at])
+  @@map("automation_events")
+}
+
+model Schedule {
+  id               String  @id
+  app_id           String  @unique
+  frequency        String
+  interval_minutes Int?
+  time_of_day      String?
+  weekday          Int?
+  enabled          Int     @default(1)
+  notify           String  @default("fail")
+  owner_id         String?
+  last_run_at      String?
+  last_status      String?
+  last_message     String?
+  last_duration_ms Int?
+  next_run_at      String?
+  created_at       String
+  updated_at       String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@map("schedules")
+}
+
+model ReloadRun {
+  id          String  @id
+  app_id      String
+  trigger     String
+  status      String
+  message     String?
+  duration_ms Int?
+  user_id     String?
+  started_at  String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@index([app_id, started_at])
+  @@map("reload_runs")
+}
+
+/// Historial de cargas por tabla. No tenía clave propia: `seq` la aporta.
+model TableLoad {
+  seq        BigInt @id @default(autoincrement())
+  app_id     String
+  table_name String
+  rows       Int
+  columns    Int
+  trigger    String
+  loaded_at  String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@index([app_id, table_name])
+  @@map("table_loads")
+}
+
+model Alert {
+  id                String  @id
+  app_id            String
+  name              String
+  expression        String
+  op                String
+  threshold         Float
+  master_id         String?
+  selections_json   String?
+  check_mode        String  @default("reload")
+  interval_minutes  Int?
+  enabled           Int     @default(1)
+  owner_id          String?
+  owner_name        String?
+  state             String  @default("unknown")
+  last_value        Float?
+  prev_value        Float?
+  last_checked_at   String?
+  last_triggered_at String?
+  last_message      String?
+  created_at        String
+  updated_at        String
+  action_id         String?
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@index([app_id])
+  @@map("alerts")
+}
+
+model ActionList {
+  id              String  @id
+  app_id          String
+  name            String
+  description     String?
+  table_name      String?
+  selections_json String?
+  where_expr      String?
+  fields_json     String?
+  sort_field      String?
+  sort_desc       Int     @default(1)
+  webhook_url     String?
+  owner_id        String?
+  owner_name      String?
+  last_run_at     String?
+  last_count      Int?
+  last_status     String?
+  last_message    String?
+  created_at      String
+  updated_at      String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@index([app_id])
+  @@map("action_lists")
+}
+
+model Watchdog {
+  app_id            String  @id
+  enabled           Int     @default(1)
+  threshold_pct     Float   @default(15)
+  measures_json     String?
+  owner_id          String?
+  last_run_at       String?
+  last_summary_json String?
+  created_at        String
+  updated_at        String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@map("watchdogs")
+}
+
+model Flow {
+  id            String  @id
+  name          String
+  description   String?
+  graph_json    String
+  enabled       Int     @default(0)
+  webhook_token String? @unique
+  owner_id      String?
+  owner_name    String?
+  next_run_at   String?
+  last_run_at   String?
+  last_status   String?
+  created_at    String
+  updated_at    String
+
+  runs FlowRun[]
+
+  @@map("flows")
+}
+
+model FlowRun {
+  id          String  @id
+  flow_id     String
+  trigger     String
+  status      String
+  error       String?
+  steps_json  String?
+  duration_ms Int?
+  started_at  String
+
+  flow Flow @relation(fields: [flow_id], references: [id], onDelete: Cascade)
+
+  @@index([flow_id, started_at])
+  @@map("flow_runs")
+}
+
+/// config_json contiene secretos (SMTP, tokens de WhatsApp, webhooks).
+model FlowCredential {
+  id          String @id
+  owner_id    String
+  kind        String
+  name        String
+  config_json String
+  created_at  String
+  updated_at  String
+
+  @@index([owner_id])
+  @@map("flow_credentials")
+}
+
+// ------------------------------------------------------------------ Agentes y conocimiento
+
+model Agent {
+  id            String  @id
+  owner_id      String
+  owner_name    String?
+  name          String
+  description   String?
+  icon          String?
+  color         String?
+  template      String?
+  instructions  String?
+  app_id        String?
+  tools         String?
+  knowledge     Int     @default(1)
+  memory        Int     @default(8)
+  max_steps     Int     @default(5)
+  style         String?
+  guard_pii     Int     @default(1)
+  starters_json String?
+  status        String  @default("draft")
+  layout_json   String?
+  uses          Int     @default(0)
+  last_used_at  String?
+  created_at    String
+  updated_at    String
+
+  @@map("agents")
+}
+
+model AgentConversation {
+  id            String  @id
+  agent_id      String
+  user_id       String
+  title         String?
+  messages_json String?
+  created_at    String
+  updated_at    String
+
+  @@index([agent_id, user_id, updated_at], map: "ix_agent_conv")
+  @@map("agent_conversations")
+}
+
+model KnowledgeSetting {
+  user_id        String  @id
+  enabled        Int     @default(0)
+  sources        String?
+  retention_days Int     @default(0)
+  enabled_at     String?
+  updated_at     String?
+
+  @@map("knowledge_settings")
+}
+
+model KnowledgeDoc {
+  id         String  @id
+  user_id    String
+  app_id     String?
+  app_name   String?
+  kind       String
+  ref        String?
+  title      String
+  text       String?
+  meta_json  String?
+  entities   String?
+  created_at String
+  updated_at String
+
+  @@unique([user_id, ref], map: "ux_kdocs_ref")
+  @@index([user_id, created_at], map: "ix_kdocs_user")
+  @@map("knowledge_docs")
+}
+
+model KnowledgeEntity {
+  user_id  String
+  key      String
+  label    String
+  type     String
+  app_id   String?
+  docs     Int     @default(0)
+  first_at String?
+  last_at  String?
+
+  @@id([user_id, key])
+  @@map("knowledge_entities")
+}
+
+model KnowledgeEdge {
+  user_id String
+  a       String
+  b       String
+  weight  Int    @default(0)
+
+  @@id([user_id, a, b])
+  @@map("knowledge_edges")
+}

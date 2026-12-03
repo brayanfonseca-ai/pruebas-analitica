@@ -36,7 +36,7 @@
       "items": [
         {
           "titulo": "Arquitectura",
-          "cuerpo": "Aplicación **cliente-servidor monolítica local**:\n\n- **Backend**: Spring Boot 3 sobre Java 21. API REST en `/api/v1/**`, sirve el frontend estático y es la única fuente de verdad. Persiste en **SQLite** (`data/datasense.db`) y guarda cada tabla como **CSV** en `data/tables/<appId>/<tableId>.csv`.\n- **Frontend**: HTML + CSS + JavaScript vanilla (módulos ES) en `frontend/`, sin paso de build. Chart.js, jsPDF y SheetJS por CDN.\n- **IA**: Amazon Bedrock (Nova Micro, `us-east-2`) vía la API Converse; credenciales desde `~/.aws`, nunca en el navegador.\n- **MCP**: servidor TypeScript en `mcp-server/` que expone toda la plataforma como herramientas para agentes."
+          "cuerpo": "Aplicación **cliente-servidor monolítica local**:\n\n- **Backend**: Spring Boot 3 sobre Java 21. API REST en `/api/v1/**`, sirve el frontend estático y es la única fuente de verdad. Persiste los metadatos en **PostgreSQL** (base `protheo`, esquema y migraciones con **Prisma** en `database/`) y guarda cada tabla como **CSV** en `data/tables/<appId>/<tableId>.csv`.\n- **Frontend**: HTML + CSS + JavaScript vanilla (módulos ES) en `frontend/`, sin paso de build. Chart.js, jsPDF y SheetJS por CDN.\n- **IA**: Amazon Bedrock (Nova Micro, `us-east-2`) vía la API Converse; credenciales desde `~/.aws`, nunca en el navegador.\n- **MCP**: servidor TypeScript en `mcp-server/` que expone toda la plataforma como herramientas para agentes."
         },
         {
           "titulo": "Arrancar y detener el servidor",
@@ -84,7 +84,7 @@
         },
         {
           "titulo": "Datos y archivos en disco",
-          "cuerpo": "- `backend-springboot/data/datasense.db`: apps, hojas, modelo, conexiones, experimentos.\n- `backend-springboot/data/tables/`: los CSV materializados.\n- Para empezar de cero detén el servidor y mueve la carpeta `data/` (se vuelve a crear vacía).\n- Haz copia de `data/` antes de cambios grandes."
+          "cuerpo": "- **PostgreSQL** (base `protheo`, contenedor `protheo-postgres`, volumen `protheo-pgdata`): apps, hojas, modelo, usuarios, conexiones, experimentos, automatizaciones y agentes. El esquema lo gestiona Prisma (`database/prisma/schema.prisma`).\n- `backend-springboot/data/tables/`: los CSV materializados de las tablas cargadas.\n- Copia de seguridad: `docker exec protheo-postgres pg_dump -U protheo protheo > respaldo.sql` y copia de `data/tables/`.\n- Para empezar de cero: `docker compose down -v` (borra el volumen de la base) y mueve `data/tables/`."
         }
       ]
     },

@@ -1,27 +1,73 @@
-# PROTHEO en Docker, accesible desde la red local.
+# PROTHEO en Docker: PostgreSQL + migraciones Prisma + aplicación, accesible desde la red local.
 #
-#   docker compose up -d --build      # construir y arrancar
-#   docker compose logs -f protheo    # ver el registro
-#   docker compose down               # detener (los datos se conservan)
+#   docker compose up -d --build      # construir y arrancar todo
+#   docker compose logs -f protheo    # ver el registro de la aplicación
+#   docker compose down               # detener (los datos se conservan en el volumen pgdata)
 #
+# Las contraseñas salen del archivo .env (no se sube a git; plantilla en .env.example).
 # Abre http://<IP-de-este-equipo>:8080/pages/index.html desde cualquier equipo de la red.
 
 services:
+  # Base de datos «protheo». Solo escucha en este equipo (127.0.0.1): la red no la ve.
+  postgres:
+    image: postgres:16-alpine
+    container_name: protheo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: protheo
+      POSTGRES_USER: protheo                               # dueño del esquema (migraciones)
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Falta APP_DB_PASSWORD en .env}   # usuario protheo_app (backend)
+      TZ: America/Bogota
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U protheo -d protheo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Un solo uso por arranque: aplica las migraciones de Prisma y los permisos del usuario de la aplicación.
+  # La aplicación no arranca hasta que termina bien.
+  db-migrate:
+    build: ./database
+    image: protheo-db-migrate:latest
+    container_name: protheo-db-migrate
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://protheo:${POSTGRES_PASSWORD}@postgres:5432/protheo?schema=public
+
   protheo:
     build: .
     image: protheo:latest
     container_name: protheo
     restart: unless-stopped
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
     ports:
       # 0.0.0.0 = escucha en todas las interfaces: la red local puede entrar.
       # Cambia el primer número si el 8080 ya está ocupado en este equipo (p. ej. "8090:8080").
       - "0.0.0.0:${PROTHEO_PORT:-8080}:8080"
     volumes:
-      # Datos: los mismos que usa el proyecto local (apps, hojas, usuarios, tablas cargadas).
+      # Datos de las tablas cargadas (CSV por app/tabla). Los metadatos viven en PostgreSQL.
       - ./backend-springboot/data:/data
       # Credenciales de AWS (Bedrock para la IA, S3 y Athena), solo lectura.
       - ${USERPROFILE:-~}/.aws:/home/app/.aws:ro
     environment:
+      DATASENSE_DB_URL: jdbc:postgresql://postgres:5432/protheo
+      DATASENSE_DB_USER: protheo_app
+      DATASENSE_DB_PASSWORD: ${APP_DB_PASSWORD}
       DATASENSE_AI_REGION: ${DATASENSE_AI_REGION:-us-east-2}
       DATASENSE_AI_PROFILE: ${DATASENSE_AI_PROFILE:-default}
       TZ: America/Bogota
+
+volumes:
+  pgdata:
+    name: protheo-pgdata

@@ -46,7 +46,7 @@ public class TableRepository {
 
     public List<Map<String, Object>> listColumns(String tableId) {
         return jdbc.queryForList("SELECT name, logical_type, null_count, distinct_count "
-                + "FROM columns WHERE table_id = ? ORDER BY rowid", tableId);
+                + "FROM columns WHERE table_id = ? ORDER BY seq", tableId);
     }
 
     /** Reemplaza el perfil de columnas de una tabla (tras recargarla desde su origen). */

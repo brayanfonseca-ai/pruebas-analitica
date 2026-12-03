@@ -9,7 +9,8 @@ flowchart TB
     U[Usuario / Navegador] -->|fetch /api/v1| B[Spring Boot Backend]
     A[Agente IA externo] -->|stdio| M[Servidor MCP TypeScript]
     M -->|HTTP /api/v1| B
-    B --> DB[(SQLite datasense.db)]
+    B -->|JDBC + HikariCP, usuario protheo_app| DB[(PostgreSQL protheo)]
+    PR[Prisma migrate deploy] -->|crea y versiona el esquema| DB
     B --> CSV[(CSV por app/tabla)]
     B -->|Converse API| BR[Amazon Bedrock Nova Micro]
     B -->|SDK / JDBC| EXT[Fuentes externas: S3, Athena, BD]
@@ -23,7 +24,7 @@ flowchart TB
 flowchart LR
     F[Archivo .xlsx/.csv] -->|POST /apps/ID/tables| DC[DataController]
     DC --> P[Profiler: infiere text/number/date]
-    P --> T[(tables + columns en SQLite)]
+    P --> T[(tables + columns en PostgreSQL)]
     P --> S[TableStore: materializa CSV]
     T --> M[Modelo de datos]
     S --> Q[QueryEngine puede agregar]
