@@ -47,11 +47,13 @@
     @keyframes blink { 50% { opacity: .25; } }
     h1.claim { margin: 0; font-size: clamp(2.3rem, 4.6vw, 4.4rem); line-height: 1.02; font-weight: 800; letter-spacing: -.02em; max-width: 13ch; }
     h1.claim .l1 { display: block; color: #fff; }
-    h1.claim .l2 { display: block; min-height: 1.05em;
+    /* min-height de 2 líneas: las frases tienen largos distintos y así el resto de la página no salta. */
+    h1.claim .l2 { display: block; min-height: 2.04em;
       background: linear-gradient(92deg, #a5b4fc 0%, var(--v) 35%, var(--c) 70%, #a5f3fc 100%); background-size: 200% 100%;
-      -webkit-background-clip: text; background-clip: text; color: transparent; animation: flow 6s linear infinite; }
+      -webkit-background-clip: text; background-clip: text; color: transparent; animation: flow 6s linear infinite;
+      transition: opacity .45s ease, transform .45s ease, filter .45s ease; will-change: opacity, transform, filter; }
+    h1.claim .l2.out { opacity: 0; transform: translateY(.18em); filter: blur(6px); }
     @keyframes flow { to { background-position: -200% 0; } }
-    h1.claim .l2 .g { color: var(--c); -webkit-text-fill-color: var(--c); opacity: .85; }
     .lead { margin: 22px 0 0; color: var(--muted); font-size: 1.04rem; line-height: 1.6; max-width: 46ch; }
     .lead strong { color: var(--ink); font-weight: 600; }
 
@@ -323,26 +325,17 @@
     }
     requestAnimationFrame(frame);
 
-    /* ---------- Titular que se reescribe (efecto decodificar) ---------- */
+    /* ---------- Titular que cambia de frase (desvanecer + desenfocar) ---------- */
+    // Antes era un efecto «decodificar» con glifos (▓▒░Ξ∑…) que la fuente del título no tiene: se veían pixelados
+    // y rompían el degradado del texto. Ahora la frase sale y entra con una transición suave en CSS (.out).
     var phrases = ["ahora piensan.", "responden en español.", "se presentan solos.", "avisan antes que tú.", "trabajan contigo."];
-    var el = document.getElementById("claim"), pi = 0, GL = "▓▒░/\\_-=+*#%01Ξ∑∆";
-    function scramble(to) {
+    var el = document.getElementById("claim"), pi = 0;
+    function swap(to) {
       if (reduce) { el.textContent = to; return; }
-      var from = el.textContent, len = Math.max(from.length, to.length), frame = 0, q = [];
-      for (var i = 0; i < len; i++) q.push({ f: from[i] || "", t: to[i] || "", s: (Math.random() * 14) | 0, e: 14 + ((Math.random() * 18) | 0) });
-      (function step() {
-        var out = "", done = 0;
-        for (var i = 0; i < q.length; i++) {
-          var x = q[i];
-          if (frame >= x.e) { done++; out += x.t; }
-          else if (frame >= x.s) out += '<span class="g">' + GL[(Math.random() * GL.length) | 0] + "</span>";
-          else out += x.f;
-        }
-        el.innerHTML = out; // solo frases fijas de esta página y glifos propios
-        if (done < q.length) { frame++; requestAnimationFrame(step); }
-      })();
+      el.classList.add("out");
+      setTimeout(function () { el.textContent = to; el.classList.remove("out"); }, 450);
     }
-    setInterval(function () { pi = (pi + 1) % phrases.length; scramble(phrases[pi]); }, 3600);
+    setInterval(function () { pi = (pi + 1) % phrases.length; swap(phrases[pi]); }, 3600);
 
     /* ---------- Cifra animada de la tarjeta de ventas ---------- */
     document.querySelectorAll(".sig b[data-to]").forEach(function (b) {
