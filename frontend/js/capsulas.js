@@ -43,17 +43,8 @@ function fresh(iso) {
   return { k: Math.max(0, 1 - h / 168), cls: h < 24 ? "ok" : h < 72 ? "warn" : "old" };
 }
 const accentOf = (c) => c.color || ACCENTS[[...String(c.id)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % ACCENTS.length];
-const ring = (k, r = 15, cls = "") => {
-  const L = 2 * Math.PI * r;
-  return `<svg class="cap-ring ${cls}" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="${r}" class="bg"/>
-    <circle cx="20" cy="20" r="${r}" class="fg" stroke-dasharray="${(L * Math.max(0, Math.min(1, k))).toFixed(1)} ${L.toFixed(1)}"/></svg>`;
-};
-const capIcon = (cls = "") => `<svg class="cap-ico ${cls}" viewBox="0 0 48 48" aria-hidden="true">
-  <defs><linearGradient id="cg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".95"/><stop offset="1" stop-color="currentColor" stop-opacity=".35"/></linearGradient></defs>
-  <rect x="6" y="15" width="36" height="18" rx="9" fill="url(#cg)" fill-opacity=".18" stroke="currentColor" stroke-width="1.8"/>
-  <path d="M24 15v18" stroke="currentColor" stroke-width="1.8"/>
-  <rect x="9" y="18" width="13" height="12" rx="6" fill="currentColor" fill-opacity=".28" class="cap-fill"/>
-  <circle cx="30" cy="22" r="1.6" fill="currentColor" class="cap-dot d1"/><circle cx="35" cy="26" r="1.2" fill="currentColor" class="cap-dot d2"/><circle cx="31" cy="28.5" r=".9" fill="currentColor" class="cap-dot d3"/></svg>`;
+/** Icono de la cápsula en el mismo cuadro de color que usan los conectores (.cn-tile). */
+const tile = (c, size = "lg") => `<span class="cn-tile ${size}" style="--cn-c:${accentOf(c)}">${svg("capsule")}</span>`;
 function dna(schema, max = 42) {
   const cols = schema || [];
   if (!cols.length) return `<div class="cap-dna empty"><span>Sin columnas</span></div>`;
@@ -69,9 +60,9 @@ function dna(schema, max = 42) {
 }
 function visBadge(c) {
   const shared = c.audience ? c.audience.shared_with.length : c.shared_count || 0;
-  if (c.visibility === "org") return `<span class="cap-vis org">${svg("users")}Toda la organización</span>`;
-  if (!c.mine) return `<span class="cap-vis in">${svg("share")}De ${esc(c.owner_name || "otra persona")}</span>`;
-  return `<span class="cap-vis priv">${svg("lock")}${shared ? `Compartida con ${shared}` : "Privada"}</span>`;
+  if (!c.mine) return `<span class="cn-owner">${svg("share")}De ${esc(c.owner_name || "otra persona")}</span>`;
+  if (c.visibility === "org") return `<span class="cn-owner mine">${svg("users")}Toda la organización</span>`;
+  return `<span class="cn-owner mine">${svg("lock")}${shared ? `Tuya · compartida con ${shared}` : "Tuya · privada"}</span>`;
 }
 const accessLabel = (a) => ({ manage: "Dueño", edit: "Puede editar", view: "Solo lectura" }[a] || a);
 
@@ -98,116 +89,99 @@ function visible() {
 }
 
 /* =========================== galería =========================== */
+const FILTERS = [["all", "Todas", "capsule"], ["mine", "Mías", "lock"], ["shared", "Compartidas conmigo", "share"], ["org", "Organización", "users"], ["certified", "Certificadas", "check"]];
+const SORTS = [["recent", "Más recientes"], ["name", "Nombre"], ["rows", "Más filas"], ["size", "Más pesadas"], ["used", "Más usadas"]];
+const inFilter = (c, f) => f === "all" || (f === "mine" && c.mine) || (f === "shared" && !c.mine && c.visibility !== "org")
+  || (f === "org" && c.visibility === "org") || (f === "certified" && c.certified);
+
 function render() {
-  const all = st.caps;
-  const saved = all.reduce((s, c) => s + Math.max(0, (c.raw_bytes || 0) - (c.size_bytes || 0)), 0);
-  const tags = [...new Set(all.flatMap((c) => c.tags || []))].sort();
-  const list = visible();
   main.innerHTML = `
-    <section class="cap-hero">
-      <div class="cap-hero-bg" aria-hidden="true">${capIcon("cap-hero-ico")}</div>
-      <div class="cap-hero-t">
-        <span class="cap-kicker">${svg("capsule")} Datos listos para reutilizar</span>
-        <h1>Cápsulas</h1>
-        <p>Extrae y prepara una tabla una sola vez, guárdala comprimida y úsala en todas tus apps sin volver a la fuente. Cada cápsula guarda su historial de versiones y su linaje, y tú decides quién la ve.</p>
-      </div>
-      <div class="cap-stats">
-        <div><b>${n0(all.length)}</b><span>cápsulas</span></div>
-        <div><b>${n0(all.reduce((s, c) => s + (c.rows || 0), 0))}</b><span>filas encapsuladas</span></div>
-        <div><b>${bytes(saved)}</b><span>espacio ahorrado</span></div>
-        <div><b>${n0(all.reduce((s, c) => s + (c.used_by || 0), 0))}</b><span>tablas alimentadas</span></div>
-      </div>
-      ${canCreate ? `<button type="button" class="q-btn primary cap-new" id="capNew">${svg("plus")} Nueva cápsula</button>` : ""}
-    </section>
-    <div class="cap-bar">
-      <div class="cap-seg" role="tablist">${[["all", "Todas"], ["mine", "Mías"], ["shared", "Compartidas conmigo"], ["org", "Organización"], ["certified", "Certificadas"]]
-        .map(([k, l]) => `<button type="button" role="tab" class="${st.filter === k ? "on" : ""}" data-filter="${k}" aria-selected="${st.filter === k}">${l}</button>`).join("")}</div>
-      <div class="cfg-search cap-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="capQ" type="search" placeholder="Buscar por nombre, etiqueta, app o dueño" value="${esc(st.q)}" aria-label="Buscar cápsulas"/></div>
-      <select id="capSort" aria-label="Ordenar">${[["recent", "Más recientes"], ["name", "Nombre"], ["rows", "Más filas"], ["size", "Más pesadas"], ["used", "Más usadas"]]
-        .map(([k, l]) => `<option value="${k}" ${st.sort === k ? "selected" : ""}>${l}</option>`).join("")}</select>
-    </div>
-    ${tags.length ? `<div class="cap-tags">${["", ...tags].map((t) => `<button type="button" class="cap-tag ${st.tag === t ? "on" : ""}" data-tag="${esc(t)}">${t ? "#" + esc(t) : "Todas las etiquetas"}</button>`).join("")}</div>` : ""}
-    ${body(list)}`;
+    <div class="q-greeting"><h1>Cápsulas</h1></div>
+    <p class="cfg-sub">Prepara una tabla una sola vez, guárdala comprimida y úsala en todas tus apps sin volver a la fuente. Cada cápsula conserva sus versiones y tú decides quién la ve.</p>
+    <div class="cfg-tabs" role="tablist">${FILTERS.map(([k, l, ic]) => {
+      const n = st.caps.filter((c) => inFilter(c, k)).length;
+      return `<button type="button" class="cfg-tab ${st.filter === k ? "on" : ""}" role="tab" aria-selected="${st.filter === k}" data-filter="${k}">${svg(ic)}<span>${l}</span>${st.loading ? "" : `<em class="cap-n">${n}</em>`}</button>`;
+    }).join("")}</div>
+    <div class="cfg-pane">${body()}</div>`;
   wire();
 }
 
-function body(list) {
-  if (st.loading) return `<div class="cap-grid">${Array.from({ length: 6 }, () => `<div class="cap-card skeleton"></div>`).join("")}</div>`;
-  if (st.error) return `<div class="cfg-card cfg-pad"><p class="cn-status err">${esc(st.error)}</p></div>`;
-  if (!st.caps.length) return `<div class="cap-empty">
-      ${capIcon("cap-empty-ico")}
-      <h2>Tu primera cápsula</h2>
-      <p>Toma una tabla ya preparada de cualquier app (o un archivo CSV/Excel) y encapsúlala: queda comprimida, versionada y lista para que otras apps la carguen con una sola línea.</p>
-      <code>LOAD * FROM [capsule://Ventas 2026];</code>
-      ${canCreate ? `<button type="button" class="q-btn primary" id="capNew2">${svg("plus")} Crear cápsula</button>` : `<p class="cfg-muted">Cuando alguien comparta una cápsula contigo aparecerá aquí.</p>`}
+function bar(list) {
+  const tags = [...new Set(st.caps.flatMap((c) => c.tags || []))].sort();
+  const rows = list.reduce((s, c) => s + (c.rows || 0), 0);
+  const saved = list.reduce((s, c) => s + Math.max(0, (c.raw_bytes || 0) - (c.size_bytes || 0)), 0);
+  return `<div class="cfg-bar">
+      <div class="cfg-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="capQ" type="search" placeholder="Buscar por nombre, etiqueta, app o dueño" value="${esc(st.q)}" aria-label="Buscar cápsulas"/></div>
+      <select id="capSort" aria-label="Ordenar">${SORTS.map(([k, l]) => `<option value="${k}" ${st.sort === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+      ${tags.length ? `<select id="capTag" aria-label="Filtrar por etiqueta"><option value="">Todas las etiquetas</option>${tags.map((t) => `<option value="${esc(t)}" ${st.tag === t ? "selected" : ""}>#${esc(t)}</option>`).join("")}</select>` : ""}
+      <span class="cfg-count">${list.length} de ${st.caps.length} · ${n0(rows)} filas · ${bytes(saved)} ahorrados</span>
+      ${canCreate ? `<button type="button" class="q-btn primary" id="capNew">+ Nueva cápsula</button>` : ""}
     </div>`;
-  if (!list.length) return `<div class="cfg-card cn-empty"><p>Ninguna cápsula coincide con el filtro.</p></div>`;
-  return `<div class="cap-grid">${list.map(card).join("")}</div>`;
 }
 
-function card(c, i) {
+function body() {
+  if (st.loading) return `<p class="cfg-muted">Cargando cápsulas…</p>`;
+  if (st.error) return `<div class="cfg-card cfg-pad"><p class="cn-status err">${esc(st.error)}</p></div>`;
+  const list = visible();
+  if (!st.caps.length) return bar(list) + `<div class="cfg-card cn-empty">
+      <div class="cn-empty-ic">${svg("capsule")}</div>
+      <h3>Aún no tienes cápsulas</h3>
+      <p>Toma una tabla ya preparada de una app, o un archivo CSV o Excel, y encapsúlala. Queda comprimida y versionada, y otras apps la cargan con una línea:</p>
+      <code class="cap-inline">LOAD * FROM [capsule://Ventas 2026];</code>
+      ${canCreate ? `<button type="button" class="q-btn primary" id="capNew2">+ Crear mi primera cápsula</button>` : `<p class="cfg-muted">Cuando alguien comparta una cápsula contigo aparecerá aquí.</p>`}
+    </div>`;
+  if (!list.length) return bar(list) + `<div class="cfg-card cn-empty"><p>Ninguna cápsula coincide con el filtro.</p></div>`;
+  return bar(list) + `<div class="cn-cards">${list.map(card).join("")}</div>`;
+}
+
+function card(c) {
   const f = fresh(c.refreshed_at);
-  const color = accentOf(c);
-  return `<article class="cap-card ${c.last_status === "error" ? "failed" : ""}" data-id="${esc(c.id)}" style="--cap:${color};--i:${i}" tabindex="0" aria-label="Cápsula ${esc(c.name)}">
-    <div class="cap-glare" aria-hidden="true"></div>
-    <header class="cap-head">
-      <div class="cap-badge">${capIcon()}</div>
-      <div class="cap-t"><h3 title="${esc(c.name)}">${esc(c.name)}</h3>
-        <small>${c.source_kind === "upload" ? `${svg("notes")}Archivo · ${esc(c.source_table || "")}` : `${svg("catalog")}${esc(c.source_app_name || "App eliminada")} › ${esc(c.source_table || "")}`}</small></div>
-      <div class="cap-flags">
-        ${c.certified ? `<span class="cap-seal" title="Certificada por ${esc(c.certified_by || "")}">${svg("check")}</span>` : ""}
-        <span class="cap-ver" title="Versión actual">v${c.current_version}</span>
-      </div>
-    </header>
+  const failed = c.last_status === "error";
+  return `<article class="cn-card cap-card ${c.mine ? "" : "foreign"}" data-id="${esc(c.id)}" style="--cn-c:${accentOf(c)}" tabindex="0" aria-label="Cápsula ${esc(c.name)}">
+    <div class="cn-card-top">
+      ${tile(c)}
+      <div class="cn-card-t"><h3 title="${esc(c.name)}">${esc(c.name)}</h3>
+        <small>${c.source_kind === "upload" ? `Archivo · ${esc(c.source_table || "")}` : `${esc(c.source_app_name || "App eliminada")} › ${esc(c.source_table || "")}`}</small></div>
+      ${c.certified ? `<i class="cn-badge ready" title="Certificada por ${esc(c.certified_by || "")}">Certificada</i>` : ""}
+      <i class="cn-badge cap-ver" title="Versión actual">v${c.current_version}</i>
+    </div>
     ${c.description ? `<p class="cap-desc">${esc(c.description)}</p>` : ""}
-    ${dna(c.schema)}
-    <div class="cap-metrics">
+    <div class="cap-figs">
       <div><b>${n0(c.rows)}</b><span>filas</span></div>
       <div><b>${n0(c.columns)}</b><span>columnas</span></div>
-      <div><b>${bytes(c.size_bytes)}</b><span>en disco</span></div>
-      <div class="cap-save" title="Pesa ${bytes(c.size_bytes)} frente a ${bytes(c.raw_bytes)} como CSV">${ring((c.saving_pct || 0) / 100, 15, "save")}<b>${Math.round(c.saving_pct || 0)}%</b><span>ahorro</span></div>
+      <div><b>${bytes(c.size_bytes)}</b><span>${Math.round(c.saving_pct || 0)}% menos que CSV</span></div>
     </div>
-    ${(c.tags || []).length ? `<div class="cap-chips">${c.tags.map((t) => `<span>#${esc(t)}</span>`).join("")}</div>` : ""}
-    <footer class="cap-foot">
-      <span class="cap-fresh ${f.cls}" title="Última actualización: ${esc(fmtDate(c.refreshed_at))}">${ring(f.k, 15, "fresh " + f.cls)}<span>${c.last_status === "error" ? "Falló la última actualización" : ago(c.refreshed_at)}</span></span>
-      <span class="cap-used" title="Tablas de apps que se alimentan de esta cápsula">${svg("feed")}${c.used_by || 0}</span>
+    ${dna(c.schema)}
+    <div class="cn-card-meta">
       ${visBadge(c)}
-    </footer>
-    <div class="cap-actions">
-      <button type="button" class="cap-act" data-act="open" title="Ver detalle">${svg("eye")}<span>Abrir</span></button>
-      <button type="button" class="cap-act" data-act="use" title="Cargar en una app">${svg("feed")}<span>Usar</span></button>
-      ${c.can_edit ? `<button type="button" class="cap-act" data-act="refresh" title="Publicar una versión nueva">${svg("refresh")}<span>Actualizar</span></button>` : ""}
-      ${c.can_manage ? `<button type="button" class="cap-act" data-act="share" title="Compartir">${svg("share")}<span>Compartir</span></button>` : ""}
+      <span class="cap-pill" title="Tablas de apps que se alimentan de esta cápsula">${svg("feed")}${n0(c.used_by || 0)} en uso</span>
+      ${(c.tags || []).map((t) => `<span class="cn-space">#${esc(t)}</span>`).join("")}
+    </div>
+    <div class="cn-card-foot">
+      <small class="cap-fresh ${failed ? "old" : f.cls}" title="Última actualización: ${esc(fmtDate(c.refreshed_at))}"><i></i>${failed ? "Falló la última actualización" : `Actualizada ${ago(c.refreshed_at)}`}</small>
+      <div class="cfg-actions">
+        <button type="button" class="cfg-icon" data-act="open" title="Ver detalle" aria-label="Ver ${esc(c.name)}">${svg("eye")}</button>
+        <button type="button" class="cfg-icon" data-act="use" title="Usar en una app" aria-label="Usar ${esc(c.name)} en una app">${svg("feed")}</button>
+        ${c.can_edit ? `<button type="button" class="cfg-icon" data-act="refresh" title="Publicar una versión nueva" aria-label="Actualizar ${esc(c.name)}">${svg("refresh")}</button>` : ""}
+        ${c.can_manage ? `<button type="button" class="cfg-icon" data-act="share" title="Compartir" aria-label="Compartir ${esc(c.name)}">${svg("share")}</button>` : ""}
+      </div>
     </div>
   </article>`;
 }
 
 function wire() {
   main.querySelectorAll("[data-filter]").forEach((b) => b.addEventListener("click", () => { st.filter = b.dataset.filter; render(); }));
-  main.querySelectorAll("[data-tag]").forEach((b) => b.addEventListener("click", () => { st.tag = b.dataset.tag; render(); }));
   const q = main.querySelector("#capQ");
   q?.addEventListener("input", () => { st.q = q.value; const p = q.selectionStart; render(); const nq = main.querySelector("#capQ"); nq.focus(); nq.setSelectionRange(p, p); });
   main.querySelector("#capSort")?.addEventListener("change", (e) => { st.sort = e.target.value; render(); });
+  main.querySelector("#capTag")?.addEventListener("change", (e) => { st.tag = e.target.value; render(); });
   main.querySelectorAll("#capNew, #capNew2").forEach((b) => b.addEventListener("click", newCapsule));
   main.querySelectorAll(".cap-card[data-id]").forEach((el) => {
     const c = st.caps.find((x) => x.id === el.dataset.id);
-    el.addEventListener("pointermove", (e) => tilt(el, e));
-    el.addEventListener("pointerleave", () => { el.style.removeProperty("--rx"); el.style.removeProperty("--ry"); });
     el.addEventListener("click", (e) => { const a = e.target.closest("[data-act]"); act(a ? a.dataset.act : "open", c); });
-    el.addEventListener("keydown", (e) => { if (e.key === "Enter") openDetail(c.id); });
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === el) openDetail(c.id); });
   });
-}
-
-/** Inclinación 3D y brillo que sigue al puntero (desactivado si el sistema pide menos movimiento). */
-function tilt(el, e) {
-  if (document.documentElement.dataset.motion === "off") return;
-  const r = el.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-  el.style.setProperty("--rx", `${(0.5 - y) * 7}deg`);
-  el.style.setProperty("--ry", `${(x - 0.5) * 9}deg`);
-  el.style.setProperty("--mx", `${x * 100}%`);
-  el.style.setProperty("--my", `${y * 100}%`);
 }
 
 function act(a, c) {
@@ -242,11 +216,11 @@ function drawDetail() {
   const c = st.open, dr = document.getElementById("capDrawer");
   if (!c || !dr) return;
   const tabs = [["resumen", "Resumen", "analyze"], ["esquema", "Esquema", "catalog"], ["datos", "Datos", "pages"], ["versiones", "Versiones", "refresh"], ["acceso", "Acceso", "lock"], ["uso", "Uso", "script"]];
-  dr.innerHTML = `<aside class="cap-drawer" role="dialog" aria-modal="true" aria-label="Cápsula ${esc(c.name)}" style="--cap:${accentOf(c)}">
+  dr.innerHTML = `<aside class="cap-drawer" role="dialog" aria-modal="true" aria-label="Cápsula ${esc(c.name)}" style="--cn-c:${accentOf(c)}">
     <header class="cap-dh">
-      <div class="cap-badge lg">${capIcon()}</div>
+      ${tile(c)}
       <div class="cap-dh-t">
-        <h2>${esc(c.name)} ${c.certified ? `<span class="cap-seal" title="Certificada por ${esc(c.certified_by || "")}">${svg("check")}</span>` : ""}</h2>
+        <h2>${esc(c.name)} ${c.certified ? `<i class="cn-badge ready" title="Certificada por ${esc(c.certified_by || "")}">Certificada</i>` : ""}</h2>
         <p>v${c.current_version} · ${n0(c.rows)} filas · ${n0(c.columns)} columnas · ${bytes(c.size_bytes)} · ${accessLabel(c.access)}</p>
       </div>
       <div class="cap-dh-a">
@@ -257,7 +231,7 @@ function drawDetail() {
       </div>
     </header>
     ${c.last_status === "error" ? `<div class="cap-alert">${svg("alert")} Falló la última actualización: ${esc(c.last_message || "")}</div>` : ""}
-    <nav class="cap-dtabs" role="tablist">${tabs.map(([k, l, ic]) => `<button type="button" role="tab" class="${st.tab === k ? "on" : ""}" data-tab="${k}">${svg(ic)}${l}</button>`).join("")}</nav>
+    <div class="cap-dtabs"><div class="cfg-tabs sm" role="tablist">${tabs.map(([k, l, ic]) => `<button type="button" role="tab" class="cfg-tab ${st.tab === k ? "on" : ""}" aria-selected="${st.tab === k}" data-tab="${k}">${svg(ic)}<span>${l}</span></button>`).join("")}</div></div>
     <div class="cap-dbody" id="capDBody">${tabBody(c)}</div>
   </aside>`;
   dr.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { st.tab = b.dataset.tab; drawDetail(); }));
@@ -288,8 +262,8 @@ function summaryTab(c) {
       <div><span>Filas</span><b>${n0(c.rows)}</b></div>
       <div><span>Columnas</span><b>${n0(c.columns)}</b><small>${cnt("text")} texto · ${cnt("number")} número · ${cnt("date")} fecha</small></div>
       <div><span>En disco</span><b>${bytes(c.size_bytes)}</b><small>${bytes(c.raw_bytes)} como CSV</small></div>
-      <div class="cap-kpi-ring">${ring((c.saving_pct || 0) / 100, 16, "save")}<div><span>Compresión</span><b>${Math.round(c.saving_pct || 0)}%</b></div></div>
-      <div class="cap-kpi-ring">${ring(f.k, 16, "fresh " + f.cls)}<div><span>Actualizada</span><b>${ago(c.refreshed_at)}</b><small>${esc(fmtDate(c.refreshed_at))}</small></div></div>
+      <div><span>Compresión</span><b>${Math.round(c.saving_pct || 0)}%</b><small>menos que en CSV</small></div>
+      <div><span>Actualizada</span><b class="cap-fresh ${f.cls}"><i></i>${ago(c.refreshed_at)}</b><small>${esc(fmtDate(c.refreshed_at))}</small></div>
     </div>
     <h3 class="cap-h">ADN de columnas</h3>
     ${dna(c.schema, 80)}

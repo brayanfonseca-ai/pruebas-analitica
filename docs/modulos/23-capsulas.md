@@ -21,27 +21,27 @@ Organización). Al crearla se publica la **v1**.
 
 ### La galería
 
-Cada cápsula es una tarjeta que muestra:
+La página sigue la misma estructura que Conexiones: título, pestañas de filtro con su conteo (Todas · Mías ·
+Compartidas conmigo · Organización · Certificadas), una barra con buscador, orden (recientes, nombre, filas, peso,
+uso), etiqueta, totales y el botón **+ Nueva cápsula**, y debajo las tarjetas. Cada tarjeta muestra:
 
 | Elemento | Qué indica |
 |---|---|
-| **ADN de columnas** | Franja de colores: cian = texto, violeta = número, ámbar = fecha. Al pasar el mouse muestra los nombres. |
-| **Filas · columnas · en disco** | Tamaño de la versión actual. |
-| **Anillo de ahorro** | Cuánto menos pesa frente al mismo contenido en CSV. |
-| **Anillo de frescura** | Tiempo desde la última versión: verde (menos de 24 h), ámbar (menos de 3 días), rojo (más). |
-| **Tablas alimentadas** | Cuántas tablas de apps se cargan desde la cápsula. |
+| **Origen** | App y tabla de donde sale, o el archivo. |
+| **vN** y **Certificada** | Versión actual y si es fuente oficial. |
+| **Filas · columnas · tamaño** | Tamaño de la versión actual y cuánto menos pesa frente al mismo contenido en CSV. |
+| **Barra de columnas** | Un segmento por columna: cian = texto, violeta = número, ámbar = fecha. Al pasar el mouse muestra los nombres. |
 | **Visibilidad** | Privada, compartida con N personas, toda la organización, o de quién la recibiste. |
-| **Sello verde** | Cápsula certificada como fuente oficial. |
-| **vN** | Versión actual. |
+| **En uso** | Cuántas tablas de apps se cargan desde la cápsula. |
+| **Actualizada hace…** | Punto verde (menos de 24 h), ámbar (menos de 3 días) o rojo (más, o si falló). |
 
-Filtros: Todas · Mías · Compartidas conmigo · Organización · Certificadas, más buscador, orden (recientes,
-nombre, filas, peso, uso) y etiquetas.
+Al pie están las acciones: ver detalle, usar en una app, actualizar y compartir (según el acceso que tengas).
 
 ### Detalle
 
 Al abrir una cápsula se despliega un panel con seis pestañas:
 
-- **Resumen:** indicadores, ADN completo, **linaje** (origen → cápsula → apps que la usan) y metadatos.
+- **Resumen:** indicadores, barra de columnas completa, **linaje** (origen → cápsula → apps que la usan) y metadatos.
 - **Esquema:** cada columna con su tipo, valores distintos, porcentaje de vacíos, mínimo/máximo/promedio y sus valores
   más frecuentes.
 - **Datos:** vista previa de 100 filas y descarga en CSV o en `.pcap`.
@@ -99,16 +99,13 @@ reparte y avisa en la campana si sale bien o si falla.
 
 ## A nivel visual
 
-La galería y el detalle usan la identidad «Neon Grid» con el color de cada cápsula (`--cap`):
-
-- tarjetas de vidrio con borde en degradado;
-- brillo que sigue al cursor e inclinación 3D al pasar el mouse;
-- cápsula animada (se llena y burbujea) y franja de ADN con destello;
-- anillos de compresión y de frescura;
-- linaje con flujo animado sobre una rejilla.
-
-Las animaciones se apagan con «Animaciones: no» (Temas) o con la preferencia del sistema de reducir movimiento. Los
-estilos están en `frontend/css/capsulas.css` (prefijo `cap-`) y funcionan en modo claro y oscuro.
+La página reutiliza los componentes comunes del hub definidos en `theme.css`: `q-greeting` y `cfg-sub` (título),
+`cfg-tabs` (filtros y pestañas del detalle), `cfg-bar` y `cfg-search` (barra), `cn-card` y `cn-tile` (tarjetas, con el
+color de cada cápsula en `--cn-c`), `cn-empty` (estado vacío), `cfg-icon` (acciones) y `cfg-modal` (asistentes).
+`frontend/css/capsulas.css` (prefijo `cap-`) solo añade lo propio del módulo: cifras de la tarjeta, barra de
+columnas, panel de detalle, linaje, esquema, versiones y formularios, todo con los tokens `--ds-*`, así funciona en
+modo claro y oscuro. Las animaciones del panel y del linaje se apagan con «Animaciones: no» o con la preferencia del
+sistema de reducir movimiento.
 
 ## A nivel de desarrollo
 
