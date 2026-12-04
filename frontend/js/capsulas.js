@@ -215,7 +215,8 @@ function closeDetail() {
 function drawDetail() {
   const c = st.open, dr = document.getElementById("capDrawer");
   if (!c || !dr) return;
-  const tabs = [["resumen", "Resumen", "analyze"], ["esquema", "Esquema", "catalog"], ["datos", "Datos", "pages"], ["versiones", "Versiones", "refresh"], ["acceso", "Acceso", "lock"], ["uso", "Uso", "script"]];
+  const tabs = [["resumen", "Resumen", "analyze"], ["analizar", "Analizar", "sub"], ["esquema", "Esquema", "catalog"], ["datos", "Datos", "pages"],
+    ["versiones", "Versiones", "refresh"], ["acceso", "Acceso", "lock"], ["uso", "Usar en…", "rocket"]];
   dr.innerHTML = `<aside class="cap-drawer" role="dialog" aria-modal="true" aria-label="Cápsula ${esc(c.name)}" style="--cn-c:${accentOf(c)}">
     <header class="cap-dh">
       ${tile(c)}
@@ -246,6 +247,7 @@ function tabBody(c) {
   switch (st.tab) {
     case "esquema": return schemaTab(c);
     case "datos": return `<div class="cap-data" id="capData"><p class="cfg-muted">Cargando vista previa…</p></div>`;
+    case "analizar": return analyzeTab(c);
     case "versiones": return versionsTab(c);
     case "acceso": return accessTab(c);
     case "uso": return usageTab(c);
@@ -349,26 +351,142 @@ function accessTab(c) {
     <p class="cfg-hint">${svg("info")} Además, ${a.admins === 1 ? "el administrador puede" : `los ${n0(a.admins)} administradores pueden`} ver y gestionar todas las cápsulas de la plataforma.</p>`;
 }
 
+/* ----------------------------- Analizar ----------------------------- */
+const OPS = [["count", "Conteo de filas"], ["sum", "Suma"], ["avg", "Promedio"], ["min", "Mínimo"], ["max", "Máximo"], ["distinct", "Valores distintos"]];
+
+function analyzeTab(c) {
+  const cols = c.schema || [];
+  const nums = cols.filter((s) => s.type === "number");
+  // Propuesta inicial: agrupar por el primer campo de texto con pocos valores distintos.
+  const g = cols.find((s) => s.type !== "number" && s.distinct > 1 && s.distinct <= 60) || cols.find((s) => s.type !== "number");
+  const opt = (s, sel) => `<option value="${esc(s.name)}" ${sel ? "selected" : ""}>${esc(s.name)}</option>`;
+  return `
+    <p class="cfg-hint" style="margin-top:0">Agrupa y calcula directamente sobre la versión actual, sin cargarla en una app. Son las mismas cifras que obtienen los agentes, las automatizaciones y el MCP.</p>
+    <form class="cap-an" id="capAn">
+      <label>Agrupar por<select name="g1"><option value="">(un solo total)</option>${cols.map((s) => opt(s, g && s.name === g.name)).join("")}</select></label>
+      <label>y por<select name="g2"><option value="">—</option>${cols.map((s) => opt(s, false)).join("")}</select></label>
+      <label>Calcular<select name="op">${OPS.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
+      <label>de<select name="field"><option value="">—</option>${[...nums, ...cols.filter((s) => s.type !== "number")].map((s) => opt(s, false)).join("")}</select></label>
+      <label>Filtrar<select name="ff"><option value="">Sin filtro</option>${cols.map((s) => opt(s, false)).join("")}</select></label>
+      <label>igual a<input name="fv" placeholder="valor"/></label>
+      <label>Mostrar<select name="limit"><option>10</option><option selected>20</option><option>50</option><option>200</option></select></label>
+      <button type="submit" class="q-btn primary">${svg("analyze")} Calcular</button>
+    </form>
+    <div id="capAnOut" class="cap-an-out"></div>`;
+}
+
+function wireAnalyze(c, dr) {
+  const f = dr.querySelector("#capAn");
+  if (!f) return;
+  const run = async () => {
+    const v = Object.fromEntries(new FormData(f).entries());
+    const out = dr.querySelector("#capAnOut");
+    if (v.op !== "count" && !v.field) { out.innerHTML = `<p class="cn-status err">Elige el campo para calcular «${esc(OPS.find((o) => o[0] === v.op)[1])}».</p>`; return; }
+    const body = {
+      group_by: [v.g1, v.g2].filter(Boolean),
+      measures: [{ op: v.op, field: v.op === "count" ? undefined : v.field }],
+      limit: Number(v.limit) || 20,
+    };
+    if (v.ff && v.fv) body.filters = { [v.ff]: [v.fv] };
+    out.innerHTML = `<p class="cfg-muted">Calculando…</p>`;
+    try { out.innerHTML = analysisHtml(await api.queryCapsule(c.id, body)); }
+    catch (e) { out.innerHTML = `<p class="cn-status err">${esc(e.message)}</p>`; }
+  };
+  f.addEventListener("submit", (e) => { e.preventDefault(); run(); });
+  run();
+}
+
+function analysisHtml(r) {
+  const pctIdx = r.columns.indexOf("% del total");
+  const valIdx = r.mode === "groups" ? r.columns.length - (pctIdx >= 0 ? 2 : 1) : -1;
+  const max = valIdx >= 0 ? Math.max(...r.rows.map((x) => Math.abs(Number(x[valIdx]) || 0)), 0) : 0;
+  const fmt = (v) => typeof v === "number" ? v.toLocaleString("es", { maximumFractionDigits: 2 }) : esc(v ?? "");
+  return `<div class="cap-data-h"><span>${n0(r.rows_matched)} de ${n0(r.rows_total)} filas · ${r.mode === "groups" ? `${n0(r.groups)} grupo(s)` : "total"} · v${r.version}${r.truncated ? " · se muestran los primeros" : ""}</span></div>
+    <div class="cap-table"><table><thead><tr>${r.columns.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+    <tbody>${r.rows.map((row) => `<tr>${row.map((v, i) => i === valIdx && max > 0
+      ? `<td class="cap-bar-cell"><i style="width:${(Math.abs(Number(v) || 0) / max * 100).toFixed(1)}%"></i><span>${fmt(v)}</span></td>`
+      : `<td>${i === pctIdx && v != null ? `${fmt(v)} %` : fmt(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+/* ----------------------------- Usar en… ----------------------------- */
 function usageTab(c) {
   const uses = c.usages || [];
+  const exps = c.experiments || [];
+  const go = (k, ic, t, d, ok = true) => ok ? `<button type="button" class="cap-go" data-go="${k}">${svg(ic)}<span><b>${t}</b><small>${d}</small></span></button>` : "";
   return `
+    <div class="cap-gos">
+      ${go("app", "feed", "Cargar en una app", "Crea una tabla alimentada por la cápsula: cada recarga trae la versión más reciente.")}
+      ${go("ml", "neural", "Entrenar un modelo de ML", "Segmentar, predecir o pronosticar sobre la cápsula, sin cargarla en una app.", authService.can("ml:train"))}
+      ${go("agent", "agent", "Preguntar a un agente", "Un agente de IA la describe, filtra y agrupa con cifras calculadas, no inventadas.", authService.can("agents:build"))}
+      ${go("flow", "auto", "Automatizar", "Al publicar una versión: reentrenar el modelo, resumirla con IA o avisar.", authService.can("flows:edit"))}
+    </div>
     <h3 class="cap-h">En el script de carga</h3>
     <div class="cap-code"><code>${esc(c.script)}</code><button type="button" class="cfg-icon" data-copy title="Copiar">${svg("copy")}</button></div>
-    <p class="cfg-hint">«Usar en app» crea la tabla y la deja alimentada por la cápsula: cada recarga de la app trae la versión más reciente, si quien recarga tiene acceso a la cápsula.</p>
     <h3 class="cap-h">Apps que la usan (${uses.length})</h3>
     ${uses.length ? `<ul class="cap-uses">${uses.map((u) => `<li><a href="app.html?app=${encodeURIComponent(u.app_id)}#datos">${svg("catalog")}<b>${esc(u.app_name)}</b><span>${esc(u.table_name)}</span></a><time>${esc(fmtDate(u.loaded_at, false))}</time></li>`).join("")}</ul>`
       : `<p class="cfg-muted">Ninguna app la usa todavía.</p>`}
-    <h3 class="cap-h">En automatizaciones</h3>
+    <h3 class="cap-h">Experimentos de ML sobre ella (${exps.length})</h3>
+    ${exps.length ? `<ul class="cap-uses">${exps.map((x) => `<li><a href="experimento.html?id=${encodeURIComponent(x.id)}">${svg("neural")}<b>${esc(x.name)}</b><span>${n0(x.runs)} ejecución(es)${x.last_algorithm ? ` · ${esc(x.last_algorithm)}` : ""}</span></a><time>${esc(fmtDate(x.updated_at, false))}</time></li>`).join("")}</ul>`
+      : `<p class="cfg-muted">Ningún experimento entrena sobre esta cápsula todavía.</p>`}
+    <h3 class="cap-h">Nodos de automatización</h3>
     <ul class="cap-auto">
-      <li>${svg("auto")}<span><b>Actualizar cápsula</b>Programa una versión nueva cada día y llévala a todas las apps (plantilla «Cápsula diaria»).</span></li>
-      <li>${svg("auto")}<span><b>Al actualizarse una cápsula</b>Dispara otros procesos cuando publica una versión o falla.</span></li>
-      <li>${svg("auto")}<span><b>Leer cápsula</b>Pasa sus registros a un correo, WhatsApp, agente de IA o webhook.</span></li>
-    </ul>
-    ${authService.can("charts:edit") ? `<a class="q-btn" href="automatizaciones.html">${svg("auto")} Ir a Automatizaciones</a>` : ""}`;
+      <li>${svg("auto")}<span><b>Al actualizarse una cápsula</b>Disparador: arranca cuando publica una versión o falla.</span></li>
+      <li>${svg("auto")}<span><b>Actualizar · Leer · Analizar · Cargar en una app</b>Publicar versiones, pasar sus registros o sus totales por grupo a correo, WhatsApp o webhook.</span></li>
+      <li>${svg("auto")}<span><b>Reentrenar modelo de ML</b>Repite el entrenamiento de un experimento con los datos nuevos.</span></li>
+      <li>${svg("auto")}<span><b>Agente de IA con cápsula</b>Un agente que conoce sus campos y la analiza por su cuenta.</span></li>
+    </ul>`;
+}
+
+/** Atajos de «Usar en…»: cada uno abre el módulo correspondiente con la cápsula ya elegida. */
+function goTo(k, c) {
+  const id = encodeURIComponent(c.id);
+  if (k === "app") return useInApp(c);
+  if (k === "ml") return createExperimentFor(c);
+  if (k === "agent") { location.href = `agentes.html?template=capsules&capsule=${encodeURIComponent(c.name)}`; return; }
+  if (k === "flow") {
+    const exps = c.experiments || [];
+    const m = modal({
+      title: `Automatizar «${c.name}»`,
+      body: `<div class="cap-gos one">
+        <button type="button" class="cap-go" data-t="capsule_ml" ${exps.length ? "" : "disabled"}>${svg("neural")}<span><b>Reentrenar un modelo al actualizarse</b><small>${exps.length ? "Usa el experimento de ML de esta cápsula y te avisa la métrica nueva frente a la anterior." : "Primero crea un experimento de ML sobre la cápsula."}</small></span></button>
+        <button type="button" class="cap-go" data-t="capsule_agent">${svg("agent")}<span><b>Resumen de un agente de IA al actualizarse</b><small>Un agente la analiza con cifras y te deja el resumen en la campana.</small></span></button>
+        ${c.can_edit ? `<button type="button" class="cap-go" data-t="capsule_daily">${svg("refresh")}<span><b>Actualizarla cada día</b><small>Recarga el origen a las 5:30, publica la versión, la reparte y avisa si falla.</small></span></button>` : ""}
+      </div>`,
+      actions: `<button type="button" class="q-btn" data-x>Cancelar</button>`,
+    });
+    m.el.querySelectorAll("[data-t]").forEach((b) => b.addEventListener("click", () => {
+      const exp = b.dataset.t === "capsule_ml" && exps[0] ? `&experiment=${encodeURIComponent(exps[0].id)}` : "";
+      location.href = `automatizaciones.html?template=${b.dataset.t}&capsule=${id}${exp}`;
+    }));
+  }
+}
+
+/** Crea un experimento de ML con la cápsula como fuente y abre el estudio de modelado. */
+function createExperimentFor(c) {
+  const m = modal({
+    title: `Entrenar un modelo sobre «${c.name}»`,
+    body: `<form class="cap-form" id="mlForm">
+      <p class="cfg-hint" style="margin-top:0">El experimento entrena con la versión más reciente de la cápsula (${n0(c.rows)} filas, ${n0(c.columns)} columnas). Después puedes publicar el resultado en cualquier app con «Asociar a».</p>
+      <label>Nombre<input name="name" maxlength="120" value="${esc(`Modelo · ${c.name}`)}"/></label>
+      <label>Objetivo (opcional)<textarea name="description" rows="2" maxlength="400" placeholder="Ej.: segmentar clientes por comportamiento de compra"></textarea></label>
+      <p class="fl-err" id="mlErr"></p></form>`,
+    actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn primary" id="mlOk">${svg("neural")} Crear y abrir</button>`,
+  });
+  m.el.querySelector("#mlOk").addEventListener("click", async (e) => {
+    const f = m.el.querySelector("#mlForm"), btn = e.currentTarget;
+    if (!f.elements.name.value.trim()) { m.el.querySelector("#mlErr").textContent = "Escribe un nombre."; return; }
+    btn.disabled = true;
+    try {
+      const x = await api.createExperiment({ capsuleId: c.id, name: f.elements.name.value.trim(), description: f.elements.description.value.trim() });
+      location.href = `experimento.html?id=${encodeURIComponent(x.id)}`;
+    } catch (x) { m.el.querySelector("#mlErr").textContent = x.message; btn.disabled = false; }
+  });
 }
 
 function wireTab(c, dr) {
   if (st.tab === "datos") loadData(c);
+  if (st.tab === "analizar") wireAnalyze(c, dr);
+  dr.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => goTo(b.dataset.go, c)));
   dr.querySelector("[data-copy]")?.addEventListener("click", () => copyText(c.script, "Línea copiada."));
   dr.querySelector("[data-share]")?.addEventListener("click", () => shareCap(c));
   dr.querySelectorAll("[data-vdl]").forEach((b) => b.addEventListener("click", () => api.downloadCapsule(c.id, "csv", Number(b.dataset.vdl)).catch((e) => toast(e.message, "err"))));

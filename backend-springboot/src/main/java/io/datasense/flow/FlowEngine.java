@@ -54,6 +54,7 @@ public class FlowEngine {
     private final AppRepository apps;
     private final AccessService access;
     private final io.datasense.capsule.CapsuleService capsules;
+    private final io.datasense.ml.ExperimentController experiments;
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build();
 
@@ -61,8 +62,9 @@ public class FlowEngine {
 
     public FlowEngine(FlowRepository repo, AskService ask, InsightService insights, HealthService health, AutomationService automation,
                       BedrockService bedrock, NotesRepository notes, NotificationRepository notifications, AppRepository apps, AccessService access,
-                      io.datasense.capsule.CapsuleService capsules) {
+                      io.datasense.capsule.CapsuleService capsules, @org.springframework.context.annotation.Lazy io.datasense.ml.ExperimentController experiments) {
         this.capsules = capsules;
+        this.experiments = experiments;
         this.repo = repo;
         this.ask = ask;
         this.insights = insights;
@@ -211,7 +213,29 @@ public class FlowEngine {
                 if (item.isEmpty()) item.put("started_at", Ids.now());
                 yield one(item);
             }
-            case "data.capsule_refresh", "data.capsule_read" -> capsuleNode(type, p, owner, null, step);
+            case "data.capsule_refresh", "data.capsule_read", "data.capsule_query" -> capsuleNode(type, p, owner, null, step);
+            case "data.ml_retrain" -> {
+                if (!owner.has(io.datasense.auth.Permissions.ML_TRAIN))
+                    throw new FlowException("Quien creó el flujo no tiene el permiso «Crear y entrenar modelos».");
+                Map<String, Object> r;
+                try { r = experiments.retrain(owner, p.str("experiment"), null, p.strOrNull("label")); }
+                catch (org.springframework.web.server.ResponseStatusException e) { throw new FlowException(e.getReason()); }
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("experiment_id", r.get("experiment_id"));
+                item.put("experiment", r.get("experiment"));
+                item.put("algorithm", r.get("algorithm"));
+                item.put("run_id", r.get("runId"));
+                item.put("rows", r.get("rows"));
+                item.put("source", r.get("table"));
+                item.put("metric_name", r.get("metric_name"));
+                item.put("metric_value", r.get("metric_value"));
+                item.put("previous_metric", r.get("previous_metric"));
+                if (r.get("metric_value") instanceof Number now && r.get("previous_metric") instanceof Number before)
+                    item.put("metric_change", Math.round((now.doubleValue() - before.doubleValue()) * 10000) / 10000.0);
+                if (r.get("insights") instanceof List<?> ins) item.put("insights", ins);
+                step.put("note", r.get("experiment") + " · " + r.get("algorithm") + (r.get("metric_name") == null ? "" : " · " + r.get("metric_name") + " " + r.get("metric_value")));
+                yield one(item);
+            }
             case "data.capsule_load" -> capsuleNode(type, p, owner, appFor(p, owner, true), step);
             case "trigger.schedule", "trigger.webhook", "trigger.reload", "trigger.alert", "trigger.capsule" -> {
                 Map<String, Object> item = new LinkedHashMap<>(c.json());
@@ -419,10 +443,19 @@ public class FlowEngine {
         String role = p.str("role").isBlank() ? "analyst" : p.str("role");
         String app = p.strOrNull("app");
         if (app != null) app = appFor(p, owner, false);
+        String capsule = p.strOrNull("capsule");
         boolean json = "json".equals(p.str("format"));
         StringBuilder sys = new StringBuilder(ROLES.getOrDefault(role, ROLES.get("custom")));
         if (p.strOrNull("instructions") != null) sys.append("\n\nInstrucciones: ").append(p.str("instructions"));
         sys.append("\n\nResponde siempre en español.");
+        if (capsule != null) {
+            // El agente analiza la cápsula con los permisos de quien creó el flujo (falla aquí si ya no puede verla).
+            sys.append("\n\n").append(capsules.describeForAgent(owner, capsule))
+               .append("\n\nPuedes analizar esta cápsula. Para hacerlo, responde SOLO una línea:\n")
+               .append("HERRAMIENTA: {\"tool\": \"capsula\", \"group_by\": \"Campo\", \"measures\": \"sum:Campo, count\", \"filters\": {\"CAMPO\": [\"valor\"]}, ")
+               .append("\"conditions\": [{\"field\": \"Campo\", \"op\": \">\", \"value\": 10}], \"sort\": \"columna\", \"limit\": 20}\n")
+               .append("Sin group_by ni measures devuelve filas (usa \"fields\" para elegir columnas). Máximo 4 herramientas; la respuesta final va sin la palabra HERRAMIENTA.");
+        }
         if (app != null) {
             sys.append("\n\nPuedes consultar la aplicación «").append(appName(app)).append("» con herramientas. Para usar una, responde SOLO una línea:\n")
                .append("HERRAMIENTA: {\"tool\": \"preguntar\", \"input\": \"pregunta en español, p. ej. % de inactivos por sucursal\"}\n")
@@ -448,11 +481,12 @@ public class FlowEngine {
             if (!r.ok()) throw new FlowException("El agente de IA no respondió: " + r.message());
             String txt = r.text().trim();
             Matcher m = TOOL.matcher(txt);
-            if (app != null && m.find() && i < 4) {
+            if ((app != null || capsule != null) && m.find() && i < 4) {
                 Map<String, Object> call;
                 try { call = mapper.readValue(m.group(1), new TypeReference<Map<String, Object>>() {}); }
                 catch (Exception e) { convo += "\n\nAsistente: " + txt + "\n\nSistema: la llamada a la herramienta no es JSON válido; corrígela o responde."; continue; }
-                String result = tool(app, call);
+                String result = "capsula".equals(str(call.get("tool"))) ? capsuleTool(owner, capsule, call)
+                        : app == null ? "Este agente no tiene app: usa la herramienta «capsula»." : tool(app, call);
                 calls.add(Map.of("tool", String.valueOf(call.get("tool")), "input", call, "result", clip(result, 600)));
                 convo += "\n\nAsistente: " + txt + "\n\nResultado de la herramienta:\n" + clip(result, 5000);
                 continue;
@@ -472,6 +506,22 @@ public class FlowEngine {
         out.put("tools_used", calls);
         step.put("note", calls.isEmpty() ? "sin herramientas" : calls.size() + " herramienta(s): " + String.join(", ", calls.stream().map(x -> String.valueOf(x.get("tool"))).toList()));
         return out;
+    }
+
+    /** Herramienta «capsula» del agente de un flujo: filtra, agrupa y calcula sobre la cápsula elegida. */
+    private String capsuleTool(UserRecord owner, String capsule, Map<String, Object> call) {
+        if (capsule == null) return "Este agente no tiene cápsula asignada.";
+        try {
+            Map<String, Object> body = new LinkedHashMap<>();
+            for (String k : List.of("filters", "conditions", "group_by", "measures", "fields", "sort", "order")) if (call.get(k) != null) body.put(k, call.get(k));
+            body.put("limit", Math.min(50, call.get("limit") == null ? 20 : (int) Double.parseDouble(str(call.get("limit")))));
+            Map<String, Object> r = capsules.query(owner, capsule, body);
+            return io.datasense.capsule.CapsuleQuery.describe(str(r.get("capsule")), r, 50);
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            return "Error de la herramienta: " + e.getReason();
+        } catch (Exception e) {
+            return "Error de la herramienta: " + e.getMessage();
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -770,6 +820,33 @@ public class FlowEngine {
                         items.add(it);
                     }
                     step.put("note", items.size() + " de " + df.rowCount() + " registro(s)");
+                    return Map.of("out", items);
+                }
+                case "data.capsule_query" -> {
+                    Map<String, Object> body = new LinkedHashMap<>();
+                    if (!p.str("group_by").isBlank()) body.put("group_by", p.str("group_by"));
+                    if (!p.str("measures").isBlank()) body.put("measures", p.str("measures"));
+                    Object f = p.raw("filters");
+                    if (f != null && !String.valueOf(f).isBlank()) body.put("filters", json(f, "Filtros"));
+                    Object cond = p.raw("conditions");
+                    if (cond != null && !String.valueOf(cond).isBlank()) {
+                        try { body.put("conditions", cond instanceof List<?> l ? l : mapper.readValue(String.valueOf(cond), List.class)); }
+                        catch (Exception e) { throw new FlowException("Condiciones: no es una lista JSON válida."); }
+                    }
+                    body.put("order", p.str("order").isBlank() ? "desc" : p.str("order"));
+                    Integer lim = p.intOrNull("limit");
+                    body.put("limit", lim == null ? 50 : lim);
+                    Map<String, Object> r = capsules.query(owner, id, body);
+                    @SuppressWarnings("unchecked") List<String> cols = (List<String>) r.get("columns");
+                    @SuppressWarnings("unchecked") List<List<Object>> rows = (List<List<Object>>) r.get("rows");
+                    List<Map<String, Object>> items = new ArrayList<>();
+                    for (List<Object> row : rows) {
+                        Map<String, Object> it = new LinkedHashMap<>();
+                        for (int i = 0; i < cols.size() && i < row.size(); i++) it.put(cols.get(i), row.get(i) instanceof String s ? typed(s) : row.get(i));
+                        it.put("capsule", r.get("capsule"));
+                        items.add(it);
+                    }
+                    step.put("note", items.size() + " grupo(s) · " + r.get("rows_matched") + " de " + r.get("rows_total") + " filas");
                     return Map.of("out", items);
                 }
                 default -> {

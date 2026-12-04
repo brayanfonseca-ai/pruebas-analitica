@@ -42,7 +42,7 @@ function md(text) {
   }
   return html + (list ? "</ul>" : "");
 }
-const TOOL_ICON = { preguntar: "?", que_cambio: "Δ", registros: "≡", simular: "◎", salud: "♥", medidas: "▤", conocimiento: "✺" };
+const TOOL_ICON = { preguntar: "?", que_cambio: "Δ", registros: "≡", simular: "◎", salud: "♥", medidas: "▤", conocimiento: "✺", capsulas: "◉" };
 
 /* ----------------------------- carga ----------------------------- */
 async function load() {
@@ -133,10 +133,12 @@ async function enableKb() {
   } catch (e) { toast(e.message, "err"); }
 }
 
-async function newAgent(template) {
+async function newAgent(template, extra = {}) {
   try {
     const firstApp = st.apps.find((a) => a.stage === "produccion") || st.apps[0];
-    const a = await api.createAgent({ template, app_id: firstApp?.id || "" });
+    // El analista de cápsulas no necesita aplicación: trabaja sobre las cápsulas que puede ver quien conversa.
+    const app = template === "capsules" ? "" : firstApp?.id || "";
+    const a = await api.createAgent({ template, app_id: app, ...extra });
     st.agents.unshift(a);
     openAgent(a.id, a);
   } catch (e) { toast(e.message, "err"); }
@@ -270,7 +272,9 @@ function sideTest() {
         <button type="button" class="cfg-icon" id="agConvDel" title="Borrar conversación" aria-label="Borrar conversación">${svg("trash")}</button></div>
       <div class="ag-msgs" id="agMsgs">${st.msgs.length ? st.msgs.map(msgHtml).join("") : `
         <div class="ag-empty"><span class="ag-ico" style="--c:${esc(a.color)}">${esc(a.icon)}</span><b>${esc(a.name)}</b>
-          <p>${a.app_id ? `Pregúntale sobre <b>${esc(a.app_name || "la aplicación")}</b>. Verás cada herramienta que usa y su resultado.` : "Elige una aplicación en Configurar para que pueda consultar datos."}</p>
+          <p>${a.app_id ? `Pregúntale sobre <b>${esc(a.app_name || "la aplicación")}</b>. Verás cada herramienta que usa y su resultado.`
+            : a.tools.includes("capsulas") ? "Pregúntale sobre tus <b>cápsulas</b>: las describe, filtra y agrupa sin cargarlas en una app. Verás cada herramienta que usa."
+            : "Elige una aplicación en Configurar, o activa la herramienta «Analizar cápsulas», para que pueda consultar datos."}</p>
           ${starters.map((s) => `<button type="button" class="ag-starter" data-q="${esc(s)}">${esc(s)}</button>`).join("")}</div>`}</div>
       <form class="ag-input" id="agForm"><textarea id="agQ" rows="2" maxlength="2000" placeholder="Escribe una pregunta… (Enter para enviar)" ${st.busy ? "disabled" : ""}></textarea>
         <button type="submit" class="q-btn primary" ${st.busy ? "disabled" : ""}>${st.busy ? "…" : "Enviar"}</button></form>
@@ -495,7 +499,16 @@ renderProfileMenu(authService);
   try { await authService.refresh(); await load(); }
   catch (e) { main.innerHTML = `<p class="cfg-err" style="padding:24px">No se pudieron cargar los agentes: ${esc(e.message)}</p>`; return; }
   renderNav("nav", { active: "agentes" });
-  const want = new URLSearchParams(location.search).get("agent");
-  if (want && st.agents.some((x) => x.id === want)) openAgent(want); else galleryView();
+  const qs = new URLSearchParams(location.search);
+  const want = qs.get("agent");
+  if (want && st.agents.some((x) => x.id === want)) openAgent(want);
+  else if (qs.get("template") === "capsules") {
+    // Desde una cápsula: reutiliza un «Analista de cápsulas» propio o crea uno, y deja lista la primera pregunta.
+    history.replaceState(null, "", "agentes.html");
+    const ask = qs.get("capsule") ? `Resume la cápsula «${qs.get("capsule")}»: qué contiene y lo más importante, con cifras.` : "";
+    const mine = st.agents.find((x) => x.template === "capsules" && x.editable);
+    if (mine) await openAgent(mine.id); else await newAgent("capsules", { app_id: "" });
+    if (ask) setTimeout(() => { const box = document.getElementById("agQ"); if (box) { box.value = ask; box.focus(); } }, 300);
+  } else galleryView();
   window.addEventListener("resize", () => { if (st.view === "studio") { st.zoom = fitZoom(); drawCanvas(); } });
 })();

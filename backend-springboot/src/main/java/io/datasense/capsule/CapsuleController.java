@@ -101,6 +101,15 @@ public class CapsuleController {
         return svc.preview(me(req), id, version, limit);
     }
 
+    /**
+     * Analiza la cápsula sin cargarla en una app: {filters?, conditions?, group_by?, measures?, fields?, sort?, order?,
+     * limit?, version?}. Ver {@link CapsuleQuery}. Requiere solo ver la cápsula.
+     */
+    @PostMapping("/{id}/query")
+    public Map<String, Object> query(HttpServletRequest req, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) {
+        return svc.query(me(req), id, b == null ? Map.of() : b);
+    }
+
     @GetMapping("/{id}/versions")
     public List<Map<String, Object>> versions(HttpServletRequest req, @PathVariable String id) {
         svc.require(me(req), id, CapsuleRepository.VIEW);

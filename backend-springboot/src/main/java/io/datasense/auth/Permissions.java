@@ -294,6 +294,8 @@ public final class Permissions {
         if (path.startsWith("/embeds")) return EMBED;
         if (path.startsWith("/capsules")) {
             if (path.matches("/capsules/[^/]+/(shares|share-targets)")) return CAPSULES_SHARE;
+            // Analizar (agrupar y calcular) es una lectura aunque llegue por POST.
+            if (post && path.matches("/capsules/[^/]+/query")) return CAPSULES_VIEW;
             return read ? CAPSULES_VIEW : CAPSULES_CREATE;
         }
         if (path.startsWith("/flows")) {

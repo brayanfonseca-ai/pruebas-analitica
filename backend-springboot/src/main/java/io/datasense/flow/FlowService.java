@@ -290,6 +290,20 @@ public class FlowService {
                         n("ok", "action.notify", "Aviso: cápsula al día", 880, 80, Map.of("title", "Cápsula al día", "message", "{{ $json.message }}")),
                         n("ko", "action.notify", "Aviso: falló", 880, 260, Map.of("title", "⚠ La cápsula no se actualizó", "message", "{{ $json.error }}"))),
                 List.of(e("t", "out", "c"), e("c", "out", "i"), e("i", "true", "ok"), e("i", "false", "ko"))));
+        t.add(tpl("capsule_ml", "Cápsula → reentrenar modelo de ML", "Cada vez que la cápsula publica una versión, vuelve a entrenar el experimento con los datos nuevos y te avisa la métrica nueva frente a la anterior.",
+                List.of("trigger.capsule", "data.ml_retrain", "action.notify"),
+                List.of(n("t", "trigger.capsule", "Al actualizarse la cápsula", 60, 160, Map.of("capsule", "{{capsule}}", "status", "ok")),
+                        n("m", "data.ml_retrain", "Reentrenar modelo", 330, 160, Map.of("experiment", "{{experiment}}", "label", "Cápsula v{{ $json.version }}")),
+                        n("a", "action.notify", "Aviso: modelo al día", 600, 160, Map.of("title", "Modelo reentrenado: {{ $json.experiment }}",
+                                "message", "{{ $json.metric_name }}: {{ $json.metric_value }} (antes {{ $json.previous_metric }}) con {{ $json.rows }} filas de {{ $json.source }}."))),
+                List.of(e("t", "out", "m"), e("m", "out", "a"))));
+        t.add(tpl("capsule_agent", "Cápsula → resumen de un agente de IA", "Cada vez que la cápsula publica una versión, un agente de IA la analiza (con cifras calculadas, no inventadas) y te deja el resumen en la campana.",
+                List.of("trigger.capsule", "ai.agent", "action.notify"),
+                List.of(n("t", "trigger.capsule", "Al actualizarse la cápsula", 60, 160, Map.of("capsule", "{{capsule}}", "status", "ok")),
+                        n("a", "ai.agent", "Analista de la cápsula", 330, 160, Map.of("role", "analyst", "capsule", "{{capsule}}", "include_input", false,
+                                "prompt", "Llegó una versión nueva de la cápsula. Analízala con la herramienta y resume en 4 viñetas lo más importante, con cifras.")),
+                        n("n", "action.notify", "Resumen en la campana", 600, 160, Map.of("title", "Resumen de la cápsula", "message", "{{ $json.text }}"))),
+                List.of(e("t", "out", "a"), e("a", "out", "n"))));
         t.add(tpl("webhook_ask", "API: pregúntale a tus datos por webhook", "Otro sistema (o un bot) llama a la URL con {\"pregunta\": \"…\"} y recibe la respuesta calculada.",
                 List.of("trigger.webhook", "data.ask"),
                 List.of(n("t", "trigger.webhook", "Webhook", 60, 160, Map.of()),

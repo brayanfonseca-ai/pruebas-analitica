@@ -1,11 +1,11 @@
 // experimentos.js — lista de experimentos de ML (proceso independiente del hub).
 // Crear (modal: nombre + app + tabla), abrir el estudio, eliminar y buscar.
 // ?new=1 abre el modal de creación directamente (Crear → Experimento de ML).
-// ?app=<id> preselecciona la aplicación.
+// ?app=<id> preselecciona la aplicación; ?capsule=<id> elige como fuente esa cápsula (entrena sin cargarla en una app).
 
 import { renderNav, wireAppsButton, renderProfileMenu, DUO as D, BRAIN } from "./hub-nav.js";
 import { authService } from "./auth-service.js";
-import { listExperiments, createExperiment, deleteExperiment, listApps, listTables } from "./api.js";
+import { listExperiments, createExperiment, deleteExperiment, listApps, listTables, listCapsules } from "./api.js";
 import { ALGOS, ALGO_BY_BACKEND } from "./ml-catalog.js";
 
 if (!authService.isAuthenticated()) location.replace("index.html");
@@ -49,7 +49,10 @@ function algoName(a) {
 
 function render(filter = "") {
   const q = filter.trim().toLowerCase();
-  const list = exps.filter((e) => !q || [e.name, e.app_name, e.description].some((v) => String(v || "").toLowerCase().includes(q)));
+  const list = exps.filter((e) => !q || [e.name, e.app_name, e.capsule_name, e.description].some((v) => String(v || "").toLowerCase().includes(q)));
+  const source = (e) => e.source === "capsule"
+    ? (e.capsule_id ? `<span class="mx-src">Cápsula</span> <a href="capsulas.html?id=${encodeURIComponent(e.capsule_id)}">${esc(e.capsule_name)}</a>` : `<span class="ml-muted">Cápsula eliminada</span>`)
+    : `${esc(e.app_name)}${e.table_name ? ` <span class="ml-muted">· ${esc(e.table_name)}</span>` : ""}`;
   root.innerHTML = `
     <div class="ml-head">
       <div>
@@ -61,11 +64,11 @@ function render(filter = "") {
     <div class="mx-caps">${CAPS.map((c) => `<div class="mx-cap"><span class="mx-cap-ico">${c.ico}</span><div><strong>${c.t}</strong><span>${c.d}</span></div></div>`).join("")}</div>
     ${exps.length ? `
       <div class="ml-scroll mx-list-wrap"><table class="ml-table mx-list">
-        <thead><tr><th>Experimento</th><th>Aplicación · tabla</th><th>Ejecuciones</th><th>Último algoritmo</th><th>Actualizado</th><th></th></tr></thead>
+        <thead><tr><th>Experimento</th><th>Fuente de datos</th><th>Ejecuciones</th><th>Último algoritmo</th><th>Actualizado</th><th></th></tr></thead>
         <tbody>${list.map((e) => `
           <tr class="mx-row" data-open="${esc(e.id)}">
             <td><strong>${esc(e.name)}</strong>${e.description ? `<div class="mx-desc">${esc(e.description)}</div>` : ""}</td>
-            <td>${esc(e.app_name)}${e.table_name ? ` <span class="ml-muted">· ${esc(e.table_name)}</span>` : ""}</td>
+            <td>${source(e)}</td>
             <td>${e.runs}</td>
             <td>${esc(e.last_algorithm ? algoName(e.last_algorithm) : "—")}</td>
             <td>${fmtDate(e.updated_at)}</td>
@@ -101,26 +104,47 @@ async function fillTables() {
   } catch { nTable.innerHTML = `<option value="">No se pudieron cargar</option>`; }
 }
 
+const nSrc = document.getElementById("nSrc"), nCap = document.getElementById("nCap");
+let caps = null;
+const canCapsules = authService.can("capsules:view");
+if (!canCapsules) nSrc.closest("label").hidden = true;
+
+/** Muestra los campos de la fuente elegida (tabla de una app o cápsula). */
+function showSource() {
+  modal.querySelectorAll("[data-src]").forEach((el) => { el.hidden = el.dataset.src !== nSrc.value; });
+  nErr.hidden = true;
+}
+
 async function openModal() {
   nErr.hidden = true;
   nName.value = ""; nDesc.value = "";
   if (!apps.length) {
     try { apps = await listApps(); } catch { apps = []; }
   }
+  if (caps === null) {
+    try { caps = canCapsules ? (await listCapsules()).filter((c) => c.current_version > 0) : []; } catch { caps = []; }
+  }
+  const preCap = params.get("capsule");
+  nCap.innerHTML = caps.length
+    ? caps.map((c) => `<option value="${esc(c.id)}" ${c.id === preCap ? "selected" : ""}>${esc(c.name)} · ${c.rows} filas · v${c.current_version}</option>`).join("")
+    : `<option value="">No tienes cápsulas con datos</option>`;
+  nSrc.value = preCap && caps.some((c) => c.id === preCap) ? "capsule" : "app";
+  if (nSrc.value === "capsule" && !nName.value) nName.value = `Modelo · ${caps.find((c) => c.id === preCap)?.name || ""}`;
   if (!apps.length) {
     nApp.innerHTML = `<option value="">No hay aplicaciones</option>`;
-    nErr.textContent = "Primero crea una aplicación y carga datos en el catálogo.";
-    nErr.hidden = false;
+    if (nSrc.value === "app") { nErr.textContent = "Primero crea una aplicación y carga datos en el catálogo, o usa una cápsula."; nErr.hidden = false; }
   } else {
     const pre = params.get("app");
     nApp.innerHTML = apps.map((a) => `<option value="${esc(a.id)}" ${a.id === pre ? "selected" : ""}>${esc(a.name)}</option>`).join("");
     await fillTables();
   }
+  showSource();
   modal.hidden = false;
   setTimeout(() => nName.focus(), 30);
 }
 function closeModal() { modal.hidden = true; }
 
+nSrc.addEventListener("change", showSource);
 nApp.addEventListener("change", () => { nErr.hidden = true; fillTables(); });
 nName.addEventListener("input", () => { nErr.hidden = true; });
 document.getElementById("newX").addEventListener("click", closeModal);
@@ -132,11 +156,14 @@ document.getElementById("newCreate").addEventListener("click", async () => {
   const btn = document.getElementById("newCreate");
   nErr.hidden = true;
   if (!nName.value.trim()) { nErr.textContent = "Escribe un nombre para el experimento."; nErr.hidden = false; nName.focus(); return; }
-  if (!nApp.value) { nErr.textContent = "Elige una aplicación."; nErr.hidden = false; return; }
-  if (!nTable.value) { nErr.textContent = "La aplicación elegida no tiene tablas. Carga datos primero."; nErr.hidden = false; return; }
+  const onCap = nSrc.value === "capsule";
+  if (onCap && !nCap.value) { nErr.textContent = "Elige una cápsula con datos."; nErr.hidden = false; return; }
+  if (!onCap && !nApp.value) { nErr.textContent = "Elige una aplicación."; nErr.hidden = false; return; }
+  if (!onCap && !nTable.value) { nErr.textContent = "La aplicación elegida no tiene tablas. Carga datos primero."; nErr.hidden = false; return; }
   btn.disabled = true; btn.textContent = "Creando…";
   try {
-    const e = await createExperiment({ appId: nApp.value, name: nName.value.trim(), description: nDesc.value.trim(), table: nTable.value });
+    const base = { name: nName.value.trim(), description: nDesc.value.trim() };
+    const e = await createExperiment(onCap ? { ...base, capsuleId: nCap.value } : { ...base, appId: nApp.value, table: nTable.value });
     location.href = `experimento.html?id=${encodeURIComponent(e.id)}`;
   } catch (err) {
     nErr.textContent = err.message; nErr.hidden = false;
@@ -152,4 +179,4 @@ async function load() {
 }
 
 await load();
-if (params.get("new") === "1") openModal();
+if (params.get("new") === "1" || params.get("capsule")) openModal();

@@ -418,6 +418,8 @@ export function uploadCapsuleVersion(id, file, { propagate = true, message } = {
 }
 export const capsulePreview = (id, { version = 0, limit = 50 } = {}) => request(`${C(id)}/preview?version=${version}&limit=${limit}`);
 export const capsuleVersions = (id) => request(`${C(id)}/versions`);
+/** Analiza sin cargar en una app: {group_by?, measures?, filters?, conditions?, fields?, sort?, order?, limit?, version?}. */
+export const queryCapsule = (id, body = {}) => request(`${C(id)}/query`, { method: "POST", body });
 export const restoreCapsuleVersion = (id, version, propagate = true) =>
   request(`${C(id)}/versions/${version}/restore`, { method: "POST", body: { propagate } });
 export const capsuleAudience = (id) => request(`${C(id)}/audience`);
@@ -477,6 +479,8 @@ export const getExperiment = (id) => request(`/ml/experiments/${encodeURICompone
 export const updateExperiment = (id, body) => request(`/ml/experiments/${encodeURIComponent(id)}`, { method: "PUT", body });
 export const deleteExperiment = (id) => request(`/ml/experiments/${encodeURIComponent(id)}`, { method: "DELETE" });
 // { algorithm, params, label?, save? } -> resultado (+ runId si se guardó)
+/** Repite la última ejecución (o runId) con los datos actuales de la app o la cápsula. */
+export const retrainExperiment = (id, body = {}) => request(`/ml/experiments/${encodeURIComponent(id)}/retrain`, { method: "POST", body });
 export const trainExperiment = (id, body) => request(`/ml/experiments/${encodeURIComponent(id)}/runs`, { method: "POST", body });
 export const getExperimentRun = (id, runId) => request(`/ml/experiments/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`);
 export const deleteExperimentRun = (id, runId) => request(`/ml/experiments/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`, { method: "DELETE" });

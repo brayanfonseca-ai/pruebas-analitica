@@ -41,8 +41,10 @@
       <div class="mx-modal-h"><h3 id="newTitle">Nuevo experimento</h3><button class="mx-x" id="newX" aria-label="Cerrar">✕</button></div>
       <div class="mx-modal-b">
         <label class="ml-lab"><span>Nombre</span><input class="ml-input" id="nName" maxlength="120" placeholder="Ej. Segmentación de clientes Q1" /></label>
-        <label class="ml-lab"><span>Aplicación con los datos</span><select class="ml-input" id="nApp"></select></label>
-        <label class="ml-lab"><span>Tabla</span><select class="ml-input" id="nTable"></select></label>
+        <label class="ml-lab"><span>Fuente de los datos</span><select class="ml-input" id="nSrc"><option value="app">Tabla de una aplicación</option><option value="capsule">Cápsula (sin cargarla en una app)</option></select></label>
+        <label class="ml-lab" data-src="app"><span>Aplicación con los datos</span><select class="ml-input" id="nApp"></select></label>
+        <label class="ml-lab" data-src="app"><span>Tabla</span><select class="ml-input" id="nTable"></select></label>
+        <label class="ml-lab" data-src="capsule" hidden><span>Cápsula</span><select class="ml-input" id="nCap"></select></label>
         <label class="ml-lab"><span>Descripción (opcional)</span><textarea class="ml-input" id="nDesc" rows="3" placeholder="Objetivo del experimento"></textarea></label>
         <p class="mx-err" id="nErr" hidden></p>
       </div>

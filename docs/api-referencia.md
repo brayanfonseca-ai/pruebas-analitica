@@ -173,15 +173,16 @@ Respuesta IA: `{ok, message, agent, action?}`. `action` puede traer un plan
 ## Experimentos de ML
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/ml/experiments` | Lista con app, tabla, nº de ejecuciones y último algoritmo. |
-| POST | `/ml/experiments` | Crea `{appId, name, description?, table?}`. Sin nombre o app → 400. |
+| GET | `/ml/experiments` | Lista con su fuente (`source`: `app` o `capsule`), app o cápsula (`capsule_id`, `capsule_name`), tabla, nº de ejecuciones y último algoritmo. Los de cápsulas solo aparecen a quien puede verla. |
+| POST | `/ml/experiments` | Crea `{appId, table?}` (tabla de una app) o `{capsuleId}` (cápsula, por id o nombre), más `{name, description?}`. Sin nombre o fuente → 400. |
+| POST | `/ml/experiments/{id}/retrain` | Repite la última ejecución (o `runId`) con los datos actuales: `{runId?, label?}` → resultado con `metric_name`, `metric_value` y `previous_metric`. |
 | GET | `/ml/experiments/{id}` | Detalle: `tables`, `dataset` (campos por tipo con distintos/vacíos + `preview`) y `runList`. |
 | PUT | `/ml/experiments/{id}` | Edita `{name?, description?, table?}`. |
 | DELETE | `/ml/experiments/{id}` | Elimina el experimento y sus ejecuciones. |
 | POST | `/ml/experiments/{id}/runs` | Entrena `{algorithm, params, label?, save?}`; guarda la ejecución (salvo `save:false` o `params.input`) y devuelve el resultado con `runId`. |
 | GET | `/ml/experiments/{id}/runs/{runId}` | Resultado completo de una ejecución guardada. |
 | DELETE | `/ml/experiments/{id}/runs/{runId}` | Elimina una ejecución. |
-| POST | `/ml/experiments/{id}/runs/{runId}/associate` | **Asociar a**: `{appId?, sheetTitle?}` → crea/reemplaza la tabla `ML_…` (resultado por fila enlazado por clave, o tabla resumen) y la hoja con `props.ml`. → `{ok, appId, table:{id,name,rows,fields}, key, sheet:{id,title,objects}, message}`. |
+| POST | `/ml/experiments/{id}/runs/{runId}/associate` | **Asociar a**: `{appId? (obligatorio si la fuente es una cápsula), sheetTitle?}` → crea/reemplaza la tabla `ML_…` (resultado por fila enlazado por clave, o tabla resumen) y la hoja con `props.ml`. → `{ok, appId, table:{id,name,rows,fields}, key, sheet:{id,title,objects}, message}`. |
 | GET | `/apps/{appId}/ml/datasets` | Tablas de una app con campos agrupados (`numeric`, `categorical`, `dates`). |
 | POST | `/apps/{appId}/ml/run` | Ejecución directa sin guardar: `{table, algorithm, params}`. |
 
@@ -222,6 +223,7 @@ gestionar (dueño o administrador).
 | POST | `/capsules/{id}/refresh` | `capsules:create` | Versión nueva desde su origen `{reload_source?, propagate? (true), message?}` → detalle + `refreshed_version`, `propagated`. |
 | POST | `/capsules/{id}/upload` | `capsules:create` | Versión nueva desde un archivo (multipart `file`, `propagate?`, `message?`). |
 | GET | `/capsules/{id}/preview?version=&limit=` | `capsules:view` | `{columns, rows, shown, total, version}` (máx. 500 filas). |
+| POST | `/capsules/{id}/query` | `capsules:view` | Analiza sin cargar en una app (`{id}` acepta también el nombre): `{filters?: {CAMPO: [valores]}, conditions?: [{field, op, value}], group_by?: [≤3], measures?: "sum:X, count" \| [{op, field, as?}], fields?, sort?, order?: asc\|desc, limit? (≤500), version?}` → `{capsule, version, mode: rows\|groups\|totals, columns, rows, rows_matched, rows_total, total?, truncated}`. Con grupos y medida `count`/`sum` añade la columna «% del total». |
 | GET | `/capsules/{id}/versions` | `capsules:view` | Historial (10 más recientes) con `checksum` SHA-256. |
 | POST | `/capsules/{id}/versions/{v}/restore` | `capsules:create` | Publica una versión nueva con los datos de `v` `{propagate?}`. |
 | GET | `/capsules/{id}/download?format=csv\|pcap&version=` | `capsules:view` | Descarga los datos en CSV (UTF-8 con BOM) o el archivo `.pcap`. |

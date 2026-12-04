@@ -19,8 +19,10 @@ public class ExperimentRepository {
         this.jdbc = jdbc;
     }
 
+    private static final String EXP_FROM = " FROM ml_experiments e LEFT JOIN apps a ON a.id = e.app_id LEFT JOIN capsules c ON c.id = e.capsule_id";
+
     private static final String EXP_COLS =
-            "e.id, e.app_id, e.name, e.description, e.table_ref, e.created_at, e.updated_at, a.name AS app_name, "
+            "e.id, e.app_id, e.capsule_id, c.name AS capsule_name, e.name, e.description, e.table_ref, e.created_at, e.updated_at, a.name AS app_name, "
             + "(SELECT t.name FROM tables t WHERE t.app_id = e.app_id AND (t.id = e.table_ref OR t.name = e.table_ref) LIMIT 1) AS table_name, "
             + "(SELECT COUNT(*) FROM ml_runs r WHERE r.experiment_id = e.id) AS runs, "
             + "(SELECT r.algorithm FROM ml_runs r WHERE r.experiment_id = e.id ORDER BY r.created_at DESC LIMIT 1) AS last_algorithm, "
@@ -31,6 +33,10 @@ public class ExperimentRepository {
         m.put("id", rs.getString("id"));
         m.put("app_id", rs.getString("app_id"));
         m.put("app_name", rs.getString("app_name"));
+        m.put("capsule_id", rs.getString("capsule_id"));
+        m.put("capsule_name", rs.getString("capsule_name"));
+        // Fuente: «capsule» si entrena sobre una cápsula; «app» si usa la tabla de una app.
+        m.put("source", rs.getString("capsule_id") != null || rs.getString("app_id") == null ? "capsule" : "app");
         m.put("name", rs.getString("name"));
         m.put("description", rs.getString("description"));
         m.put("table", rs.getString("table_ref"));
@@ -44,20 +50,28 @@ public class ExperimentRepository {
     }
 
     public List<Map<String, Object>> list() {
-        return jdbc.query("SELECT " + EXP_COLS + " FROM ml_experiments e JOIN apps a ON a.id = e.app_id ORDER BY e.updated_at DESC",
-                (rs, i) -> expRow(rs));
+        return jdbc.query("SELECT " + EXP_COLS + EXP_FROM + " ORDER BY e.updated_at DESC", (rs, i) -> expRow(rs));
     }
 
     public Optional<Map<String, Object>> get(String id) {
-        return jdbc.query("SELECT " + EXP_COLS + " FROM ml_experiments e JOIN apps a ON a.id = e.app_id WHERE e.id = ?",
-                (rs, i) -> expRow(rs), id).stream().findFirst();
+        return jdbc.query("SELECT " + EXP_COLS + EXP_FROM + " WHERE e.id = ?", (rs, i) -> expRow(rs), id).stream().findFirst();
     }
 
+    /** Experimento sobre la tabla de una app. */
     public String create(String appId, String name, String description, String table) {
+        return insert(appId, null, name, description, table);
+    }
+
+    /** Experimento sobre una cápsula (sin app). */
+    public String createForCapsule(String capsuleId, String name, String description) {
+        return insert(null, capsuleId, name, description, null);
+    }
+
+    private String insert(String appId, String capsuleId, String name, String description, String table) {
         String id = Ids.newId();
         String now = Ids.now();
-        jdbc.update("INSERT INTO ml_experiments (id, app_id, name, description, table_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                id, appId, name, description, table, now, now);
+        jdbc.update("INSERT INTO ml_experiments (id, app_id, capsule_id, name, description, table_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                id, appId, capsuleId, name, description, table, now, now);
         return id;
     }
 

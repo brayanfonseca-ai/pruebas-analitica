@@ -1259,16 +1259,30 @@ export const platformTools: ContextTool[] = [
   {
     name: "list_experiments",
     title: "Experimentos de ML",
-    description: "Lista experimentos con app, tabla, n de ejecuciones y ultimo algoritmo. GET /api/v1/ml/experiments.",
+    description: "Lista experimentos con su fuente (source: app | capsule), app o capsula (capsule_id, capsule_name), tabla, n de ejecuciones y ultimo algoritmo. Los de capsulas solo aparecen si puedes ver la capsula. GET /api/v1/ml/experiments.",
     inputShape: {},
     handler: async () => toToolText(await get("/api/v1/ml/experiments")),
   },
   {
     name: "create_experiment",
     title: "Crear experimento de ML",
-    description: "Crea un experimento sobre una tabla de una app. {appId, name, description?, table? (id o nombre)}. POST /api/v1/ml/experiments.",
-    inputShape: { ...appId, name: id("Nombre."), description: z.string().optional(), table: z.string().optional().describe("Id o nombre de la tabla.") },
-    handler: async (a) => toToolText(await post("/api/v1/ml/experiments", pick(a, ["appId", "name", "description", "table"]))),
+    description: "Crea un experimento sobre la tabla de una app {appId, table? (id o nombre)} o directamente sobre una capsula {capsuleId (id o nombre)}, sin cargarla en ninguna app. Mas {name, description?}. POST /api/v1/ml/experiments.",
+    inputShape: {
+      appId: z.string().optional().describe("Id de la app (fuente = tabla de la app)."),
+      capsuleId: z.string().optional().describe("Id o nombre de la capsula (fuente = capsula)."),
+      name: id("Nombre."), description: z.string().optional(), table: z.string().optional().describe("Id o nombre de la tabla (solo con appId)."),
+    },
+    handler: async (a) => {
+      if (!a.appId && !a.capsuleId) throw new Error("Indica appId (tabla de una app) o capsuleId (capsula).");
+      return toToolText(await post("/api/v1/ml/experiments", pick(a, ["appId", "capsuleId", "name", "description", "table"])));
+    },
+  },
+  {
+    name: "retrain_experiment",
+    title: "Reentrenar experimento",
+    description: "Repite la ultima ejecucion guardada (o runId) con los datos actuales de su app o capsula: mismo algoritmo y parametros. Devuelve la metrica nueva (metric_name, metric_value) y la anterior (previous_metric). POST /api/v1/ml/experiments/{id}/retrain.",
+    inputShape: { experimentId: id("Id del experimento."), runId: z.string().optional(), label: z.string().optional() },
+    handler: async (a) => toToolText(await post(`/api/v1/ml/experiments/${E(a.experimentId)}/retrain`, pick(a, ["runId", "label"]))),
   },
   {
     name: "get_experiment",
@@ -1318,7 +1332,7 @@ export const platformTools: ContextTool[] = [
   {
     name: "associate_ml_run",
     title: "Asociar a (ML -> tabla del modelo + hoja)",
-    description: "Lleva una ejecucion a una app: crea la tabla ML_... con el resultado por registro (segmento, prediccion, probabilidad, atipico) enlazada por clave, y una hoja con graficos de ML (mapa de clusters, silueta, ROC…) y de datos; el analista IA puede explicarla. Re-asociar reemplaza tabla y hoja. {appId? (default la del experimento), sheetTitle?}. POST /api/v1/ml/experiments/{id}/runs/{runId}/associate.",
+    description: "Lleva una ejecucion a una app: crea la tabla ML_... con el resultado por registro (segmento, prediccion, probabilidad, atipico) enlazada por clave, y una hoja con graficos de ML (mapa de clusters, silueta, ROC…) y de datos; el analista IA puede explicarla. Re-asociar reemplaza tabla y hoja. {appId? (default la del experimento; OBLIGATORIO si la fuente es una capsula: la tabla incluye entonces las columnas de la capsula), sheetTitle?}. POST /api/v1/ml/experiments/{id}/runs/{runId}/associate.",
     inputShape: { experimentId: id("Id del experimento."), runId: id("Id de la ejecucion."), appId: z.string().optional(), sheetTitle: z.string().optional() },
     handler: async (a) => toToolText(await post(`/api/v1/ml/experiments/${E(a.experimentId)}/runs/${E(a.runId)}/associate`, pick(a, ["appId", "sheetTitle"]))),
   },
@@ -1501,7 +1515,8 @@ export const platformTools: ContextTool[] = [
     title: "Detalle de una cápsula",
     description:
       "Detalle completo: metadatos, esquema con perfil de columnas, versiones [{version, rows, size_bytes, checksum, message, author_name, created_at}], " +
-      "usages (tablas de apps que se alimentan de ella) y audience (quién puede verla: owner, shared_with con su acceso, org, org_count, admins, people). " +
+      "usages (tablas de apps que se alimentan de ella), experiments (experimentos de ML que entrenan sobre ella: {id, name, runs, last_algorithm}) " +
+      "y audience (quién puede verla: owner, shared_with con su acceso, org, org_count, admins, people). " +
       "GET /api/v1/capsules/{capsuleId}.",
     inputShape: { capsuleId: id("Id de la cápsula.") },
     handler: async (a) => toToolText(await get(`/api/v1/capsules/${E(a.capsuleId)}`)),
@@ -1582,6 +1597,28 @@ export const platformTools: ContextTool[] = [
       limit: z.number().int().min(1).max(500).optional().describe("Filas (máx. 500)."),
     },
     handler: async (a) => toToolText(await get(`/api/v1/capsules/${E(a.capsuleId)}/preview?version=${a.version ?? 0}&limit=${a.limit ?? 50}`)),
+  },
+  {
+    name: "query_capsule",
+    title: "Analizar una cápsula (filtrar, agrupar y calcular)",
+    description:
+      "Analiza la cápsula sin cargarla en una app. Con group_by y/o measures devuelve un registro por grupo (más '% del total' si la primera medida es count o sum); sin ellos devuelve filas (fields, sort). " +
+      "measures: 'sum:VENTAS, avg:MARGEN, count' o [{op, field, as?}] con op count|sum|avg|min|max|distinct. filters: {CAMPO: [valores]}. conditions: [{field, op (= != > >= < <= contains), value}]. " +
+      "Devuelve {capsule, version, mode (rows|groups|totals), columns, rows, rows_matched, rows_total, total?, truncated}. Solo requiere ver la cápsula. POST /api/v1/capsules/{capsuleId}/query.",
+    inputShape: {
+      capsuleId: id("Id o nombre de la cápsula."),
+      group_by: z.union([z.string(), z.array(z.string())]).optional().describe("Hasta 3 campos (coma o lista)."),
+      measures: z.union([z.string(), z.array(z.record(z.string(), z.any()))]).optional().describe("'sum:VENTAS, count' o [{op, field, as?}]."),
+      filters: z.record(z.string(), z.array(z.any())).optional().describe("{CAMPO: [valores]} (igualdad, sin distinguir mayúsculas)."),
+      conditions: z.array(z.object({ field: z.string(), op: z.string(), value: z.any() })).optional(),
+      fields: z.union([z.string(), z.array(z.string())]).optional().describe("Solo en modo filas: columnas a devolver."),
+      sort: z.string().optional().describe("Columna de salida por la que ordenar (por defecto la primera medida)."),
+      order: z.enum(["asc", "desc"]).optional(),
+      limit: z.number().int().min(1).max(500).optional(),
+      version: z.number().int().min(0).optional().describe("Versión (0 = la actual)."),
+    },
+    handler: async (a) => toToolText(await post(`/api/v1/capsules/${E(a.capsuleId)}/query`,
+      pick(a, ["group_by", "measures", "filters", "conditions", "fields", "sort", "order", "limit", "version"]))),
   },
   {
     name: "list_capsule_versions",

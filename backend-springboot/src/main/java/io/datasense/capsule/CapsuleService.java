@@ -89,6 +89,7 @@ public class CapsuleService {
         c.put("versions", repo.versions(id));
         c.put("usages", repo.usages(id));
         c.put("used_by", ((List<?>) c.get("usages")).size());
+        c.put("experiments", repo.experiments(id));
         c.put("audience", audience(c));
         return c;
     }
@@ -148,6 +149,64 @@ public class CapsuleService {
     /** Datos completos (CSV, automatizaciones y carga en apps). */
     public DataFrame data(UserRecord u, String id, int version) {
         return repo.data(require(u, id, CapsuleRepository.VIEW), version, 0);
+    }
+
+    /**
+     * La cápsula por id o por nombre (los agentes y el MCP la nombran como la ve la persona), con el mismo control de
+     * acceso que {@link #require}.
+     */
+    public Map<String, Object> requireRef(UserRecord u, String ref, int need) {
+        if (ref == null || ref.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indica la cápsula (id o nombre).");
+        String r = ref.trim();
+        if (repo.get(r).isPresent()) return require(u, r, need);
+        Map<String, Object> c = repo.byName(r).orElse(null);
+        if (c == null) {
+            // Sin distinguir mayúsculas entre las que la persona puede ver.
+            for (Map<String, Object> x : repo.listFor(u))
+                if (String.valueOf(x.get("name")).equalsIgnoreCase(r)) { c = x; break; }
+        }
+        if (c == null) throw notFound(r);
+        return require(u, String.valueOf(c.get("id")), need);
+    }
+
+    /**
+     * Analiza la cápsula sin cargarla en una app: filtra, agrupa y calcula (ver {@link CapsuleQuery}). {@code version}
+     * 0 = la actual.
+     */
+    public Map<String, Object> query(UserRecord u, String ref, Map<String, Object> body) {
+        Map<String, Object> c = requireRef(u, ref, CapsuleRepository.VIEW);
+        int version = body != null && body.get("version") instanceof Number n ? n.intValue() : 0;
+        DataFrame df = repo.data(c, version, 0);
+        Map<String, Object> r;
+        try { r = CapsuleQuery.run(df, body); }
+        catch (IllegalArgumentException ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage()); }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("capsule_id", c.get("id"));
+        out.put("capsule", c.get("name"));
+        out.put("version", version > 0 ? version : c.get("current_version"));
+        out.putAll(r);
+        return out;
+    }
+
+    /** Resumen para un agente o el MCP: campos con su tipo y estadísticas, sin traer las filas. */
+    @SuppressWarnings("unchecked")
+    public String describeForAgent(UserRecord u, String ref) {
+        Map<String, Object> c = requireRef(u, ref, CapsuleRepository.VIEW);
+        StringBuilder sb = new StringBuilder("Cápsula «").append(c.get("name")).append("» v").append(c.get("current_version"))
+                .append(": ").append(c.get("rows")).append(" filas, ").append(c.get("columns")).append(" columnas. Actualizada ")
+                .append(c.get("refreshed_at")).append('.');
+        if (!str(c.get("description")).isBlank()) sb.append(" Descripción: ").append(c.get("description"));
+        sb.append("\nCampos:");
+        for (Map<String, Object> s : (List<Map<String, Object>>) c.get("schema")) {
+            sb.append("\n• ").append(s.get("name")).append(" (").append(s.get("type")).append(", ").append(s.get("distinct")).append(" distintos");
+            if (s.get("avg") != null) sb.append(", mín ").append(s.get("min")).append(", máx ").append(s.get("max")).append(", prom ").append(s.get("avg"));
+            if (s.get("top") instanceof List<?> top && !top.isEmpty()) {
+                sb.append(", más frecuentes: ");
+                sb.append(String.join(", ", ((List<Map<String, Object>>) top).stream().limit(5).map(t -> t.get("value") + " (" + t.get("count") + ")").toList()));
+            }
+            sb.append(')');
+        }
+        return sb.toString();
     }
 
     /* ================================ crear ================================ */

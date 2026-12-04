@@ -58,6 +58,7 @@ function render() {
   killCharts();
   const e = st.exp, ds = st.ds;
   const runs = e.runList || [];
+  const onCapsule = e.source === "capsule";
   root.innerHTML = `
     <div class="mx-top">
       <div class="mx-top-l">
@@ -69,9 +70,12 @@ function render() {
         ${e.description ? `<p class="ml-sub">${esc(e.description)}</p>` : ""}
       </div>
       <div class="mx-top-r">
-        <label class="ml-lab"><span>Aplicación</span><strong class="mx-app">${esc(e.app_name)}</strong></label>
+        ${onCapsule ? `<label class="ml-lab"><span>Cápsula (fuente)</span><strong class="mx-app">${e.capsule_id
+            ? `<a href="capsulas.html?id=${encodeURIComponent(e.capsule_id)}">${esc(e.capsule_name)}</a>` : "Cápsula eliminada"}</strong></label>
+          <p class="ml-muted mx-src-note">Entrena con la versión más reciente de la cápsula. Para publicar un resultado, «Asociar a» te pide la aplicación.</p>`
+        : `<label class="ml-lab"><span>Aplicación</span><strong class="mx-app">${esc(e.app_name)}</strong></label>
         <label class="ml-lab"><span>Tabla</span>
-          <select class="ml-input" id="tableSel" ${e.tables.length ? "" : "disabled"}>${e.tables.map((t) => `<option value="${esc(t.id)}" ${ds && t.id === ds.id ? "selected" : ""}>${esc(t.name)}</option>`).join("") || `<option>Sin tablas</option>`}</select></label>
+          <select class="ml-input" id="tableSel" ${e.tables.length ? "" : "disabled"}>${e.tables.map((t) => `<option value="${esc(t.id)}" ${ds && t.id === ds.id ? "selected" : ""}>${esc(t.name)}</option>`).join("") || `<option>Sin tablas</option>`}</select></label>`}
         ${ds ? `<div class="ml-ds-stats"><strong>${NF0.format(ds.rows)}</strong> filas · <strong>${ds.numeric.length}</strong> numéricas · <strong>${ds.categorical.length + ds.dates.length}</strong> categóricas</div>` : ""}
       </div>
     </div>
@@ -81,8 +85,14 @@ function render() {
     <div id="tabBody"></div>`;
   root.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { st.tab = b.dataset.tab; st.compare = null; render(); }));
   root.querySelector("#renameBtn").addEventListener("click", rename);
-  root.querySelector("#tableSel").addEventListener("change", changeTable);
+  root.querySelector("#tableSel")?.addEventListener("change", changeTable);
   const body = root.querySelector("#tabBody");
+  if (!ds && onCapsule) {
+    // Sin datos (cápsula borrada): las ejecuciones guardadas se siguen pudiendo consultar.
+    if (st.tab === "ejecuciones" && runs.length) return tabRuns(body);
+    body.innerHTML = emptyState("La cápsula no está disponible", e.dataset_error || "Ya no existe o no tienes acceso a ella.");
+    return;
+  }
   if (!ds) { body.innerHTML = emptyState("La aplicación no tiene tablas", "Carga datos en la aplicación para poder experimentar."); return; }
   if (st.tab === "datos") return tabData(body);
   if (st.tab === "ejecuciones") return tabRuns(body);
@@ -270,8 +280,14 @@ async function drawParams(host) {
 async function positiveOptions(field) {
   if (st.positives[field]) return st.positives[field];
   try {
-    const r = await api.getFieldValues(st.exp.app_id, field, {}, 200);
-    st.positives[field] = (r.values || []).map((v) => v.value);
+    if (st.exp.source === "capsule") {
+      // Valores distintos de la cápsula, del más frecuente al menos.
+      const r = await api.queryCapsule(st.exp.capsule_id, { group_by: [field], measures: "count", limit: 200 });
+      st.positives[field] = (r.rows || []).map((row) => row[0]);
+    } else {
+      const r = await api.getFieldValues(st.exp.app_id, field, {}, 200);
+      st.positives[field] = (r.values || []).map((v) => v.value);
+    }
   } catch { st.positives[field] = []; }
   return st.positives[field];
 }
@@ -336,7 +352,8 @@ async function openAssociate(r) {
   const a = ALGOS[st.algo];
   let apps = [];
   try { apps = await api.listApps(); } catch { /* sigue con la del experimento */ }
-  if (!apps.some((x) => x.id === st.exp.app_id)) apps.unshift({ id: st.exp.app_id, name: st.exp.app_name });
+  // Con una cápsula como fuente no hay app de origen: se elige dónde publicar el resultado.
+  if (st.exp.app_id && !apps.some((x) => x.id === st.exp.app_id)) apps.unshift({ id: st.exp.app_id, name: st.exp.app_name });
   const defTitle = `ML · ${a.name} · ${r.table || st.ds.name}`;
   const bd = document.createElement("div");
   bd.className = "mx-modal-bd";
@@ -358,7 +375,11 @@ async function openAssociate(r) {
   bd.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", close));
   bd.addEventListener("click", (ev) => { if (ev.target === bd) close(); });
   const sel = bd.querySelector("#assocApp"), hint = bd.querySelector("#assocHint");
-  const syncHint = () => { hint.textContent = sel.value === st.exp.app_id ? "Misma aplicación: la tabla se enlaza a la de origen por su clave única." : "Otra aplicación: la tabla incluye las columnas de origen para que la hoja sea autónoma."; };
+  const syncHint = () => {
+    hint.textContent = st.exp.source === "capsule" ? "Fuente: cápsula. La tabla incluye las columnas de la cápsula para que la hoja sea autónoma."
+      : sel.value === st.exp.app_id ? "Misma aplicación: la tabla se enlaza a la de origen por su clave única." : "Otra aplicación: la tabla incluye las columnas de origen para que la hoja sea autónoma.";
+  };
+  if (!apps.length) { sel.innerHTML = `<option value="">No tienes aplicaciones</option>`; bd.querySelector("#assocGo").disabled = true; }
   sel.addEventListener("change", syncHint); syncHint();
   bd.querySelector("#assocSheet").focus();
   bd.querySelector("#assocGo").addEventListener("click", async (ev) => {

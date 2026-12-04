@@ -6,7 +6,7 @@ import java.util.*;
  * Catálogo de nodos de las automatizaciones. Es la única fuente de verdad: lo usa el motor para validar, el editor
  * visual para pintar la paleta y los formularios, y el MCP para saber qué nodos existen y qué parámetros piden.
  *
- * <p>Tipos de parámetro: text, textarea, number, select, bool, app, capsule, table, field, measure, credential:&lt;kind&gt;,
+ * <p>Tipos de parámetro: text, textarea, number, select, bool, app, capsule, experiment, table, field, measure, credential:&lt;kind&gt;,
  * json, kv (pares clave → plantilla), code. Cualquier texto admite plantillas {@code {{ $json.campo }}}.</p>
  */
 public final class FlowCatalog {
@@ -68,6 +68,19 @@ public final class FlowCatalog {
                 p("capsule", "Cápsula", "capsule", null, null, true, null),
                 p("app", "Aplicación destino", "app", null, null, true, null),
                 p("table_name", "Nombre de la tabla (opcional)", "text", null, null, false, "Vacío = el nombre de la cápsula."));
+        node("data.capsule_query", "data", "Analizar cápsula", "capsule", "Filtra, agrupa y calcula sobre la cápsula sin cargarla en una app (p. ej. ventas por región). Devuelve un registro por grupo, con su % del total.",
+                List.of("out"), true,
+                p("capsule", "Cápsula", "capsule", null, null, true, null),
+                p("group_by", "Agrupar por (coma, opcional)", "text", null, "REGION", false, "Hasta 3 campos. Vacío = un solo total."),
+                p("measures", "Medidas", "text", "count", "sum:VENTAS, avg:MARGEN, count", false, "count, sum:Campo, avg:Campo, min:Campo, max:Campo, distinct:Campo."),
+                p("filters", "Filtros (JSON)", "json", null, "{\"PAIS\": [\"Colombia\"]}", false, null),
+                p("conditions", "Condiciones (JSON)", "json", null, "[{\"field\": \"VENTAS\", \"op\": \">\", \"value\": 1000}]", false, "Operadores: = != > >= < <= contains."),
+                sel("order", "Orden", "desc", List.of(o("desc", "De mayor a menor"), o("asc", "De menor a mayor"))),
+                p("limit", "Máximo de grupos", "number", 50, null, false, null));
+        node("data.ml_retrain", "data", "Reentrenar modelo de ML", "brain", "Vuelve a entrenar un experimento de ML con los datos actuales (de su app o de su cápsula), con el mismo algoritmo y parámetros de su última ejecución. Devuelve la métrica nueva y la anterior.",
+                List.of("out"), true,
+                p("experiment", "Experimento", "experiment", null, null, true, null),
+                p("label", "Etiqueta de la ejecución (opcional)", "text", null, "Reentreno {{ $json.version }}", false, "Admite plantillas."));
         node("data.query", "data", "Calcular medida", "sigma", "Calcula una medida (fx simple o compuesta, o maestra) en total o por una dimensión. Por dimensión devuelve un registro por valor.",
                 List.of("out"), true,
                 p("app", "Aplicación", "app", null, null, true, null),
@@ -117,6 +130,7 @@ public final class FlowCatalog {
                 p("instructions", "Instrucciones del agente", "textarea", null, "Eres el analista de rotación. Sé breve y concreto.", false, "Su rol y reglas. Se suman a la especialidad."),
                 p("prompt", "Tarea", "textarea", null, "Resume para el gerente qué pasó con la rotación: {{ $json.story }}", true, "Admite plantillas."),
                 p("app", "App que puede consultar (opcional)", "app", null, null, false, "Con app, el agente puede usar herramientas: preguntar, buscar registros y explicar cambios (hasta 4 pasos)."),
+                p("capsule", "Cápsula que puede analizar (opcional)", "capsule", null, null, false, "Conoce sus campos y puede filtrarla, agruparla y calcular sobre ella sin cargarla en una app."),
                 p("include_input", "Darle los datos que llegan", "bool", true, null, false, null),
                 sel("format", "Responder en", "text", List.of(o("text", "Texto"), o("json", "JSON (para usar sus campos en otros nodos)"))));
 

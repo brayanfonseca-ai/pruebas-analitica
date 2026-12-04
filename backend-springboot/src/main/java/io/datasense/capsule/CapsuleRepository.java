@@ -131,6 +131,14 @@ public class CapsuleRepository {
                 + "WHERE s.connector = 'capsule' AND s.app_id = ? ORDER BY t.name", appId);
     }
 
+    /** Experimentos de ML que entrenan directamente sobre la cápsula: [{id, name, runs, last_algorithm, updated_at}]. */
+    public List<Map<String, Object>> experiments(String capsuleId) {
+        return jdbc.queryForList("SELECT e.id, e.name, e.updated_at, "
+                + "(SELECT COUNT(*) FROM ml_runs r WHERE r.experiment_id = e.id) AS runs, "
+                + "(SELECT r.algorithm FROM ml_runs r WHERE r.experiment_id = e.id ORDER BY r.created_at DESC LIMIT 1) AS last_algorithm "
+                + "FROM ml_experiments e WHERE e.capsule_id = ? ORDER BY e.updated_at DESC", capsuleId);
+    }
+
     public List<Map<String, Object>> sharedWith(String capsuleId) {
         return jdbc.queryForList("SELECT s.user_id, u.name, u.email, u.role, s.access, s.created_at FROM capsule_shares s "
                 + "JOIN users u ON u.id = s.user_id WHERE s.capsule_id = ? ORDER BY u.name", capsuleId);

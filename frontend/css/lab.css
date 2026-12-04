@@ -354,3 +354,7 @@ a.ml-btn { text-decoration: none; }
 .mlv-item-t em { font-style: normal; font-size: 10.5px; color: var(--q-muted, var(--ds-muted, #6b7280)); line-height: 1.3; margin-top: 1px; }
 .mlv-p-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .mlv-open { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* Fuente de un experimento: insignia «Cápsula» en la lista y nota bajo el nombre en el estudio */
+.mx-src { display: inline-block; font-size: .66rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; color: var(--ds-accent, #6366f1); background: var(--ds-accent-soft, rgba(99, 102, 241, .12)); margin-right: 4px; }
+.mx-src-note { max-width: 300px; margin: 4px 0 0; font-size: 12px; }

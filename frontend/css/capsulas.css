@@ -164,6 +164,26 @@
 .cap-auto b { display: block; } .cap-auto span { font-size: .8rem; color: var(--ds-muted); }
 .cap-dbody > .q-btn { margin-top: 12px; }
 
+/* Analizar: formulario en rejilla y barras dentro de la tabla de resultados */
+.cap-an { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-items: end; margin-bottom: 14px; }
+.cap-an label { display: flex; flex-direction: column; gap: 5px; font-size: .74rem; font-weight: 600; color: var(--ds-muted); }
+.cap-an select, .cap-an input { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--ds-border-2); background: var(--ds-surface); color: var(--ds-text); font: inherit; font-size: .84rem; font-weight: 400; min-width: 0; }
+.cap-an .q-btn { justify-content: center; }
+.cap-bar-cell { position: relative; min-width: 140px; }
+.cap-bar-cell i { position: absolute; left: 6px; top: 6px; bottom: 6px; border-radius: 4px; background: var(--ds-accent-soft); }
+.cap-bar-cell span { position: relative; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* Usar en…: accesos directos a apps, ML, agentes y automatizaciones */
+.cap-gos { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.cap-gos.one { grid-template-columns: 1fr; }
+.cap-go { display: flex; gap: 11px; align-items: flex-start; text-align: left; padding: 12px 14px; border-radius: 12px; cursor: pointer; font: inherit; color: var(--ds-text);
+  background: var(--ds-surface-2); border: 1px solid var(--ds-border); transition: border-color .15s, transform .15s; }
+.cap-go:hover:not(:disabled) { border-color: rgba(var(--ds-a-rgb), .55); transform: translateY(-1px); }
+.cap-go:disabled { opacity: .55; cursor: not-allowed; }
+.cap-go svg { width: 20px; height: 20px; color: var(--ds-accent); stroke: currentColor; stroke-width: 1.7; fill: none; flex: none; margin-top: 1px; }
+.cap-go b { display: block; font-size: .88rem; }
+.cap-go small { display: block; margin-top: 2px; font-size: .76rem; color: var(--ds-muted); line-height: 1.4; }
+
 /* Menú de acciones */
 .cap-menu { position: fixed; z-index: 1200; min-width: 240px; padding: 6px; border-radius: 12px; display: grid;
   background: var(--ds-surface); border: 1px solid var(--ds-border); box-shadow: 0 20px 40px -20px rgba(0, 0, 0, .45); animation: capFade .15s ease both; }

@@ -9,6 +9,8 @@ import io.datasense.ask.InsightService;
 import io.datasense.auth.AccessService;
 import io.datasense.auth.UserRecord;
 import io.datasense.automation.HealthService;
+import io.datasense.capsule.CapsuleQuery;
+import io.datasense.capsule.CapsuleService;
 import io.datasense.config.DatabaseConfig.SchemaInitializer;
 import io.datasense.knowledge.KnowledgeService;
 import io.datasense.repo.AppRepository;
@@ -16,8 +18,10 @@ import io.datasense.repo.Ids;
 import io.datasense.repo.MasterItemRepository;
 import io.datasense.repo.NotesRepository;
 
+import org.springframework.context.annotation.Lazy;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
 import java.util.regex.Matcher;
@@ -52,7 +56,12 @@ public class AgentService {
             new Tool("medidas", "Medidas oficiales", "book", "Lista las medidas y dimensiones maestras con su definición y si están certificadas.",
                     "{\"tool\": \"medidas\"}"),
             new Tool("conocimiento", "Base de conocimiento", "brain", "Busca en lo que ya se preguntó, analizó o informó antes (base personal).",
-                    "{\"tool\": \"conocimiento\", \"query\": \"qué buscar\"}"));
+                    "{\"tool\": \"conocimiento\", \"query\": \"qué buscar\"}"),
+            new Tool("capsulas", "Analizar cápsulas", "capsule",
+                    "Lista las cápsulas que puede ver quien conversa, describe sus campos, y filtra, agrupa y calcula sobre sus datos sin cargarlas en una app "
+                            + "(action: listar | describir | analizar; medidas count, sum, avg, min, max, distinct).",
+                    "{\"tool\": \"capsulas\", \"action\": \"analizar\", \"capsule\": \"nombre de la cápsula\", \"group_by\": \"Campo\", \"measures\": \"sum:Ventas, count\", "
+                            + "\"filters\": {\"CAMPO\": [\"valor\"]}, \"conditions\": [{\"field\": \"Ventas\", \"op\": \">\", \"value\": 100}], \"sort\": \"columna\", \"limit\": 20}"));
 
     public record Template(String id, String label, String icon, String color, String description, String role, List<String> tools, String style, List<String> starters) {}
 
@@ -77,6 +86,11 @@ public class AgentService {
                     "Eres el experto del modelo de datos. Explicas definiciones, de dónde sale cada cifra, qué está certificado y la calidad de los datos.",
                     List.of("medidas", "salud", "preguntar"), "detailed",
                     List.of("¿Qué medidas están certificadas?", "¿Cómo se calcula el % de margen?", "¿Qué tan confiables son los datos?")),
+            new Template("capsules", "Analista de cápsulas", "◉", "#22d3ee", "Analiza las cápsulas que puedes ver, sin necesidad de una aplicación.",
+                    "Eres un analista de datos que trabaja sobre las cápsulas de PROTHEO: tablas ya preparadas, comprimidas y versionadas. "
+                            + "Antes de responder, describe la cápsula para conocer sus campos y luego agrupa o filtra con la herramienta; nunca supongas cifras.",
+                    List.of("capsulas", "conocimiento"), "executive",
+                    List.of("¿Qué cápsulas tengo y qué contienen?", "Resume la cápsula más reciente", "¿Qué grupo concentra la mayor parte de los registros?")),
             new Template("custom", "En blanco", "✦", "#f59e0b", "Empieza de cero con tus propias instrucciones.",
                     "Eres un asistente experto en análisis de datos que trabaja dentro de PROTHEO.", List.of("preguntar"), "concise", List.of()));
 
@@ -97,10 +111,13 @@ public class AgentService {
     private final KnowledgeService knowledge;
     private final AppRepository apps;
     private final AccessService access;
+    private final CapsuleService capsules;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public AgentService(SchemaInitializer schema, JdbcTemplate jdbc, BedrockService bedrock, AskService ask, InsightService insights, HealthService health,
-                        MasterItemRepository masters, NotesRepository notes, KnowledgeService knowledge, AppRepository apps, AccessService access) {
+                        MasterItemRepository masters, NotesRepository notes, KnowledgeService knowledge, AppRepository apps, AccessService access,
+                        @Lazy CapsuleService capsules) {
+        this.capsules = capsules;
         this.jdbc = jdbc;
         this.bedrock = bedrock;
         this.ask = ask;
@@ -250,7 +267,10 @@ public class AgentService {
         List<String> tools = csv(agent.get("tools"));
         boolean useKb = toInt(agent.get("knowledge")) == 1 && knowledge.enabled(u.id());
         if (!useKb) tools = tools.stream().filter(t -> !"conocimiento".equals(t)).toList();
-        if (appId == null) tools = tools.stream().filter(t -> "conocimiento".equals(t)).toList();
+        // Sin aplicación solo sirven las herramientas que no la necesitan: conocimiento y cápsulas.
+        if (appId == null) tools = tools.stream().filter(t -> "conocimiento".equals(t) || "capsulas".equals(t)).toList();
+        // Las cápsulas exigen además poder verlas (la herramienta respeta el acceso de cada cápsula).
+        if (!u.has(io.datasense.auth.Permissions.CAPSULES_VIEW)) tools = tools.stream().filter(t -> !"capsulas".equals(t)).toList();
         int maxSteps = Math.max(1, Math.min(8, toInt(agent.get("max_steps"))));
         int memory = Math.max(0, Math.min(20, toInt(agent.get("memory"))));
         boolean pii = toInt(agent.get("guard_pii")) == 1;
@@ -281,6 +301,17 @@ public class AgentService {
                 String ctx = notes.contextFor(appId);
                 if (!ctx.isBlank()) sys.append("\n\nDiccionario de datos:\n").append(clip(ctx, 3500));
             } catch (RuntimeException ignored) {}
+        }
+        if (tools.contains("capsulas")) {
+            List<Map<String, Object>> caps = capsules.list(u);
+            sys.append("\n\nCápsulas que puedes analizar con la herramienta «capsulas»");
+            if (caps.isEmpty()) sys.append(": ninguna (dilo si te preguntan por cápsulas).");
+            else {
+                sys.append(" (nombre · filas · columnas · versión):\n");
+                for (Map<String, Object> c : caps.stream().limit(40).toList())
+                    sys.append("· ").append(c.get("name")).append(" · ").append(c.get("rows")).append(" · ").append(c.get("columns")).append(" · v").append(c.get("current_version"))
+                       .append(str(c.get("description")).isBlank() ? "" : " — " + clip(str(c.get("description")), 120)).append('\n');
+            }
         }
         if (!tools.isEmpty()) {
             sys.append("\n\nPuedes usar herramientas. Para usar una, responde SOLO una línea con este formato:\n");
@@ -470,8 +501,45 @@ public class AgentService {
                 for (Map<String, Object> d : hits) s.append("• [").append(d.get("kind")).append("] ").append(d.get("title")).append(": ").append(clip(str(d.get("text")), 400)).append('\n');
                 return s.toString();
             }
+            case "capsulas":
+                return capsuleTool(u, call, pii);
             default:
                 return "Herramienta desconocida.";
+        }
+    }
+
+    /**
+     * Herramienta «capsulas»: listar las que la persona puede ver, describir una (campos, tipos, estadísticas) o
+     * analizarla (filtrar, agrupar y calcular con {@link CapsuleQuery}). Respeta el acceso de cada cápsula.
+     */
+    @SuppressWarnings("unchecked")
+    private String capsuleTool(UserRecord u, Map<String, Object> call, boolean pii) {
+        String ref = str(call.get("capsule"));
+        String action = str(call.get("action")).trim().toLowerCase(Locale.ROOT);
+        boolean hasQuery = call.get("group_by") != null || call.get("measures") != null || call.get("filters") != null
+                || call.get("conditions") != null || call.get("fields") != null;
+        try {
+            if (ref.isBlank() || "listar".equals(action)) {
+                List<Map<String, Object>> caps = capsules.list(u);
+                if (caps.isEmpty()) return "No hay cápsulas que puedas ver.";
+                StringBuilder s = new StringBuilder(caps.size() + " cápsula(s):\n");
+                for (Map<String, Object> c : caps)
+                    s.append("• ").append(c.get("name")).append(": ").append(c.get("rows")).append(" filas, ").append(c.get("columns")).append(" columnas, v")
+                     .append(c.get("current_version")).append(", actualizada ").append(c.get("refreshed_at"))
+                     .append(Boolean.TRUE.equals(c.get("certified")) ? ", certificada" : "")
+                     .append(str(c.get("description")).isBlank() ? "" : " — " + clip(str(c.get("description")), 160)).append('\n');
+                return s.toString();
+            }
+            if ("describir".equals(action) || (action.isBlank() && !hasQuery)) return mask(capsules.describeForAgent(u, ref), pii);
+            Map<String, Object> body = new LinkedHashMap<>();
+            for (String k : List.of("filters", "conditions", "group_by", "measures", "fields", "sort", "order")) if (call.get(k) != null) body.put(k, call.get(k));
+            body.put("limit", Math.min(50, call.get("limit") == null ? 20 : clampInt(call.get("limit"), 1, 50)));
+            Map<String, Object> r = capsules.query(u, ref, body);
+            if (pii) r.put("rows", maskRows((List<Object>) r.get("columns"), (List<Object>) r.get("rows")));
+            return mask(CapsuleQuery.describe(str(r.get("capsule")), r, 50), pii)
+                    + (r.get("columns") instanceof List<?> l && l.contains("% del total") ? "\nUsa las participaciones de «% del total» tal cual; no las recalcules." : "");
+        } catch (ResponseStatusException e) {
+            throw new IllegalArgumentException(e.getReason());
         }
     }
 

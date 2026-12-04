@@ -21,12 +21,13 @@ const main = document.getElementById("main");
 const qs = new URLSearchParams(location.search);
 const NODE_W = 232, NODE_H = 72;
 
-const S = { catalog: null, byType: {}, cats: {}, apps: [], creds: [], capsules: [], masters: {}, fields: {}, tables: {} };
+const S = { catalog: null, byType: {}, cats: {}, apps: [], creds: [], capsules: [], experiments: [], masters: {}, fields: {}, tables: {} };
 
 /* ------------------------------ iconos ------------------------------ */
 const P = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
 const ICONS = {
   capsule: '<rect x="4" y="7.5" width="16" height="9" rx="4.5"/><path d="M12 7.5v9M7.5 10.5h1.5M7.5 13.5h1.5"/>',
+  brain: '<path d="M9 4.5a3 3 0 0 0-3 3 3 3 0 0 0-1.5 5.5A3 3 0 0 0 9 18.5V4.5zM15 4.5a3 3 0 0 1 3 3 3 3 0 0 1 1.5 5.5 3 3 0 0 1-4.5 5.5V4.5z"/><path d="M9 9.5H7.5M15 9.5h1.5M9 14h-1M15 14h1"/>',
   play: '<path d="M8 5.5v13l10-6.5z"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5"/>', bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.6a2 2 0 0 0 4 0"/>',
@@ -47,9 +48,9 @@ const STATUS = { ok: ["Correcta", "ok"], error: ["Con error", "err"] };
 
 async function loadBase() {
   if (S.catalog) return;
-  const [cat, apps, creds, caps] = await Promise.all([api.flowCatalog(), api.listApps().catch(() => []), api.listFlowCredentials().catch(() => []),
-    api.listCapsules().catch(() => [])]);
-  S.catalog = cat; S.apps = apps; S.creds = creds; S.capsules = caps;
+  const [cat, apps, creds, caps, exps] = await Promise.all([api.flowCatalog(), api.listApps().catch(() => []), api.listFlowCredentials().catch(() => []),
+    api.listCapsules().catch(() => []), api.listExperiments().catch(() => [])]);
+  S.catalog = cat; S.apps = apps; S.creds = creds; S.capsules = caps; S.experiments = exps;
   cat.nodes.forEach((n) => { S.byType[n.type] = n; });
   cat.categories.forEach((c) => { S.cats[c.id] = c; });
 }
@@ -114,13 +115,22 @@ async function renderList() {
     });
   });
   if (qs.get("new") === "1") { history.replaceState(null, "", "automatizaciones.html"); newFlow(null); }
+  // Desde otro módulo (p. ej. una cápsula): ?template=capsule_ml&capsule=<id> abre la plantilla con la cápsula elegida.
+  if (qs.get("template")) {
+    const t = templates.find((x) => x.id === qs.get("template"));
+    const pre = { capsule: qs.get("capsule"), experiment: qs.get("experiment") };
+    history.replaceState(null, "", "automatizaciones.html");
+    if (t) newFlow(t, pre);
+  }
   if (qs.get("credentials") === "1") { history.replaceState(null, "", "automatizaciones.html"); credentialsModal(() => renderList()); }
 }
 
 /** Nueva automatización (en blanco o desde una plantilla, pidiendo lo que la plantilla necesita). */
-function newFlow(tpl) {
+function newFlow(tpl, pre = {}) {
   const g = tpl ? JSON.stringify(tpl.graph) : "";
   const need = (k) => g.includes(`{{${k}}}`);
+  // Solo «Actualizar cápsula» exige poder editarla; leerla, analizarla o reaccionar a ella basta con verla.
+  const capList = g.includes("data.capsule_refresh") ? S.capsules.filter((c) => c.can_edit) : S.capsules;
   const credSel = (kind) => `<select name="${kind}"><option value="">— Elegir después —</option>${S.creds.filter((c) => kind === "whatsapp" ? c.kind.startsWith("whatsapp") : c.kind === kind).map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>`;
   const m = modal({
     title: tpl ? tpl.name : "Nueva automatización",
@@ -128,7 +138,8 @@ function newFlow(tpl) {
       <label>Nombre<input name="name" required maxlength="120" value="${esc(tpl?.name || "")}" placeholder="Ej.: Recarga diaria de rotación"/></label>
       ${tpl ? `<p class="fl-muted">${esc(tpl.description)}</p>` : `<p class="fl-muted">Empieza con un disparador manual; agrega nodos desde la paleta.</p>`}
       ${need("app") ? `<label>Aplicación<select name="app" required>${S.apps.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}</select></label>` : ""}
-      ${need("capsule") ? `<label>Cápsula<select name="capsule" required>${S.capsules.filter((c) => c.can_edit).map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("") || `<option value="">No tienes cápsulas que puedas actualizar</option>`}</select></label>` : ""}
+      ${need("capsule") ? `<label>Cápsula<select name="capsule" required>${capList.map((c) => `<option value="${esc(c.id)}" ${pre.capsule === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("") || `<option value="">No tienes cápsulas disponibles</option>`}</select></label>` : ""}
+      ${need("experiment") ? `<label>Experimento de ML<select name="experiment" required>${S.experiments.map((e) => `<option value="${esc(e.id)}" ${pre.experiment === e.id ? "selected" : ""}>${esc(e.name)} · ${esc(e.capsule_name ? "Cápsula " + e.capsule_name : e.app_name || "")}${e.runs ? "" : " (sin ejecuciones)"}</option>`).join("") || `<option value="">No hay experimentos: crea uno en Experimentos de ML</option>`}</select></label>` : ""}
       ${need("measure") ? `<label>Métrica a vigilar (fx)<input name="measure" value="Round(Sum(If([ESTADO CONTRATO] = 'Inactivo', 1, 0)) / Count([CEDULA]) * 100, 2)"/></label><label>Nombre de la métrica<input name="measure_label" value="% Inactivos"/></label>` : ""}
       ${need("email") ? `<label>Correo de destino<input name="email" type="email" placeholder="gerente@empresa.com" value="${esc(authService.current()?.email || "")}"/></label>` : ""}
       ${need("phone") ? `<label>WhatsApp de destino<input name="phone" placeholder="+573001234567"/></label>` : ""}
@@ -147,7 +158,7 @@ function newFlow(tpl) {
     let graph = { nodes: [{ id: "t", type: "trigger.manual", name: "Ejecutar manualmente", x: 80, y: 180, params: {} }], edges: [] };
     if (tpl) {
       let s = JSON.stringify(tpl.graph);
-      for (const k of ["app", "capsule", "measure", "measure_label", "email", "phone", "smtp", "whatsapp", "webhook"]) s = s.split(`{{${k}}}`).join(JSON.stringify(String(v[k] || "")).slice(1, -1));
+      for (const k of ["app", "capsule", "experiment", "measure", "measure_label", "email", "phone", "smtp", "whatsapp", "webhook"]) s = s.split(`{{${k}}}`).join(JSON.stringify(String(v[k] || "")).slice(1, -1));
       graph = JSON.parse(s);
     }
     try {
@@ -731,6 +742,7 @@ async function renderEditor(id) {
     else if (p.type === "select") ctl = `<select ${k}>${p.options.map((o) => `<option value="${esc(o.value)}" ${String(v || p.default) === o.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select>`;
     else if (p.type === "app") ctl = `<select ${k}><option value="">${p.required ? "Elegir…" : "Ninguna"}</option>${S.apps.map((a) => `<option value="${esc(a.id)}" ${v === a.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select>`;
     else if (p.type === "capsule") ctl = `<select ${k}><option value="">${S.capsules.length ? "Elegir…" : "No tienes cápsulas"}</option>${S.capsules.map((c) => `<option value="${esc(c.id)}" ${v === c.id ? "selected" : ""}>${esc(c.name)} · v${c.current_version}${c.can_edit ? "" : " (solo lectura)"}</option>`).join("")}</select>`;
+    else if (p.type === "experiment") ctl = `<select ${k}><option value="">${S.experiments.length ? "Elegir…" : "No hay experimentos de ML"}</option>${S.experiments.map((e) => `<option value="${esc(e.id)}" ${v === e.id ? "selected" : ""}>${esc(e.name)} · ${esc(e.capsule_name ? "Cápsula " + e.capsule_name : e.app_name || "")}</option>`).join("")}</select>`;
     else if (p.type === "table") ctl = `<select ${k}><option value="">Automática</option>${(S.tables[app] || []).map((t) => `<option ${v === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
     else if (p.type === "field") ctl = `<select ${k}><option value="">${p.required ? "Elegir…" : "Ninguno"}</option>${(S.fields[app] || []).map((f) => `<option value="${esc(f.field)}" ${v === f.field ? "selected" : ""}>${esc(f.display || f.field)}</option>`).join("")}</select>`;
     else if (p.type === "measure") {

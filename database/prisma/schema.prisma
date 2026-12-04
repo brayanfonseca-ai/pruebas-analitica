@@ -252,19 +252,23 @@ model LogicalModel {
 
 // ------------------------------------------------------------------ Machine Learning
 
+/// Fuente de datos: la tabla de una app (app_id + table_ref) o una cápsula (capsule_id).
 model MlExperiment {
   id          String  @id
-  app_id      String
+  app_id      String?
+  capsule_id  String?
   name        String
   description String?
   table_ref   String?
   created_at  String
   updated_at  String
 
-  app  App     @relation(fields: [app_id], references: [id], onDelete: Cascade)
-  runs MlRun[]
+  app     App?     @relation(fields: [app_id], references: [id], onDelete: Cascade)
+  capsule Capsule? @relation(fields: [capsule_id], references: [id], onDelete: SetNull)
+  runs    MlRun[]
 
   @@index([app_id])
+  @@index([capsule_id])
   @@map("ml_experiments")
 }
 
@@ -819,9 +823,10 @@ model Capsule {
   created_at      String
   updated_at      String
 
-  source_app App?             @relation(fields: [source_app_id], references: [id], onDelete: SetNull)
-  versions   CapsuleVersion[]
-  shares     CapsuleShare[]
+  source_app  App?             @relation(fields: [source_app_id], references: [id], onDelete: SetNull)
+  versions    CapsuleVersion[]
+  shares      CapsuleShare[]
+  experiments MlExperiment[]
 
   @@index([owner_id])
   @@index([source_app_id])

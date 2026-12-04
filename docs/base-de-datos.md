@@ -55,7 +55,7 @@ npx prisma studio
 | Grupo | Tablas |
 |---|---|
 | Aplicaciones y modelo | `apps`, `tables`, `columns`, `app_sheets`, `collections`, `master_items`, `master_item_versions`, `scripts`, `script_versions`, `associations`, `table_sources`, `field_overrides`, `logical_model` |
-| Machine Learning | `ml_experiments`, `ml_runs` |
+| Machine Learning | `ml_experiments` (fuente: `app_id` + `table_ref`, o `capsule_id`), `ml_runs` |
 | Seguridad | `users`, `sessions`, `role_permissions`, `custom_roles`, `security_audit` |
 | Conexiones | `data_connections`, `connection_shares` |
 | Notas para el agente | `app_notes`, `table_notes`, `column_notes` |
