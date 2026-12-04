@@ -4,9 +4,18 @@
 
 :root { --cap-txt: #22d3ee; --cap-num: #a78bfa; --cap-date: #f59e0b; --cap-ok: #10b981; --cap-warn: #f59e0b; --cap-old: #f43f5e; }
 
+/* Tamaño por defecto de todo icono dentro del panel y de los modales: así ninguno queda sin tamaño (las reglas
+   más específicas de abajo lo ajustan donde hace falta). */
+.cap-drawer svg, .cfg-modal svg, .cap-menu svg { width: 16px; height: 16px; }
+.cfg-hint svg { vertical-align: -3px; margin-right: 4px; stroke: currentColor; stroke-width: 1.7; fill: none; }
+
 /* Iconos de línea dentro de los bloques propios del módulo */
-.cap-card svg, .cap-drawer svg, .cap-menu svg, .cap-form svg, .cap-pill svg {
+.cap-card svg, .cap-drawer svg, .cap-menu svg, .cap-form svg, .cap-pill svg, .cfg-modal .q-btn svg {
   stroke: currentColor; stroke-width: 1.7; fill: none; flex: none; }
+/* Botones con icono en los modales del módulo (Encapsular, Publicar versión, Cargar en la app…) */
+.cfg-modal .q-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.cfg-modal .q-btn svg { width: 16px; height: 16px; }
+.cfg-modal .q-btn:disabled, .cap-drawer .q-btn:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; filter: grayscale(.3); }
 .cfg-tab .cap-n { font-style: normal; font-size: .68rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--ds-surface); color: var(--ds-muted); border: 1px solid var(--ds-border); }
 .cfg-tab.on .cap-n { background: rgba(255, 255, 255, .22); color: #fff; border-color: transparent; }
 
@@ -63,7 +72,7 @@
 .cap-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .cap-kpis > div { padding: 10px 12px; border-radius: 12px; background: var(--ds-surface-2); border: 1px solid var(--ds-border); min-width: 0; }
 .cap-kpis span { display: block; font-size: .72rem; color: var(--ds-muted); }
-.cap-kpis b { display: flex; align-items: center; gap: 6px; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.cap-kpis b { display: flex; align-items: center; gap: 6px; font-size: 1.05rem; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cap-kpis small { display: block; font-size: .7rem; color: var(--ds-muted); }
 .cap-legend { display: flex; gap: 14px; margin-top: 8px; font-size: .74rem; color: var(--ds-muted); }
 .cap-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }

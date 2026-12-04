@@ -150,7 +150,7 @@ function card(c) {
     <div class="cap-figs">
       <div><b>${n0(c.rows)}</b><span>filas</span></div>
       <div><b>${n0(c.columns)}</b><span>columnas</span></div>
-      <div><b>${bytes(c.size_bytes)}</b><span>${Math.round(c.saving_pct || 0)}% menos que CSV</span></div>
+      <div title="${Math.round(c.saving_pct || 0)}% menos que el mismo contenido en CSV"><b>${bytes(c.size_bytes)}</b><span>−${Math.round(c.saving_pct || 0)}% vs CSV</span></div>
     </div>
     ${dna(c.schema)}
     <div class="cn-card-meta">
@@ -215,7 +215,7 @@ function closeDetail() {
 function drawDetail() {
   const c = st.open, dr = document.getElementById("capDrawer");
   if (!c || !dr) return;
-  const tabs = [["resumen", "Resumen", "analyze"], ["analizar", "Analizar", "sub"], ["esquema", "Esquema", "catalog"], ["datos", "Datos", "pages"],
+  const tabs = [["resumen", "Resumen", "info"], ["analizar", "Analizar", "analyze"], ["esquema", "Esquema", "catalog"], ["datos", "Datos", "pages"],
     ["versiones", "Versiones", "refresh"], ["acceso", "Acceso", "lock"], ["uso", "Usar en…", "rocket"]];
   dr.innerHTML = `<aside class="cap-drawer" role="dialog" aria-modal="true" aria-label="Cápsula ${esc(c.name)}" style="--cn-c:${accentOf(c)}">
     <header class="cap-dh">
@@ -346,7 +346,7 @@ function accessTab(c) {
     <ul class="cap-people">${(a.people || []).map((p) => `<li>
       <span class="cfg-avatar sm">${esc(initials(p.name))}</span>
       <span class="cap-p-n"><b>${esc(p.name)}</b><small>${esc(p.email)}</small></span>
-      <span class="cap-via ${via[p.via]?.[1] || ""}">${via[p.via]?.[0] || p.via}</span>
+      ${p.via === "owner" ? "" : `<span class="cap-via ${via[p.via]?.[1] || ""}">${via[p.via]?.[0] || p.via}</span>`}
       <span class="cap-acc ${p.access}">${accessLabel(p.access)}</span></li>`).join("")}</ul>
     <p class="cfg-hint">${svg("info")} Además, ${a.admins === 1 ? "el administrador puede" : `los ${n0(a.admins)} administradores pueden`} ver y gestionar todas las cápsulas de la plataforma.</p>`;
 }
@@ -566,8 +566,8 @@ function newCapsule() {
         <label><input type="radio" name="src" value="file"/><span>${svg("notes")}<b>Desde un archivo</b><small>CSV o Excel de hasta 50 MB</small></span></label>
       </div>
       <div data-when="table" class="cap-grid2">
-        <label>Aplicación<select name="app_id">${st.apps.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("") || "<option value=''>No tienes apps</option>"}</select></label>
-        <label>Tabla<select name="table"><option value="">Cargando…</option></select></label>
+        <label>Aplicación<select name="app_id" disabled><option value="">Buscando apps con tablas…</option></select></label>
+        <label>Tabla<select name="table" disabled><option value="">—</option></select></label>
       </div>
       <div data-when="file" hidden><label class="cap-drop" id="ncDrop"><input type="file" name="file" accept=".csv,.xlsx,.xls,.txt"/>${svg("notes")}<span>Arrastra el archivo aquí o <u>elígelo</u></span><small id="ncFileName"></small></label></div>
       <label>Nombre<input name="name" required maxlength="80" placeholder="Ej.: Ventas consolidadas 2026"/></label>
@@ -579,15 +579,22 @@ function newCapsule() {
     actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn primary" id="ncOk">${svg("capsule")} Encapsular</button>`,
   });
   const f = m.el.querySelector("#ncForm");
-  const appSel = f.elements.app_id, tblSel = f.elements.table;
+  const appSel = f.elements.app_id, tblSel = f.elements.table, okBtn = m.el.querySelector("#ncOk");
+  const tablesCache = {};
+  /** «Encapsular» solo se habilita cuando hay algo válido que encapsular (una tabla elegida o un archivo). */
+  const syncOk = () => { okBtn.disabled = f.elements.src.value === "file" ? !f.elements.file.files[0] : !tblSel.value; };
   const loadTables = async () => {
-    tblSel.innerHTML = `<option value="">Cargando…</option>`;
+    tblSel.disabled = true;
+    tblSel.innerHTML = `<option value="">Cargando tablas…</option>`;
+    syncOk();
     if (!appSel.value) { tblSel.innerHTML = `<option value="">—</option>`; return; }
     try {
-      const ts = await api.listTables(appSel.value);
+      const ts = tablesCache[appSel.value] || (tablesCache[appSel.value] = await api.listTables(appSel.value));
       tblSel.innerHTML = ts.length ? ts.map((t) => `<option value="${esc(t.name)}">${esc(t.name)} · ${n0(t.rows)} filas</option>`).join("") : `<option value="">La app no tiene tablas</option>`;
-      if (!f.elements.name.value && ts[0]) f.elements.name.value = `${ts[0].name}`;
+      tblSel.disabled = !ts.length;
+      if (!f.elements.name.dataset.touched && ts[0]) f.elements.name.value = ts[0].name;
     } catch (e) { tblSel.innerHTML = `<option value="">${esc(e.message)}</option>`; }
+    syncOk();
   };
   appSel.addEventListener("change", loadTables);
   tblSel.addEventListener("change", () => { if (!f.elements.name.dataset.touched) f.elements.name.value = tblSel.value; });
@@ -596,12 +603,29 @@ function newCapsule() {
     f.querySelectorAll("[data-when]").forEach((d) => { d.hidden = d.dataset.when !== f.elements.src.value; });
   }));
   const drop = m.el.querySelector("#ncDrop"), fileIn = f.elements.file;
-  const showFile = () => { const fl = fileIn.files[0]; m.el.querySelector("#ncFileName").textContent = fl ? `${fl.name} · ${bytes(fl.size)}` : ""; if (fl && !f.elements.name.dataset.touched) f.elements.name.value = fl.name.replace(/\.[^.]+$/, ""); };
+  const showFile = () => { const fl = fileIn.files[0]; m.el.querySelector("#ncFileName").textContent = fl ? `${fl.name} · ${bytes(fl.size)}` : ""; if (fl && !f.elements.name.dataset.touched) f.elements.name.value = fl.name.replace(/\.[^.]+$/, ""); syncOk(); };
   fileIn.addEventListener("change", showFile);
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) { fileIn.files = e.dataTransfer.files; showFile(); } });
-  loadTables();
+  f.elements.file.addEventListener("change", syncOk);
+  f.querySelectorAll('input[name="src"]').forEach((r) => r.addEventListener("change", syncOk));
+  syncOk();
+  // Primero las apps con tablas; las vacías quedan al final y deshabilitadas (no hay nada que encapsular en ellas).
+  (async () => {
+    const found = await Promise.all(st.apps.map((a) => api.listTables(a.id).then((t) => { tablesCache[a.id] = t; return t.length; }).catch(() => 0)));
+    const withTables = st.apps.filter((_, i) => found[i] > 0), empty = st.apps.filter((_, i) => !found[i]);
+    appSel.innerHTML = withTables.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")
+      + empty.map((a) => `<option value="${esc(a.id)}" disabled>${esc(a.name)} · sin tablas</option>`).join("");
+    if (!withTables.length) {
+      appSel.innerHTML = `<option value="">Ninguna app tiene tablas todavía</option>`;
+      f.querySelector('input[name="src"][value="file"]').click();
+      syncOk();
+      return;
+    }
+    appSel.disabled = false;
+    loadTables();
+  })();
   m.el.querySelector("#ncOk").addEventListener("click", async (e) => {
     const btn = e.currentTarget, err = m.el.querySelector("#ncErr");
     const v = Object.fromEntries(new FormData(f).entries());
@@ -618,7 +642,7 @@ function newCapsule() {
       await reloadAll();
       openDetail(c.id, "resumen");
     } catch (x) { err.textContent = x.message; }
-    btn.disabled = false; btn.classList.remove("busy");
+    btn.classList.remove("busy"); syncOk();
   });
 }
 

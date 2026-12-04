@@ -107,11 +107,12 @@ async function fillTables() {
 const nSrc = document.getElementById("nSrc"), nCap = document.getElementById("nCap");
 let caps = null;
 const canCapsules = authService.can("capsules:view");
-if (!canCapsules) nSrc.closest("label").hidden = true;
+if (!canCapsules) nSrc.closest("label").style.display = "none";
 
 /** Muestra los campos de la fuente elegida (tabla de una app o cápsula). */
 function showSource() {
-  modal.querySelectorAll("[data-src]").forEach((el) => { el.hidden = el.dataset.src !== nSrc.value; });
+  // style.display (no el atributo hidden): .ml-lab fija display:flex y le ganaría a [hidden].
+  modal.querySelectorAll("[data-src]").forEach((el) => { el.style.display = el.dataset.src === nSrc.value ? "" : "none"; });
   nErr.hidden = true;
 }
 
