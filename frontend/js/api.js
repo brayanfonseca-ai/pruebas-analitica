@@ -392,6 +392,55 @@ export const deleteEmbed = (id) => request(`/embeds/${encodeURIComponent(id)}`, 
 /* ---- Conexiones realizadas (todas las apps): stack con permisos ---- */
 // [{id, name, connector, space, app_id, app_name, config(enmascarada), created_at}]
 export const listAllConnections = () => request("/connections");
+
+/* ----------------------- Cápsulas ----------------------- */
+const C = (id) => `/capsules/${encodeURIComponent(id)}`;
+export const listCapsules = () => request("/capsules");
+export const getCapsule = (id) => request(C(id));
+/** Desde la tabla de una app: {name, app_id, table, description?, tags?, color?, visibility?}. */
+export const createCapsule = (body) => request("/capsules", { method: "POST", body });
+/** Desde un archivo CSV/Excel. */
+export function uploadCapsule(file, { name, description, tags, color, visibility } = {}) {
+  const f = new FormData();
+  f.append("file", file);
+  for (const [k, v] of Object.entries({ name, description, tags, color, visibility })) if (v) f.append(k, v);
+  return request("/capsules/upload", { method: "POST", body: f, isForm: true });
+}
+export const updateCapsule = (id, body) => request(C(id), { method: "PUT", body });
+export const deleteCapsule = (id) => request(C(id), { method: "DELETE" });
+export const refreshCapsule = (id, body = {}) => request(`${C(id)}/refresh`, { method: "POST", body });
+export function uploadCapsuleVersion(id, file, { propagate = true, message } = {}) {
+  const f = new FormData();
+  f.append("file", file);
+  f.append("propagate", String(propagate));
+  if (message) f.append("message", message);
+  return request(`${C(id)}/upload`, { method: "POST", body: f, isForm: true });
+}
+export const capsulePreview = (id, { version = 0, limit = 50 } = {}) => request(`${C(id)}/preview?version=${version}&limit=${limit}`);
+export const capsuleVersions = (id) => request(`${C(id)}/versions`);
+export const restoreCapsuleVersion = (id, version, propagate = true) =>
+  request(`${C(id)}/versions/${version}/restore`, { method: "POST", body: { propagate } });
+export const capsuleAudience = (id) => request(`${C(id)}/audience`);
+export const capsuleShareTargets = (id) => request(`${C(id)}/share-targets`);
+/** people: [{user_id, access: "view"|"edit"}]; visibility: "private"|"org". */
+export const shareCapsule = (id, people, visibility) =>
+  request(`${C(id)}/shares`, { method: "PUT", body: visibility ? { people, visibility } : { people } });
+export const certifyCapsule = (id, certified) => request(`${C(id)}/certify`, { method: "POST", body: { certified } });
+export const loadCapsuleIntoApp = (appId, capsuleId, tableName) =>
+  request(`/apps/${encodeURIComponent(appId)}/capsules/${encodeURIComponent(capsuleId)}/load`, { method: "POST", body: tableName ? { table_name: tableName } : {} });
+export const appCapsules = (appId) => request(`/apps/${encodeURIComponent(appId)}/capsules`);
+/** Descarga CSV o .pcap con la sesión (el enlace directo no lleva el token). */
+export async function downloadCapsule(id, format = "csv", version = 0) {
+  const res = await fetch(`${BASE}${C(id)}/download?format=${format}&version=${version}`, { headers: { ...authHeader() } });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || `Error ${res.status}`);
+  const cd = res.headers.get("content-disposition") || "";
+  const m = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(cd);
+  const name = m ? decodeURIComponent(m[1] || m[2]) : `capsula.${format}`;
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
 // Explora objetos: { ok, level, items:[{name, type, schema?, columns?}] }. params {database?, prefix?}
 export const browseConnection = (connId, params = {}) =>
   request(`/connections/${encodeURIComponent(connId)}/browse`, { method: "POST", body: params });

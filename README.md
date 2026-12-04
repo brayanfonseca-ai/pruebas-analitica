@@ -71,6 +71,7 @@ y `protheo` (la aplicación, que espera a que las migraciones acaben bien).
 
 - Desde cualquier equipo de la misma red: **http://\<IP-de-este-equipo\>:8080/pages/index.html** (la IP sale con `ipconfig`).
 - **Base de datos**: PostgreSQL en el volumen `protheo-pgdata`, solo accesible desde este equipo (`127.0.0.1:5432`).
+  Para verla con interfaz gráfica: pgAdmin 4 Desktop (`winget install -e --id PostgreSQL.pgAdmin`).
   Usuarios, conexión, respaldos y cambios de esquema en [`docs/base-de-datos.md`](./docs/base-de-datos.md).
 - **CSV de las tablas**: `backend-springboot/data/tables/`.
 - **AWS** (IA, S3, Athena): se monta `%USERPROFILE%\.aws` en solo lectura.

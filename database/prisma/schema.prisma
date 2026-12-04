@@ -58,6 +58,7 @@ model App {
   alerts         Alert[]
   action_lists   ActionList[]
   watchdog       Watchdog?
+  capsules       Capsule[]
 
   @@map("apps")
 }
@@ -784,6 +785,83 @@ model KnowledgeEntity {
 
   @@id([user_id, key])
   @@map("knowledge_entities")
+}
+
+// ------------------------------------------------------------------ Cápsulas de datos
+
+/// Cápsula: una tabla extraída y transformada, guardada en formato columnar comprimido (.pcap) para que
+/// cualquier app la cargue sin volver a la fuente. El archivo vive en data/capsules/<id>/v<version>.pcap.
+/// visibility: private (dueño + personas con quienes se comparte) | org (toda la organización puede verla).
+model Capsule {
+  id              String   @id
+  name            String   @unique
+  description     String   @default("")
+  tags            String   @default("")
+  color           String?
+  owner_id        String
+  visibility      String   @default("private")
+  /// table (desde una app) | upload (archivo) | flow (automatización)
+  source_kind     String   @default("table")
+  source_app_id   String?
+  source_table    String?
+  current_version Int      @default(0)
+  rows            Int      @default(0)
+  columns         Int      @default(0)
+  size_bytes      BigInt   @default(0)
+  raw_bytes       BigInt   @default(0)
+  schema_json     String   @default("[]")
+  certified       Int      @default(0)
+  certified_by    String?
+  certified_at    String?
+  refreshed_at    String?
+  last_status     String?
+  last_message    String?
+  created_at      String
+  updated_at      String
+
+  source_app App?             @relation(fields: [source_app_id], references: [id], onDelete: SetNull)
+  versions   CapsuleVersion[]
+  shares     CapsuleShare[]
+
+  @@index([owner_id])
+  @@index([source_app_id])
+  @@map("capsules")
+}
+
+/// Cada actualización deja una versión (se conservan las 10 más recientes). checksum = SHA-256 del archivo.
+model CapsuleVersion {
+  capsule_id  String
+  version     Int
+  rows        Int
+  columns     Int
+  size_bytes  BigInt
+  raw_bytes   BigInt
+  schema_json String
+  checksum    String
+  message     String  @default("")
+  author_id   String?
+  author_name String?
+  created_at  String
+
+  capsule Capsule @relation(fields: [capsule_id], references: [id], onDelete: Cascade)
+
+  @@id([capsule_id, version])
+  @@map("capsule_versions")
+}
+
+/// Personas con acceso a una cápsula. access: view (verla y cargarla en sus apps) | edit (además actualizarla).
+model CapsuleShare {
+  capsule_id String
+  user_id    String
+  access     String  @default("view")
+  shared_by  String?
+  created_at String
+
+  capsule Capsule @relation(fields: [capsule_id], references: [id], onDelete: Cascade)
+
+  @@id([capsule_id, user_id])
+  @@index([user_id])
+  @@map("capsule_shares")
 }
 
 model KnowledgeEdge {

@@ -208,6 +208,30 @@ la respuesta incluye `prediction` para ese caso. Todas las respuestas traen `ins
 `elapsedMs` y `table`. Errores de entrada: **400** con `message` legible.
 
 
+## Cápsulas
+
+Ver [`modulos/23-capsulas.md`](./modulos/23-capsulas.md). Además del permiso de la ruta, cada cápsula exige su nivel de acceso: ver, editar o
+gestionar (dueño o administrador).
+
+| Método | Ruta | Permiso | Descripción |
+|---|---|---|---|
+| GET | `/capsules` | `capsules:view` | Las que el usuario puede ver, con `access`, `can_edit`, `can_manage`, `used_by`, `shared_count`, `schema`, `saving_pct`… |
+| POST | `/capsules` | `capsules:create` | Desde una tabla: `{name, app_id, table, description?, tags?, color?, visibility? private\|org}` → 201 con el detalle. 409 si el nombre ya existe. |
+| POST | `/capsules/upload` | `capsules:create` | Desde un archivo (multipart `file`, `name?`, `description?`, `tags?`, `color?`, `visibility?`). |
+| GET/PUT/DELETE | `/capsules/{id}` | view / create | Detalle (`versions`, `usages`, `audience`) · editar `{name?, description?, tags?, color?, visibility?}` · eliminar (dueño). |
+| POST | `/capsules/{id}/refresh` | `capsules:create` | Versión nueva desde su origen `{reload_source?, propagate? (true), message?}` → detalle + `refreshed_version`, `propagated`. |
+| POST | `/capsules/{id}/upload` | `capsules:create` | Versión nueva desde un archivo (multipart `file`, `propagate?`, `message?`). |
+| GET | `/capsules/{id}/preview?version=&limit=` | `capsules:view` | `{columns, rows, shown, total, version}` (máx. 500 filas). |
+| GET | `/capsules/{id}/versions` | `capsules:view` | Historial (10 más recientes) con `checksum` SHA-256. |
+| POST | `/capsules/{id}/versions/{v}/restore` | `capsules:create` | Publica una versión nueva con los datos de `v` `{propagate?}`. |
+| GET | `/capsules/{id}/download?format=csv\|pcap&version=` | `capsules:view` | Descarga los datos en CSV (UTF-8 con BOM) o el archivo `.pcap`. |
+| GET | `/capsules/{id}/audience` | `capsules:view` | Quién puede verla: `{visibility, shared_with, org, org_count, admins, people:[{name, email, access, via}], total}`. |
+| GET | `/capsules/{id}/share-targets` | `capsules:share` | Personas a las que se puede compartir (`can_edit` indica si pueden recibir edición). |
+| PUT | `/capsules/{id}/shares` | `capsules:share` | `{people:[{user_id, access: view\|edit}], visibility?}` (reemplaza; solo el dueño). Avisa a cada persona nueva. |
+| POST | `/capsules/{id}/certify` | `capsules:create` + `business:certify` | `{certified}`. |
+| GET | `/apps/{appId}/capsules` | `apps:view` | Tablas de la app alimentadas por una cápsula. |
+| POST | `/apps/{appId}/capsules/{id}/load` | `data:upload` | Crea o reemplaza la tabla `{table_name?}`; cada recarga trae la versión más reciente. |
+
 ## Conexiones por usuario, notas para agente y embeds (nuevo)
 
 Las conexiones son **del usuario** (privadas; se comparten): ver [`modulos/07-conexiones.md`](./modulos/07-conexiones.md).

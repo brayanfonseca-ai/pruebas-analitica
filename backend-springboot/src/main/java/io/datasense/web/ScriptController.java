@@ -77,6 +77,11 @@ public class ScriptController {
             String tableId = (String) row.get("id");
             DataFrame df = store.load(appId, (String) row.get("id"));
             Map<String, Object> src = sources.get(tableId);
+            if (src != null && "capsule".equals(src.get("connector"))) {
+                // Tabla alimentada por una cápsula: cada recarga trae su versión más reciente.
+                sb.append("[").append(name).append("]:\nLOAD *\nFROM [capsule://").append(src.get("conn_name")).append("];\n\n");
+                continue;
+            }
             if (src != null) {
                 // Extracción desde una conexión: mismo bloque que mostró el selector de datos.
                 Map<String, Object> config = connections.getRaw((String) src.get("conn_id"))
@@ -276,6 +281,38 @@ public class ScriptController {
         return out;
     }
 
+    /**
+     * Trae la versión más reciente de la cápsula que alimenta la tabla, si quien recarga puede verla. Si no puede, o la
+     * cápsula ya no existe, la tabla conserva los datos de la última carga y queda la advertencia en el registro.
+     */
+    private void reloadFromCapsule(String appId, String tableId, String name, Map<String, Object> src,
+                                   io.datasense.auth.UserRecord user, List<String> log) {
+        String capName = String.valueOf(src.get("conn_name"));
+        var cap = capsules.get(String.valueOf(src.get("conn_id")));
+        if (cap.isEmpty()) {
+            log.add("ADVERTENCIA: la cápsula «" + capName + "» ya no existe; " + name + " conserva los datos de la última carga.");
+            return;
+        }
+        if (capsules.level(user, cap.get()) < io.datasense.capsule.CapsuleRepository.VIEW) {
+            log.add("ADVERTENCIA: no tienes acceso a la cápsula «" + capName + "»; " + name
+                    + " conserva los datos de la última carga. Pide a su dueño que te la comparta.");
+            return;
+        }
+        try {
+            DataFrame fresh = capsules.data(cap.get(), 0, 0);
+            store.save(appId, tableId, fresh);
+            List<ColumnProfile> profiles = new ArrayList<>();
+            for (int c = 0; c < fresh.columns().size(); c++) profiles.add(Profiler.profile(fresh.columns().get(c), fresh.columnValues(c)));
+            tables.replaceColumns(tableId, profiles);
+            log.add("Cápsula «" + capName + "» v" + cap.get().get("current_version") + " → " + name + ".");
+        } catch (RuntimeException e) {
+            log.add("ADVERTENCIA: no se pudo leer la cápsula «" + capName + "» (" + e.getMessage() + "); " + name + " conserva los datos anteriores.");
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.capsule.CapsuleRepository capsules;
+
     /** Recarga terminada (manual o programada): {@code result} = {ok, log, tables}. */
     public record ReloadDone(String appId, String trigger, String userId, Map<String, Object> result, long durationMs) {}
 
@@ -308,7 +345,9 @@ public class ScriptController {
             String name = (String) row.get("name");
             String tableId = (String) row.get("id");
             Map<String, Object> src = sources.get(tableId);
-            if (src != null) {
+            if (src != null && "capsule".equals(src.get("connector"))) {
+                reloadFromCapsule(appId, tableId, name, src, user, log);
+            } else if (src != null) {
                 // Re-extracción real desde la conexión de origen (mismos parámetros).
                 String connName = (String) src.get("conn_name");
                 // Solo se usa una conexión propia o compartida contigo: las conexiones son privadas de su dueño.

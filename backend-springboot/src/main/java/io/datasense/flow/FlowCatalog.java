@@ -6,7 +6,7 @@ import java.util.*;
  * Catálogo de nodos de las automatizaciones. Es la única fuente de verdad: lo usa el motor para validar, el editor
  * visual para pintar la paleta y los formularios, y el MCP para saber qué nodos existen y qué parámetros piden.
  *
- * <p>Tipos de parámetro: text, textarea, number, select, bool, app, table, field, measure, credential:&lt;kind&gt;,
+ * <p>Tipos de parámetro: text, textarea, number, select, bool, app, capsule, table, field, measure, credential:&lt;kind&gt;,
  * json, kv (pares clave → plantilla), code. Cualquier texto admite plantillas {@code {{ $json.campo }}}.</p>
  */
 public final class FlowCatalog {
@@ -43,11 +43,31 @@ public final class FlowCatalog {
                 List.of("out"), false,
                 p("app", "Aplicación", "app", null, null, true, null),
                 p("alert_name", "Solo la alerta (nombre, opcional)", "text", null, "Rotación alta", false, "Vacío = cualquier alerta de la app."));
+        node("trigger.capsule", "trigger", "Al actualizarse una cápsula", "capsule", "Arranca cada vez que una cápsula publica una versión nueva (o falla al intentarlo).",
+                List.of("out"), false,
+                p("capsule", "Cápsula", "capsule", null, null, true, null),
+                sel("status", "Solo si", "ok", List.of(o("ok", "Se actualiza bien"), o("error", "Falla"), o("any", "Cualquier resultado"))));
 
         /* ------------------------------ Datos ------------------------------ */
         node("data.reload", "data", "Recargar datos", "refresh", "Vuelve a cargar los datos de una app desde sus conexiones (como «Cargar datos»).",
                 List.of("out"), true,
                 p("app", "Aplicación", "app", null, null, true, null));
+        node("data.capsule_refresh", "data", "Actualizar cápsula", "capsule", "Publica una versión nueva de la cápsula con los datos actuales de su app de origen y, si quieres, la lleva a todas las apps que la usan.",
+                List.of("out"), true,
+                p("capsule", "Cápsula", "capsule", null, null, true, null),
+                p("reload_source", "Recargar antes la app de origen desde sus conexiones", "bool", false, null, false, null),
+                p("propagate", "Actualizar también las apps que la usan", "bool", true, null, false, null),
+                p("message", "Nota de la versión (opcional)", "text", null, "Corte diario", false, "Admite plantillas."));
+        node("data.capsule_read", "data", "Leer cápsula", "capsule", "Entrega los registros de la cápsula (uno por fila) a los siguientes nodos: para enviarlos, filtrarlos o resumirlos.",
+                List.of("out"), true,
+                p("capsule", "Cápsula", "capsule", null, null, true, null),
+                p("fields", "Columnas (coma, opcional)", "text", null, "cliente, total", false, "Vacío = todas."),
+                p("limit", "Máximo de registros", "number", 500, null, false, null));
+        node("data.capsule_load", "data", "Cargar cápsula en una app", "capsule", "Crea o reemplaza en la app una tabla alimentada por la cápsula (cada recarga de la app trae su versión más reciente).",
+                List.of("out"), true,
+                p("capsule", "Cápsula", "capsule", null, null, true, null),
+                p("app", "Aplicación destino", "app", null, null, true, null),
+                p("table_name", "Nombre de la tabla (opcional)", "text", null, null, false, "Vacío = el nombre de la cápsula."));
         node("data.query", "data", "Calcular medida", "sigma", "Calcula una medida (fx simple o compuesta, o maestra) en total o por una dimensión. Por dimensión devuelve un registro por valor.",
                 List.of("out"), true,
                 p("app", "Aplicación", "app", null, null, true, null),

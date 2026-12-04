@@ -216,8 +216,13 @@ public class UserController {
         auth.revokeAll(id);
         int moved = users.reassignApps(id, me.id());
         int conns = connections.reassign(id, me.id());
+        int caps = capsules.reassign(id, me.id());
         users.delete(id);
-        audit.log(me, "user.delete", "user", id, u.name() + " <" + u.email() + ">", "Eliminó la cuenta · " + moved + " app(s) y " + conns + " conexión(es) pasan a " + me.name(), null);
-        return Map.of("ok", true, "apps_reassigned", moved, "connections_reassigned", conns);
+        audit.log(me, "user.delete", "user", id, u.name() + " <" + u.email() + ">", "Eliminó la cuenta · " + moved + " app(s), " + conns
+                + " conexión(es) y " + caps + " cápsula(s) pasan a " + me.name(), null);
+        return Map.of("ok", true, "apps_reassigned", moved, "connections_reassigned", conns, "capsules_reassigned", caps);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.capsule.CapsuleRepository capsules;
 }

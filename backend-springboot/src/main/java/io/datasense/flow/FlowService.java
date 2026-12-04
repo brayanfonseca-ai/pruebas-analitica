@@ -210,15 +210,29 @@ public class FlowService {
                 "condition", FlowEngine.str(e.alert().get("op")) + " " + FlowEngine.str(e.alert().get("threshold"))));
     }
 
-    @SuppressWarnings("unchecked")
+    /** Una cápsula publicó una versión (o falló): arranca los flujos con «Al actualizarse una cápsula» de esa cápsula. */
+    @EventListener
+    public void onCapsule(AutomationEvents.CapsuleRefreshed e) {
+        dispatch("trigger.capsule", "capsule", e.capsuleId(), p -> {
+            String want = FlowEngine.str(p.getOrDefault("status", "ok"));
+            return "any".equals(want) || want.isBlank() || want.equals(e.status());
+        }, Map.of("capsule_id", e.capsuleId(), "capsule", e.name(), "status", e.status(), "message", e.message() == null ? "" : e.message(),
+                "version", e.version(), "rows", e.rows(), "trigger", e.trigger()));
+    }
+
     private void dispatch(String type, String appId, java.util.function.Predicate<Map<String, Object>> match, Map<String, Object> data) {
+        dispatch(type, "app", appId, match, data);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void dispatch(String type, String key, String appId, java.util.function.Predicate<Map<String, Object>> match, Map<String, Object> data) {
         Set<String> running = new HashSet<>(FlowEngine.CHAIN.get());   // no re-disparar el flujo que causó el evento
         for (Map<String, Object> f : repo.enabled()) {
             if (running.contains(String.valueOf(f.get("id")))) continue;
             for (Map<String, Object> n : FlowRepository.nodes(repo.graph(f))) {
                 if (!type.equals(n.get("type"))) continue;
                 Map<String, Object> p = (Map<String, Object>) n.get("params");
-                if (!appId.equals(FlowEngine.str(p.get("app"))) || !match.test(p)) continue;
+                if (!appId.equals(FlowEngine.str(p.get(key))) || !match.test(p)) continue;
                 owner(f).ifPresent(o -> pool.submit(() -> safeRun(f, type.substring(8), type, data, o)));
                 break;
             }
@@ -268,6 +282,14 @@ public class FlowService {
                         n("r", "data.rows", "Registros", 330, 260, Map.of("app", "{{app}}", "limit", 500)),
                         n("e", "action.email", "Correo con CSV", 600, 260, Map.of("credential", "{{smtp}}", "to", "{{email}}", "subject", "Alerta: {{ $trigger.alert }}", "body", "<p>{{ $trigger.message }}</p>{{ $items | table }}", "attach_csv", true))),
                 List.of(e("t", "out", "c"), e("t", "out", "r"), e("r", "out", "e"))));
+        t.add(tpl("capsule_daily", "Cápsula diaria: actualizar y repartir", "Cada día a las 5:30 recarga la app de origen, publica una versión nueva de la cápsula, la lleva a todas las apps que la usan y te avisa si falla.",
+                List.of("trigger.schedule", "data.capsule_refresh", "logic.if", "action.notify"),
+                List.of(n("t", "trigger.schedule", "Todos los días 5:30", 60, 160, Map.of("mode", "daily", "time", "05:30")),
+                        n("c", "data.capsule_refresh", "Actualizar cápsula", 330, 160, Map.of("capsule", "{{capsule}}", "reload_source", true, "propagate", true, "message", "Corte diario", "on_error", "continue")),
+                        n("i", "logic.if", "¿Salió bien?", 600, 160, Map.of("left", "{{ $json.status }}", "op", "=", "right", "ok")),
+                        n("ok", "action.notify", "Aviso: cápsula al día", 880, 80, Map.of("title", "Cápsula al día", "message", "{{ $json.message }}")),
+                        n("ko", "action.notify", "Aviso: falló", 880, 260, Map.of("title", "⚠ La cápsula no se actualizó", "message", "{{ $json.error }}"))),
+                List.of(e("t", "out", "c"), e("c", "out", "i"), e("i", "true", "ok"), e("i", "false", "ko"))));
         t.add(tpl("webhook_ask", "API: pregúntale a tus datos por webhook", "Otro sistema (o un bot) llama a la URL con {\"pregunta\": \"…\"} y recibe la respuesta calculada.",
                 List.of("trigger.webhook", "data.ask"),
                 List.of(n("t", "trigger.webhook", "Webhook", 60, 160, Map.of()),

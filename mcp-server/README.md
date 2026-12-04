@@ -105,7 +105,7 @@ En `run_query` las medidas aceptan `agg` en `sum|count|avg|min|max` (default `su
 
 ### Tools de plataforma (`src/tools/platform-tools.ts`)
 
-Cubren el resto de la plataforma para que el agente pueda hacer **todo** lo que hace la UI (141 tools en total; medidas, dimensiones y script en SQL; `run_query`, `create_sheet` y `update_sheet` aceptan medidas `{expression}` simples o compuestas):
+Cubren el resto de la plataforma para que el agente pueda hacer **todo** lo que hace la UI (183 tools en total; medidas, dimensiones y script en SQL; `run_query`, `create_sheet` y `update_sheet` aceptan medidas `{expression}` simples o compuestas):
 
 | Grupo | Tools |
 |---|---|
@@ -115,6 +115,7 @@ Cubren el resto de la plataforma para que el agente pueda hacer **todo** lo que 
 | Versiones del script | `set_script` (con `message`), `list_script_versions`, `get_script_version`, `restore_script_version` |
 | Notas para agente | `get_data_notes`, `update_data_notes`, `get_agent_context`, `suggest_data_notes` |
 | Embedding | `list_embeds`, `create_embed` (una o varias hojas: `sheetIds`), `update_embed` (`sheetIds`), `rotate_embed_token`, `delete_embed` |
+| Cápsulas | `list_capsules`, `get_capsule`, `create_capsule`, `create_capsule_from_file`, `refresh_capsule`, `upload_capsule_version`, `preview_capsule`, `list_capsule_versions`, `restore_capsule_version`, `load_capsule_into_app`, `list_app_capsules`, `update_capsule`, `capsule_share_targets`, `share_capsule`, `capsule_audience`, `certify_capsule`, `delete_capsule` |
 | Conexiones realizadas | `list_all_connections`, `browse_connection`, `preview_connection`, `transform_preview`, `parse_load_script`, `load_connection` (mode + transform), `delete_connection` |
 | Datos | `upload_table`, `delete_table`, `get_field_overrides`, `set_field_overrides` |
 | Asociaciones | `recommend_associations`, `list_associations`, `save_association`, `delete_association` |

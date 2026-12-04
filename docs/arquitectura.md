@@ -44,6 +44,7 @@ config/    DatabaseConfig (pool PostgreSQL + comprobación del esquema), WebConf
 auth/      AuthService, AuthInterceptor, Permissions, AccessService, UserRepository, AuditRepository
 agent/ knowledge/ flow/ automation/ notebook/ embed/ ask/   agentes, conocimiento, automatizaciones,
            alertas, cuadernos, embedding y «Pregúntale a tus datos»
+capsule/   Cápsulas: formato .pcap (CapsuleFormat), repositorio, servicio y controladores
 web/       Controladores REST:
            AppController, DataController, QueryController, ModelController,
            SheetController, MasterController, ScriptController, CollectionController,

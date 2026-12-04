@@ -9,7 +9,7 @@ analítico.
 
 | Pieza | Responsabilidad |
 |---|---|
-| **Prisma** (`database/`) | Define el esquema (`prisma/schema.prisma`, 46 tablas), genera las migraciones SQL versionadas (`prisma/migrations/`) y las aplica (`prisma migrate deploy`). Es la **única** fuente de verdad de la estructura. |
+| **Prisma** (`database/`) | Define el esquema (`prisma/schema.prisma`, 49 tablas), genera las migraciones SQL versionadas (`prisma/migrations/`) y las aplica (`prisma migrate deploy`). Es la **única** fuente de verdad de la estructura. |
 | **Backend Java** | Se conecta por JDBC con un pool HikariCP y lee/escribe filas con `JdbcTemplate` y SQL parametrizado. **No crea ni altera tablas**: al arrancar solo comprueba que el esquema exista (`DatabaseConfig.SchemaInitializer`) y, si falta, se detiene con un mensaje que indica aplicar las migraciones. |
 | **Contenedor `db-migrate`** | Corre en cada `docker compose up`: aplica migraciones pendientes y asegura los permisos de la aplicación (`prisma/grants.sql`). La aplicación no arranca hasta que termina bien. |
 
@@ -32,6 +32,10 @@ Java usa el driver oficial de PostgreSQL.
 
 ## Conectarse
 
+**pgAdmin 4 Desktop** (interfaz gráfica): `winget install -e --id PostgreSQL.pgAdmin`. En pgAdmin:
+*Register → Server…* · pestaña *General*: nombre `PROTHEO` · pestaña *Connection*: host `127.0.0.1`, puerto `5432`,
+base `protheo`, usuario `protheo`, contraseña `POSTGRES_PASSWORD` de `.env` (marca «Save password»).
+
 ```powershell
 # Consola SQL dentro del contenedor
 docker exec -it protheo-postgres psql -U protheo -d protheo
@@ -39,13 +43,14 @@ docker exec -it protheo-postgres psql -U protheo -d protheo
 # Desde una herramienta del equipo (DBeaver, pgAdmin, DataGrip…)
 #   host 127.0.0.1 · puerto 5432 · base protheo · usuario protheo (o protheo_app) · contraseña de .env
 
-# Explorador visual de Prisma
+# Explorador visual de Prisma (requiere Node.js)
 cd database
+npm install
 $env:DATABASE_URL="postgresql://protheo:<POSTGRES_PASSWORD>@localhost:5432/protheo?schema=public"
 npx prisma studio
 ```
 
-## Tablas (46)
+## Tablas (49)
 
 | Grupo | Tablas |
 |---|---|
@@ -59,6 +64,7 @@ npx prisma studio
 | Notificaciones | `notification_state`, `notification_reads`, `automation_events` |
 | Automatización | `schedules`, `reload_runs`, `table_loads`, `alerts`, `action_lists`, `watchdogs`, `flows`, `flow_runs`, `flow_credentials` |
 | Agentes y conocimiento | `agents`, `agent_conversations`, `knowledge_settings`, `knowledge_docs`, `knowledge_entities`, `knowledge_edges` |
+| Cápsulas | `capsules`, `capsule_versions`, `capsule_shares` (los archivos `.pcap` van en `data/capsules/<id>/v<n>.pcap`) |
 
 Convenciones del esquema (las que espera el SQL del backend):
 
@@ -66,7 +72,8 @@ Convenciones del esquema (las que espera el SQL del backend):
 - Indicadores 0/1 como `integer` y documentos JSON como `text` (columnas `*_json`).
 - Borrar una app borra en cascada sus tablas, hojas, maestros, scripts, notas, embeds, cuadernos, alertas, etc.
 - `columns.seq`, `field_overrides.seq` y `table_loads.seq` son autoincrementales: conservan el orden de inserción.
-- `master_items.kind` solo admite `dimension` o `measure` (restricción `CHECK` añadida a mano en la migración).
+- `master_items.kind` solo admite `dimension` o `measure`; `capsules.visibility`, `private` u `org`; `capsule_shares.access`,
+  `view` o `edit` (restricciones `CHECK` añadidas a mano en las migraciones).
 - Secretos: `data_connections.config_json` y `flow_credentials.config_json` guardan credenciales de terceros. La API
   las enmascara; trata cualquier respaldo de la base como información sensible.
 

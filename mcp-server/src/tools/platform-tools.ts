@@ -1483,6 +1483,194 @@ export const platformTools: ContextTool[] = [
     handler: async (a) => toToolText(await put(`${A(a.appId)}/stage`, a.ownerId ? { stage: a.stage, owner_id: a.ownerId } : { stage: a.stage })),
   },
 
+  /* ============================ Cápsulas ============================ */
+  {
+    name: "list_capsules",
+    title: "Cápsulas de datos",
+    description:
+      "Lista las cápsulas que el usuario puede ver (propias, compartidas con él o abiertas a la organización). Una cápsula es una tabla ya " +
+      "extraída y preparada, guardada en formato columnar comprimido (.pcap) para que cualquier app la cargue sin volver a la fuente. " +
+      "Cada una trae {id, name, description, tags, owner_name, visibility (private|org), access (view|edit|manage), can_edit, can_manage, " +
+      "source_kind (table|upload), source_app_name, source_table, current_version, rows, columns, size_bytes, raw_bytes, saving_pct, " +
+      "schema:[{name, type, distinct, nulls, top, min, max}], certified, refreshed_at, last_status, used_by, shared_count, script}. GET /api/v1/capsules.",
+    inputShape: {},
+    handler: async () => toToolText(await get("/api/v1/capsules")),
+  },
+  {
+    name: "get_capsule",
+    title: "Detalle de una cápsula",
+    description:
+      "Detalle completo: metadatos, esquema con perfil de columnas, versiones [{version, rows, size_bytes, checksum, message, author_name, created_at}], " +
+      "usages (tablas de apps que se alimentan de ella) y audience (quién puede verla: owner, shared_with con su acceso, org, org_count, admins, people). " +
+      "GET /api/v1/capsules/{capsuleId}.",
+    inputShape: { capsuleId: id("Id de la cápsula.") },
+    handler: async (a) => toToolText(await get(`/api/v1/capsules/${E(a.capsuleId)}`)),
+  },
+  {
+    name: "create_capsule",
+    title: "Crear una cápsula desde una tabla de una app",
+    description:
+      "Encapsula una tabla de una app tal como se ve en la app (renombres, columnas ocultas y tipos de la preparación de datos) y publica la v1. " +
+      "{name (único, 2-80 caracteres), appId, table (nombre o id), description?, tags?, color? (#rrggbb), visibility? (private | org)}. " +
+      "Requiere capsules:create y poder ver la app. Luego úsala en otras apps con load_capsule_into_app. POST /api/v1/capsules.",
+    inputShape: {
+      name: id("Nombre de la cápsula."), appId: id("App de origen."), table: id("Tabla de origen (nombre o id)."),
+      description: z.string().optional().describe("Qué contiene y para qué sirve."),
+      tags: z.array(z.string()).optional().describe("Etiquetas (máx. 8)."),
+      color: z.string().optional().describe("Color de la tarjeta, #rrggbb."),
+      visibility: z.enum(["private", "org"]).optional().describe("private (por defecto) u org (toda la organización)."),
+    },
+    handler: async (a) => toToolText(await post("/api/v1/capsules", { app_id: a.appId, ...pick(a, ["name", "table", "description", "tags", "color", "visibility"]) })),
+  },
+  {
+    name: "create_capsule_from_file",
+    title: "Crear una cápsula desde un archivo",
+    description: "Crea una cápsula a partir de un archivo local CSV o Excel (máx. 50 MB). {filePath, name? (por defecto el nombre del archivo), description?, tags? (coma), visibility?}. POST multipart /api/v1/capsules/upload.",
+    inputShape: {
+      filePath: id("Ruta absoluta del archivo en el equipo donde corre el MCP."),
+      name: z.string().optional().describe("Nombre de la cápsula."), description: z.string().optional().describe("Descripción."),
+      tags: z.string().optional().describe("Etiquetas separadas por coma."), visibility: z.enum(["private", "org"]).optional().describe("Visibilidad."),
+    },
+    handler: async (a) => {
+      const path = String(a.filePath);
+      const form = new FormData();
+      form.append("file", new Blob([await readFile(path)]), basename(path));
+      for (const k of ["name", "description", "tags", "visibility"]) if (a[k] !== undefined) form.append(k, String(a[k]));
+      return toToolText(await postForm("/api/v1/capsules/upload", form));
+    },
+  },
+  {
+    name: "refresh_capsule",
+    title: "Actualizar una cápsula (versión nueva)",
+    description:
+      "Publica una versión nueva con los datos actuales de su tabla de origen. {reloadSource? (recarga antes la app de origen desde sus conexiones; " +
+      "requiere poder recargarla), propagate? (por defecto true: lleva los datos nuevos a todas las tablas de apps que la usan), message?}. Requiere " +
+      "acceso de edición. Devuelve el detalle con refreshed_version y propagated. Dispara las automatizaciones «Al actualizarse una cápsula». POST /api/v1/capsules/{capsuleId}/refresh.",
+    inputShape: {
+      capsuleId: id("Id de la cápsula."), reloadSource: z.boolean().optional().describe("Recargar antes la app de origen."),
+      propagate: z.boolean().optional().describe("Actualizar las apps que la usan (por defecto true)."), message: z.string().optional().describe("Nota de la versión."),
+    },
+    handler: async (a) => toToolText(await post(`/api/v1/capsules/${E(a.capsuleId)}/refresh`, {
+      ...(a.reloadSource !== undefined ? { reload_source: a.reloadSource } : {}),
+      ...(a.propagate !== undefined ? { propagate: a.propagate } : {}),
+      ...(a.message ? { message: a.message } : {}),
+    })),
+  },
+  {
+    name: "upload_capsule_version",
+    title: "Nueva versión de una cápsula desde un archivo",
+    description: "Reemplaza los datos de la cápsula con un archivo CSV/Excel local como versión nueva. {capsuleId, filePath, propagate? (true), message?}. POST multipart /api/v1/capsules/{capsuleId}/upload.",
+    inputShape: {
+      capsuleId: id("Id de la cápsula."), filePath: id("Ruta absoluta del archivo."),
+      propagate: z.boolean().optional().describe("Actualizar las apps que la usan."), message: z.string().optional().describe("Nota de la versión."),
+    },
+    handler: async (a) => {
+      const path = String(a.filePath);
+      const form = new FormData();
+      form.append("file", new Blob([await readFile(path)]), basename(path));
+      if (a.propagate !== undefined) form.append("propagate", String(a.propagate));
+      if (a.message) form.append("message", String(a.message));
+      return toToolText(await postForm(`/api/v1/capsules/${E(a.capsuleId)}/upload`, form));
+    },
+  },
+  {
+    name: "preview_capsule",
+    title: "Vista previa de los datos de una cápsula",
+    description: "Primeras filas de la cápsula (o de una versión): {columns, rows, shown, total, version}. {capsuleId, version? (0 = actual), limit? (1-500, 50)}. GET /api/v1/capsules/{capsuleId}/preview.",
+    inputShape: {
+      capsuleId: id("Id de la cápsula."), version: z.number().int().min(0).optional().describe("Versión (0 = la actual)."),
+      limit: z.number().int().min(1).max(500).optional().describe("Filas (máx. 500)."),
+    },
+    handler: async (a) => toToolText(await get(`/api/v1/capsules/${E(a.capsuleId)}/preview?version=${a.version ?? 0}&limit=${a.limit ?? 50}`)),
+  },
+  {
+    name: "list_capsule_versions",
+    title: "Historial de versiones de una cápsula",
+    description: "Versiones conservadas (las 10 más recientes): [{version, rows, columns, size_bytes, raw_bytes, checksum (SHA-256), message, author_name, created_at}]. GET /api/v1/capsules/{capsuleId}/versions.",
+    inputShape: { capsuleId: id("Id de la cápsula.") },
+    handler: async (a) => toToolText(await get(`/api/v1/capsules/${E(a.capsuleId)}/versions`)),
+  },
+  {
+    name: "restore_capsule_version",
+    title: "Restaurar una versión de una cápsula",
+    description: "Publica una versión NUEVA con los datos de la versión indicada (no borra nada). {capsuleId, version, propagate? (true)}. POST /api/v1/capsules/{capsuleId}/versions/{version}/restore.",
+    inputShape: { capsuleId: id("Id de la cápsula."), version: z.number().int().min(1).describe("Versión a restaurar."), propagate: z.boolean().optional().describe("Actualizar las apps que la usan.") },
+    handler: async (a) => toToolText(await post(`/api/v1/capsules/${E(a.capsuleId)}/versions/${E(a.version)}/restore`, pick(a, ["propagate"]))),
+  },
+  {
+    name: "load_capsule_into_app",
+    title: "Usar una cápsula en una app",
+    description:
+      "Crea (o reemplaza) en la app una tabla alimentada por la cápsula; cada recarga de la app trae su versión más reciente (en el script aparece " +
+      "como LOAD * FROM [capsule://Nombre];). {appId, capsuleId, tableName? (por defecto el nombre de la cápsula)}. Requiere data:upload y poder " +
+      "modificar la app. POST /api/v1/apps/{appId}/capsules/{capsuleId}/load.",
+    inputShape: { ...appId, capsuleId: id("Id de la cápsula."), tableName: z.string().optional().describe("Nombre de la tabla en la app.") },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/capsules/${E(a.capsuleId)}/load`, a.tableName ? { table_name: a.tableName } : {})),
+  },
+  {
+    name: "list_app_capsules",
+    title: "Cápsulas que usa una app",
+    description: "Tablas de la app alimentadas por una cápsula: [{table_id, table_name, capsule_id, capsule_name, current_version, refreshed_at}]. GET /api/v1/apps/{appId}/capsules.",
+    inputShape: { ...appId },
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/capsules`)),
+  },
+  {
+    name: "update_capsule",
+    title: "Editar una cápsula",
+    description: "{name? (solo el dueño), description?, tags?, color? (#rrggbb o vacío), visibility? (private|org; solo el dueño)}. Requiere acceso de edición. PUT /api/v1/capsules/{capsuleId}.",
+    inputShape: {
+      capsuleId: id("Id de la cápsula."), name: z.string().optional().describe("Nombre nuevo."), description: z.string().optional().describe("Descripción."),
+      tags: z.array(z.string()).optional().describe("Etiquetas (reemplaza)."), color: z.string().optional().describe("Color #rrggbb."),
+      visibility: z.enum(["private", "org"]).optional().describe("Visibilidad."),
+    },
+    handler: async (a) => toToolText(await put(`/api/v1/capsules/${E(a.capsuleId)}`, pick(a, ["name", "description", "tags", "color", "visibility"]))),
+  },
+  {
+    name: "capsule_share_targets",
+    title: "Personas a las que se puede compartir una cápsula",
+    description: "[{user_id, name, email, role, can_edit (puede recibir acceso de edición), is_admin}]. Solo el dueño. GET /api/v1/capsules/{capsuleId}/share-targets.",
+    inputShape: { capsuleId: id("Id de la cápsula.") },
+    handler: async (a) => toToolText(await get(`/api/v1/capsules/${E(a.capsuleId)}/share-targets`)),
+  },
+  {
+    name: "share_capsule",
+    title: "Compartir una cápsula",
+    description:
+      "Reemplaza quién tiene acceso: people [{userId, access: view (ver y usar en sus apps) | edit (además publicar versiones)}] y, opcionalmente, " +
+      "visibility (private | org = toda la organización con permiso de ver cápsulas). Solo el dueño o un administrador. Cada persona nueva recibe un " +
+      "aviso en la campana. Devuelve el detalle con audience. PUT /api/v1/capsules/{capsuleId}/shares.",
+    inputShape: {
+      capsuleId: id("Id de la cápsula."),
+      people: z.array(z.object({ userId: z.string(), access: z.enum(["view", "edit"]) })).describe("Personas con acceso (lista completa)."),
+      visibility: z.enum(["private", "org"]).optional().describe("Visibilidad."),
+    },
+    handler: async (a) => toToolText(await put(`/api/v1/capsules/${E(a.capsuleId)}/shares`, {
+      people: (a.people as Array<{ userId: string; access: string }>).map((p) => ({ user_id: p.userId, access: p.access })),
+      ...(a.visibility ? { visibility: a.visibility } : {}),
+    })),
+  },
+  {
+    name: "capsule_audience",
+    title: "Quién puede ver una cápsula",
+    description: "{visibility, shared_with, org, org_count, admins, people:[{user_id, name, email, access, via: owner|shared|org}], total}. GET /api/v1/capsules/{capsuleId}/audience.",
+    inputShape: { capsuleId: id("Id de la cápsula.") },
+    handler: async (a) => toToolText(await get(`/api/v1/capsules/${E(a.capsuleId)}/audience`)),
+  },
+  {
+    name: "certify_capsule",
+    title: "Certificar una cápsula",
+    description: "Marca (o desmarca) la cápsula como fuente oficial. Requiere ser su dueño y business:certify. {capsuleId, certified}. POST /api/v1/capsules/{capsuleId}/certify.",
+    inputShape: { capsuleId: id("Id de la cápsula."), certified: z.boolean().describe("true = certificar, false = quitar.") },
+    handler: async (a) => toToolText(await post(`/api/v1/capsules/${E(a.capsuleId)}/certify`, { certified: a.certified })),
+  },
+  {
+    name: "delete_capsule",
+    title: "Eliminar una cápsula",
+    description: "ACCION DESTRUCTIVA: elimina la cápsula, sus versiones y archivos. Las tablas que la usaban conservan sus datos pero dejan de actualizarse desde ella. Solo el dueño o un administrador. DELETE /api/v1/capsules/{capsuleId}.",
+    inputShape: { capsuleId: id("Id de la cápsula.") },
+    handler: async (a) => toToolText(await del(`/api/v1/capsules/${E(a.capsuleId)}`)),
+  },
+
   /* ============================ Centro de ayuda ============================ */
   {
     name: "get_help",

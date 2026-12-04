@@ -24,6 +24,7 @@ export const NAV = [
   // La base de conocimiento solo aparece cuando la persona la activa (Agentes → Activar o Conocimiento → Ajustes).
   { key: "conocimiento", label: "Conocimiento", icon: "neural", href: "conocimiento.html", perm: "knowledge:use", when: () => localStorage.getItem("ds.kb") === "1" },
   { divider: true },
+  { key: "capsulas", label: "Cápsulas", icon: "capsule", href: "capsulas.html", perm: "capsules:view" },
   { key: "conexiones", label: "Conexiones", icon: "plug", href: "conexiones.html", perm: "connections:manage" },
   { key: "notas", label: "Notas para agente", icon: "notes", href: "notas.html", perm: "charts:edit" },
   { key: "embedding", label: "Embedding", icon: "embed", href: "embedding.html", perm: "embed:manage" },
@@ -75,6 +76,7 @@ export const ICON = {
   rocket: `<path ${D} d="M12 3c3.5 1.5 5.5 5 5.5 9l-2 3h-7l-2-3c0-4 2-7.5 5.5-9z"/><circle cx="12" cy="9.5" r="1.7"/><path d="M9.5 15 8 19l4-1.5M14.5 15 16 19l-4-1.5"/>`,
   database: `<ellipse ${D} cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>`,
   plug: `<path ${D} d="M6.5 9h11v3.2a5.5 5.5 0 0 1-11 0z"/><path d="M9.5 3.5V9M14.5 3.5V9M12 17.7V21"/>`,
+  capsule: `<rect ${D} x="3" y="7" width="18" height="10" rx="5"/><path d="M12 7v10M6.8 10.4h1.8M6.8 13.6h1.8"/><circle cx="16.2" cy="12" r="1.2" fill="currentColor"/>`,
   notes: `<path ${D} d="M5 3.5h10.5L19 7v13a.5.5 0 0 1-.5.5h-13A.5.5 0 0 1 5 20z"/><path d="M15 3.5V7.5h4M8.5 12h7M8.5 15.5h4.5"/>`,
   embed: `<rect ${D} x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="m9.8 9.5-2.5 2.5 2.5 2.5M14.2 9.5l2.5 2.5-2.5 2.5"/>`,
   cloud: `<path ${D} d="M7.2 18.5a4.2 4.2 0 0 1-.7-8.3 5.6 5.6 0 0 1 10.8 1.2 3.6 3.6 0 0 1-.3 7.1z"/>`,

@@ -53,13 +53,16 @@ public class FlowEngine {
     private final NotificationRepository notifications;
     private final AppRepository apps;
     private final AccessService access;
+    private final io.datasense.capsule.CapsuleService capsules;
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build();
 
     static final int MAX_STEPS = 200, MAX_ITEMS = 5000;
 
     public FlowEngine(FlowRepository repo, AskService ask, InsightService insights, HealthService health, AutomationService automation,
-                      BedrockService bedrock, NotesRepository notes, NotificationRepository notifications, AppRepository apps, AccessService access) {
+                      BedrockService bedrock, NotesRepository notes, NotificationRepository notifications, AppRepository apps, AccessService access,
+                      io.datasense.capsule.CapsuleService capsules) {
+        this.capsules = capsules;
         this.repo = repo;
         this.ask = ask;
         this.insights = insights;
@@ -208,7 +211,9 @@ public class FlowEngine {
                 if (item.isEmpty()) item.put("started_at", Ids.now());
                 yield one(item);
             }
-            case "trigger.schedule", "trigger.webhook", "trigger.reload", "trigger.alert" -> {
+            case "data.capsule_refresh", "data.capsule_read" -> capsuleNode(type, p, owner, null, step);
+            case "data.capsule_load" -> capsuleNode(type, p, owner, appFor(p, owner, true), step);
+            case "trigger.schedule", "trigger.webhook", "trigger.reload", "trigger.alert", "trigger.capsule" -> {
                 Map<String, Object> item = new LinkedHashMap<>(c.json());
                 if (item.isEmpty()) item.put("started_at", Ids.now());
                 yield one(item);
@@ -721,6 +726,63 @@ public class FlowEngine {
         String str(String k) { return Templates.text(raw(k)).trim(); }
         String strOrNull(String k) { String s = str(k); return s.isEmpty() ? null : s; }
         Integer intOrNull(String k) { Double d = Templates.num(raw(k)); return d == null ? null : d.intValue(); }
+        boolean bool(String k, boolean def) {
+            Object v = param(node, k);
+            if (v == null || str(k).isEmpty()) return def;
+            return v instanceof Boolean b ? b : "true".equalsIgnoreCase(str(k)) || "1".equals(str(k));
+        }
+    }
+
+    /* ================================ cápsulas ================================ */
+
+    private Map<String, List<Map<String, Object>>> capsuleNode(String type, P p, UserRecord owner, String appForLoad, Map<String, Object> step) {
+        String id = p.str("capsule");
+        if (id.isBlank()) throw new FlowException("Elige la cápsula.");
+        try {
+            switch (type) {
+                case "data.capsule_refresh" -> {
+                    Map<String, Object> r = capsules.refresh(owner, id, p.bool("reload_source", false), p.bool("propagate", true), p.strOrNull("message"), "flow");
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("capsule_id", id);
+                    item.put("capsule", r.get("name"));
+                    item.put("version", r.get("refreshed_version"));
+                    item.put("rows", r.get("rows"));
+                    item.put("columns", r.get("columns"));
+                    item.put("saving_pct", r.get("saving_pct"));
+                    item.put("propagated", r.get("propagated"));
+                    item.put("status", "ok");
+                    item.put("message", "Cápsula «" + r.get("name") + "» v" + r.get("refreshed_version") + " (" + r.get("rows") + " filas).");
+                    return one(item);
+                }
+                case "data.capsule_read" -> {
+                    io.datasense.engine.DataFrame df = capsules.data(owner, id, 0);
+                    List<String> want = list(p.str("fields"));
+                    List<Integer> idx = new ArrayList<>();
+                    for (int i = 0; i < df.columns().size(); i++) if (want.isEmpty() || want.stream().anyMatch(df.columns().get(i)::equalsIgnoreCase)) idx.add(i);
+                    if (idx.isEmpty()) throw new FlowException("Ninguna de las columnas pedidas existe en la cápsula.");
+                    Integer lim = p.intOrNull("limit");
+                    int max = Math.min(MAX_ITEMS, Math.max(1, lim == null ? 500 : lim));
+                    List<Map<String, Object>> items = new ArrayList<>();
+                    for (List<String> row : df.rows()) {
+                        if (items.size() >= max) break;
+                        Map<String, Object> it = new LinkedHashMap<>();
+                        for (int i : idx) it.put(df.columns().get(i), typed(i < row.size() ? row.get(i) : null));
+                        items.add(it);
+                    }
+                    step.put("note", items.size() + " de " + df.rowCount() + " registro(s)");
+                    return Map.of("out", items);
+                }
+                default -> {
+                    Map<String, Object> r = capsules.loadInto(owner, appForLoad, id, p.strOrNull("table_name"));
+                    Map<String, Object> item = new LinkedHashMap<>(r);
+                    item.put("app_id", appForLoad);
+                    item.put("app", appName(appForLoad));
+                    return one(item);
+                }
+            }
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            throw new FlowException(e.getReason());
+        }
     }
 
     /** Error legible de un nodo. */

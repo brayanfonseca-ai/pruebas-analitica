@@ -52,6 +52,7 @@ public final class Permissions {
     public static final String FLOWS_VIEW = "flows:view", FLOWS_EDIT = "flows:edit", FLOWS_RUN = "flows:run";
     public static final String ALERTS = "alerts:manage";
     public static final String CONN_USE = "connections:use", CONN_SHARE = "connections:share";
+    public static final String CAPSULES_VIEW = "capsules:view", CAPSULES_CREATE = "capsules:create", CAPSULES_SHARE = "capsules:share";
     public static final String ROLES_MANAGE = "roles:manage", AUDIT = "audit:view";
 
     /** Módulo del catálogo (sección de la matriz). */
@@ -70,6 +71,7 @@ public final class Permissions {
             new Module("flows", "Automatizaciones", "flow", "Flujos por nodos: correo, WhatsApp, Teams, HTTP."),
             new Module("alerts", "Alertas y vigilancia", "bell", "Alertas, listas de acción y agente de guardia."),
             new Module("connections", "Conexiones", "plug", "Conexiones a S3, Athena y bases de datos."),
+            new Module("capsules", "Cápsulas", "capsule", "Tablas ya preparadas y comprimidas que cualquier app reutiliza."),
             new Module("embed", "Embedding", "code", "Incrustar tableros en otras páginas web."),
             new Module("admin", "Administración", "shield", "Usuarios, roles, permisos y auditoría."));
 
@@ -132,6 +134,10 @@ public final class Permissions {
             d(CONN_USE, "connections", "crear", "medio", "Crear y usar conexiones", "Conexiones propias a S3, Athena y bases de datos."),
             d(CONN_SHARE, "connections", "administrar", "alto", "Compartir conexiones", "Dar acceso a otras personas a una conexión propia."),
 
+            d(CAPSULES_VIEW, "capsules", "ver", "bajo", "Ver y usar cápsulas", "Ver las cápsulas compartidas o abiertas a la organización y cargarlas en sus apps."),
+            d(CAPSULES_CREATE, "capsules", "crear", "medio", "Crear y actualizar cápsulas", "Encapsular tablas o archivos, publicar versiones nuevas, restaurar y borrar las propias."),
+            d(CAPSULES_SHARE, "capsules", "administrar", "medio", "Compartir cápsulas", "Dar acceso de lectura o edición a otras personas y abrirlas a la organización."),
+
             d(EMBED, "embed", "administrar", "alto", "Gestionar embedding", "Crear y revocar tokens para incrustar tableros."),
 
             d(USERS, "admin", "administrar", "alto", "Administrar usuarios", "Crear, editar, desactivar y borrar usuarios."),
@@ -165,7 +171,7 @@ public final class Permissions {
             new RoleDef("editor", "Desarrollador", "Construye y publica aplicaciones, datos, hojas, modelos y agentes; no administra usuarios.",
                     all().stream().filter(p -> !Set.of(APPS_DELETE, EMBED, USERS, ROLES_MANAGE, AUDIT).contains(p)).toList()),
             new RoleDef("viewer", "Visualizador", "Solo ve las aplicaciones en Producción y sus hojas publicadas; puede preguntar y comentar.",
-                    List.of(APPS_VIEW, ASK, INSIGHTS, NOTEBOOKS_RUN, COMMENTS, ALERTS, REPORTS_VIEW)));
+                    List.of(APPS_VIEW, ASK, INSIGHTS, NOTEBOOKS_RUN, COMMENTS, ALERTS, REPORTS_VIEW, CAPSULES_VIEW)));
 
     public static final List<String> STAGES = List.of("personal", "desarrollo", "produccion");
     /** Roles de fábrica (no se pueden borrar). Los personalizados viven en {@link #CUSTOM}. */
@@ -286,6 +292,10 @@ public final class Permissions {
         if (path.startsWith("/notifications")) return APPS_VIEW;
         if (path.startsWith("/connections")) return path.matches("/connections/[^/]+/shares") || path.equals("/connections/share-targets") ? CONN_SHARE : CONN_USE;
         if (path.startsWith("/embeds")) return EMBED;
+        if (path.startsWith("/capsules")) {
+            if (path.matches("/capsules/[^/]+/(shares|share-targets)")) return CAPSULES_SHARE;
+            return read ? CAPSULES_VIEW : CAPSULES_CREATE;
+        }
         if (path.startsWith("/flows")) {
             if (read) return FLOWS_VIEW;
             if (post && path.matches("/flows/[^/]+/run")) return FLOWS_RUN;
@@ -332,6 +342,7 @@ public final class Permissions {
             if (sub.equals("master-items") && tail.endsWith("/certify")) return BUSINESS_CERTIFY;
             if (sub.equals("master-items") || sub.equals("logical-model")) return read ? APPS_VIEW : BUSINESS_EDIT;
             if (sub.equals("connections")) return CONN_USE;
+            if (sub.equals("capsules")) return read ? APPS_VIEW : DATA_UPLOAD;
             if (sub.equals("ml")) return read ? ML_VIEW : ML_TRAIN;
             if (sub.equals("script")) return tail.equals("/script/run") ? DATA_RELOAD : DATA_SCRIPT;
             if (sub.equals("notes")) return NOTES_EDIT; // diccionario de datos: lo escribe y lee quien construye

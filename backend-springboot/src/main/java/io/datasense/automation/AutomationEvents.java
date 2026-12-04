@@ -12,4 +12,7 @@ public final class AutomationEvents {
 
     /** Una alerta pasó a disparada. */
     public record AlertFired(String appId, String alertId, String name, String message, Double value, Map<String, Object> alert) {}
+
+    /** Se actualizó (o falló al actualizarse) una cápsula. {@code status}: ok | error. */
+    public record CapsuleRefreshed(String capsuleId, String name, String status, String message, int version, int rows, String trigger) {}
 }
