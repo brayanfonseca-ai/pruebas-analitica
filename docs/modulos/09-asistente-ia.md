@@ -22,9 +22,21 @@ Un asistente conversacional flotante (botón ✦) integrado en los módulos, imp
   - `BedrockService` — invoca Nova Micro vía **Converse API**, con el *inference profile* `us.amazon.nova-micro-v1:0` en `us-east-2`. Credenciales con `DefaultCredentialsProvider` (`~/.aws`). Lazy client; todo envuelto en try/catch.
 - Config (`application.yml`, `datasense.ai.*`): región, model-id, profile, agent-name (`prueba`), max-tokens — por variables de entorno con defaults.
 
+## Si el motor de IA no está disponible
+- **Mensajes claros**: `ai/AwsCredentialErrors.java` clasifica el fallo de AWS y muestra una frase corta: faltan los
+  tokens, vencieron, no son válidos, sin permiso sobre Bedrock, servicio saturado, sin red o modelo no disponible. El
+  detalle técnico solo va al registro del servidor. Lo mismo para las conexiones Athena/S3.
+- **Motor local** (`ask/LocalAnalyst.java`): el analista de las hojas (`/ai/analizar`) y los agentes siguen
+  respondiendo sin IA generativa. Usan el intérprete de preguntas de PROTHEO (`AskService`) sobre los datos de la app
+  y la descripción de las cápsulas, así que las cifras son exactas aunque la redacción sea simple. Cada respuesta
+  termina con una nota que explica por qué («faltan los tokens de acceso del motor de IA»). La respuesta lleva
+  `local: true` y el agente reporta `brain: "Motor local de PROTHEO"`. Estas respuestas no se guardan en la base de
+  conocimiento. Modelar y Diseñar necesitan el modelo y solo muestran el mensaje.
+
 ## Prompts (personas)
 Los system prompts son **conversacionales y abiertos pero anclados a datos**: saludan breve, responden lo que se pregunta, no vuelcan estructura enlatada, no inventan cifras, y distinguen cada medida por su nombre.
 
 ## Archivos
 `frontend/js/estrellita.js`, `frontend/css/estrellita.css`,
-`backend: web/AiController.java`, `ai/BedrockService.java`, `resources/application.yml`.
+`backend: web/AiController.java`, `ai/BedrockService.java`, `ai/AwsCredentialErrors.java`, `ask/LocalAnalyst.java`,
+`resources/application.yml`.

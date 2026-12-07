@@ -54,13 +54,22 @@ public class BedrockService {
     private volatile BedrockRuntimeClient client;
 
     /** Resultado de una invocación: ok indica éxito; text el contenido o el mensaje de error. */
-    public record AiResult(boolean ok, String text, String message) {
+    /**
+     * Resultado de una invocación: ok indica éxito; text el contenido o message el mensaje para la persona.
+     * {@code unavailable}: el motor generativo no puede responder (tokens, permisos, red, servicio); quien llama
+     * puede entonces responder con el motor local de PROTHEO.
+     */
+    public record AiResult(boolean ok, String text, String message, boolean unavailable) {
         public static AiResult success(String text) {
-            return new AiResult(true, text, null);
+            return new AiResult(true, text, null, false);
         }
 
         public static AiResult error(String message) {
-            return new AiResult(false, "", message);
+            return new AiResult(false, "", message, false);
+        }
+
+        public static AiResult unavailable(String message) {
+            return new AiResult(false, "", message, true);
         }
     }
 
@@ -99,9 +108,8 @@ public class BedrockService {
             if (AwsCredentialErrors.isMissing(e)) {
                 return java.util.Map.of("credentials", "missing", "message", AwsCredentialErrors.IA_SIN_CREDENCIALES);
             }
-            String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            return java.util.Map.of("credentials", "error", "message",
-                    "No se pudieron resolver las credenciales de AWS: " + (m.length() > 300 ? m.substring(0, 300) : m));
+            log.warn("Credenciales de AWS no resueltas: {}", e.getMessage());
+            return java.util.Map.of("credentials", "error", "message", AwsCredentialErrors.forAi(e));
         }
     }
 
@@ -158,12 +166,11 @@ public class BedrockService {
             }
             return AiResult.success(text);
         } catch (Exception e) {
-            if (AwsCredentialErrors.isMissing(e)) {
-                log.warn("Bedrock sin credenciales de AWS (perfil={}, región={}).", profile, region);
-                return AiResult.error(AwsCredentialErrors.IA_SIN_CREDENCIALES);
-            }
-            log.error("Fallo al invocar Bedrock ({}): {}", modelId, e.getMessage(), e);
-            return AiResult.error("No se pudo contactar al asistente de IA: " + e.getMessage());
+            // A la persona, un mensaje corto; el detalle técnico solo al registro del servidor.
+            AwsCredentialErrors.Kind kind = AwsCredentialErrors.classify(e);
+            if (kind == AwsCredentialErrors.Kind.MISSING) log.warn("Bedrock sin credenciales de AWS (perfil={}, región={}).", profile, region);
+            else log.error("Fallo al invocar Bedrock ({}, {}): {}", modelId, kind, e.getMessage(), e);
+            return AiResult.unavailable(AwsCredentialErrors.forAi(e));
         }
     }
 }

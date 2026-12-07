@@ -229,10 +229,10 @@ public class KnowledgeService {
     }
 
     private void unlink(String userId, List<String> keys) {
-        for (String key : keys) jdbc.update("UPDATE knowledge_entities SET docs = MAX(0, docs - 1) WHERE user_id = ? AND key = ?", userId, key);
+        for (String key : keys) jdbc.update("UPDATE knowledge_entities SET docs = GREATEST(0, docs - 1) WHERE user_id = ? AND key = ?", userId, key);
         for (int i = 0; i < keys.size(); i++) for (int j = i + 1; j < keys.size(); j++) {
             String a = keys.get(i).compareTo(keys.get(j)) < 0 ? keys.get(i) : keys.get(j), b = a.equals(keys.get(i)) ? keys.get(j) : keys.get(i);
-            jdbc.update("UPDATE knowledge_edges SET weight = MAX(0, weight - 1) WHERE user_id = ? AND a = ? AND b = ?", userId, a, b);
+            jdbc.update("UPDATE knowledge_edges SET weight = GREATEST(0, weight - 1) WHERE user_id = ? AND a = ? AND b = ?", userId, a, b);
         }
     }
 

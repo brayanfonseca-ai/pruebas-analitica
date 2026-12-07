@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.datasense.ai.BedrockService;
 import io.datasense.ask.AskService;
 import io.datasense.ask.InsightService;
+import io.datasense.ask.LocalAnalyst;
 import io.datasense.auth.AccessService;
 import io.datasense.auth.UserRecord;
 import io.datasense.automation.HealthService;
@@ -112,12 +113,14 @@ public class AgentService {
     private final AppRepository apps;
     private final AccessService access;
     private final CapsuleService capsules;
+    private final LocalAnalyst local;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public AgentService(SchemaInitializer schema, JdbcTemplate jdbc, BedrockService bedrock, AskService ask, InsightService insights, HealthService health,
                         MasterItemRepository masters, NotesRepository notes, KnowledgeService knowledge, AppRepository apps, AccessService access,
-                        @Lazy CapsuleService capsules) {
+                        @Lazy CapsuleService capsules, LocalAnalyst local) {
         this.capsules = capsules;
+        this.local = local;
         this.jdbc = jdbc;
         this.bedrock = bedrock;
         this.ask = ask;
@@ -336,10 +339,19 @@ public class AgentService {
         List<Map<String, Object>> steps = new ArrayList<>();
         String answer = null;
         String error = null;
+        boolean localEngine = false;
         for (int i = 0; i <= maxSteps; i++) {
             long s0 = System.currentTimeMillis();
             BedrockService.AiResult r = bedrock.converse(sys.toString(), convo.toString());
-            if (!r.ok()) { error = r.message(); break; }
+            if (!r.ok()) {
+                if (r.unavailable()) {
+                    // Sin IA generativa el agente sigue sirviendo: responde con el motor local (cifras exactas).
+                    boolean canApp = appId != null && tools.contains("preguntar");
+                    answer = local.answer(u, canApp ? appId : null, message, tools.contains("capsulas")) + "\n\n" + LocalAnalyst.note(r.message());
+                    localEngine = true;
+                } else error = r.message();
+                break;
+            }
             String txt = r.text().trim();
             Matcher m = TOOL.matcher(txt);
             if (!tools.isEmpty() && m.find() && i < maxSteps) {
@@ -379,7 +391,7 @@ public class AgentService {
         Map<String, Object> out = new LinkedHashMap<>();
         if (error != null) {
             out.put("ok", false);
-            out.put("error", "El motor de IA no respondió: " + error);
+            out.put("error", error);
             out.put("steps", steps);
             out.put("duration_ms", System.currentTimeMillis() - t0);
             return out;
@@ -404,7 +416,8 @@ public class AgentService {
         // Alimentar la base de conocimiento (si la persona la tiene activa)
         StringBuilder kt = new StringBuilder(answer);
         if (!steps.isEmpty()) kt.append("\nHerramientas: ").append(String.join(", ", steps.stream().map(x -> str(x.get("label"))).toList()));
-        knowledge.capture(u, appId, "agent", null, message, kt.toString(), List.of(new KnowledgeService.Hint(str(agent.get("name")), "agent")), Map.of("agent_id", str(agent.get("id"))));
+        // Las respuestas del motor local no se guardan como conocimiento (solo repiten la cifra y la nota de aviso).
+        if (!localEngine) knowledge.capture(u, appId, "agent", null, message, kt.toString(), List.of(new KnowledgeService.Hint(str(agent.get("name")), "agent")), Map.of("agent_id", str(agent.get("id"))));
 
         out.put("ok", true);
         out.put("conversation_id", cid);
@@ -413,7 +426,8 @@ public class AgentService {
         out.put("knowledge", am.get("knowledge"));
         out.put("tools_available", tools);
         out.put("duration_ms", System.currentTimeMillis() - t0);
-        out.put("brain", bedrock.getModelId());
+        out.put("brain", localEngine ? "Motor local de PROTHEO" : bedrock.getModelId());
+        out.put("local", localEngine);
         return out;
     }
 

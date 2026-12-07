@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.datasense.ai.ActionPlan;
 import io.datasense.ai.BedrockService;
 import io.datasense.ai.BedrockService.AiResult;
+import io.datasense.ask.LocalAnalyst;
 
 import org.springframework.web.bind.annotation.*;
 
@@ -34,12 +35,14 @@ public class AiController {
     private final io.datasense.repo.AppRepository apps;
     private final io.datasense.auth.AccessService access;
     private final io.datasense.repo.MasterItemRepository masters;
+    private final LocalAnalyst local;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public AiController(BedrockService bedrock, io.datasense.repo.NotesRepository notes,
                         io.datasense.repo.AppRepository apps, io.datasense.auth.AccessService access,
-                        io.datasense.repo.MasterItemRepository masters) {
+                        io.datasense.repo.MasterItemRepository masters, LocalAnalyst local) {
         this.masters = masters;
+        this.local = local;
         this.bedrock = bedrock;
         this.notes = notes;
         this.apps = apps;
@@ -263,6 +266,20 @@ public class AiController {
         out.put("agent", bedrock.getAgentName());
 
         if (!result.ok()) {
+            // El analista sigue respondiendo con el motor local (cifras exactas) si la IA no está disponible.
+            String appId = str(body == null ? null : body.get("appId"));
+            var attrs = (org.springframework.web.context.request.ServletRequestAttributes)
+                    org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+            var user = attrs == null ? null : io.datasense.auth.AccessService.current(attrs.getRequest());
+            var app = appId.isBlank() ? java.util.Optional.<io.datasense.model.AppModels.AppOut>empty() : apps.getApp(appId);
+            if (mode == Mode.ANALIZAR && result.unavailable() && app.isPresent() && access.canSee(user, app.get())) {
+                String q = str(body.get("pregunta"));
+                out.put("ok", true);
+                out.put("local", true);
+                out.put("message", local.answer(user, appId, q, false) + "\n\n" + LocalAnalyst.note(result.message()));
+                out.put("action", null);
+                return out;
+            }
             out.put("ok", false);
             out.put("message", String.valueOf(result.message()));
             return out;
