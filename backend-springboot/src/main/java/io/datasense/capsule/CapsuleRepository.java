@@ -42,8 +42,10 @@ public class CapsuleRepository {
         this.dir = Path.of(dataDir, "capsules");
     }
 
-    private static final String SELECT = "SELECT c.*, u.name AS owner_name, u.email AS owner_email, a.name AS source_app_name "
-            + "FROM capsules c LEFT JOIN users u ON u.id = c.owner_id LEFT JOIN apps a ON a.id = c.source_app_id";
+    private static final String SELECT = "SELECT c.*, u.name AS owner_name, u.email AS owner_email, a.name AS source_app_name, "
+            + "dc.name AS source_conn_name, dc.connector AS source_connector "
+            + "FROM capsules c LEFT JOIN users u ON u.id = c.owner_id LEFT JOIN apps a ON a.id = c.source_app_id "
+            + "LEFT JOIN data_connections dc ON dc.id = c.source_conn_id";
 
     /* ================================ lectura ================================ */
 
@@ -249,6 +251,20 @@ public class CapsuleRepository {
         if (name != null) jdbc.update("UPDATE table_sources SET conn_name = ? WHERE connector = 'capsule' AND conn_id = ?", name, id);
     }
 
+    /** Origen = conexión: guarda la conexión y los parámetros de extracción (sin secretos: la config vive en la conexión). */
+    public void setConnectionSource(String id, String connId, Map<String, Object> params, String label) {
+        jdbc.update("UPDATE capsules SET source_conn_id = ?, source_params = ?, source_table = ?, updated_at = ? WHERE id = ?",
+                connId, write(params), label, Ids.now(), id);
+    }
+
+    /** Parámetros de extracción guardados (vacío si no es de una conexión). */
+    public Map<String, Object> sourceParams(String id) {
+        List<String> l = jdbc.queryForList("SELECT source_params FROM capsules WHERE id = ?", String.class, id);
+        if (l.isEmpty() || l.get(0) == null) return new LinkedHashMap<>();
+        try { return mapper.readValue(l.get(0), new TypeReference<LinkedHashMap<String, Object>>() {}); }
+        catch (Exception e) { return new LinkedHashMap<>(); }
+    }
+
     public void setSource(String id, String appId, String table) {
         jdbc.update("UPDATE capsules SET source_app_id = ?, source_table = ?, updated_at = ? WHERE id = ?", appId, table, Ids.now(), id);
     }
@@ -290,7 +306,8 @@ public class CapsuleRepository {
     private Map<String, Object> shape(Map<String, Object> r) {
         Map<String, Object> m = new LinkedHashMap<>();
         for (String k : List.of("id", "name", "description", "color", "owner_id", "owner_name", "owner_email", "visibility",
-                "source_kind", "source_app_id", "source_app_name", "source_table", "certified_by", "certified_at",
+                "source_kind", "source_app_id", "source_app_name", "source_table", "source_conn_id", "source_conn_name", "source_connector",
+                "certified_by", "certified_at",
                 "refreshed_at", "last_status", "last_message", "created_at", "updated_at")) m.put(k, r.get(k));
         String tags = String.valueOf(r.getOrDefault("tags", ""));
         m.put("tags", Arrays.stream(tags.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList());

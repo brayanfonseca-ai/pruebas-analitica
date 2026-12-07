@@ -1505,7 +1505,7 @@ export const platformTools: ContextTool[] = [
       "Lista las cápsulas que el usuario puede ver (propias, compartidas con él o abiertas a la organización). Una cápsula es una tabla ya " +
       "extraída y preparada, guardada en formato columnar comprimido (.pcap) para que cualquier app la cargue sin volver a la fuente. " +
       "Cada una trae {id, name, description, tags, owner_name, visibility (private|org), access (view|edit|manage), can_edit, can_manage, " +
-      "source_kind (table|upload), source_app_name, source_table, current_version, rows, columns, size_bytes, raw_bytes, saving_pct, " +
+      "source_kind (table|upload|connection), source_app_name, source_conn_id, source_conn_name, source_connector, source_table, current_version, rows, columns, size_bytes, raw_bytes, saving_pct, " +
       "schema:[{name, type, distinct, nulls, top, min, max}], certified, refreshed_at, last_status, used_by, shared_count, script}. GET /api/v1/capsules.",
     inputShape: {},
     handler: async () => toToolText(await get("/api/v1/capsules")),
@@ -1555,11 +1555,35 @@ export const platformTools: ContextTool[] = [
     },
   },
   {
+    name: "create_capsule_from_connection",
+    title: "Crear una cápsula desde una conexión",
+    description:
+      "Encapsula datos extraídos directamente de una conexión (Athena, PostgreSQL/MySQL/MariaDB/SQL Server/Oracle/Redshift, S3, archivo web, API REST), " +
+      "sin pasar por una app, y publica la v1. Se guardan la conexión y los parámetros para que refresh_capsule vuelva a extraer. " +
+      "{connectionId (list_connections / list_all_connections), params: {table | query | key, database? (Athena), mode? (all | partial), limit? (con partial), transform?}, " +
+      "name? (único, 2-80 caracteres; por defecto la tabla o el archivo), description?, tags?, color? (#rrggbb), visibility? (private | org)}. " +
+      "Usa table+database para Athena, table (esquema.tabla) o query para SQL, key para S3; webfile y rest no piden params. Explora antes con browse_connection y valida con preview_connection. " +
+      "Requiere capsules:create y poder usar conexiones. Los errores de la fuente (credenciales AWS, SQL) vuelven como error 400 legible. POST /api/v1/capsules/from-connection.",
+    inputShape: {
+      connectionId: id("Id de la conexión."),
+      params: z.record(z.string(), z.any()).optional().describe("Parámetros de extracción: {table|query|key, database?, mode?, limit?, transform?}."),
+      name: z.string().optional().describe("Nombre de la cápsula."),
+      description: z.string().optional().describe("Qué contiene y para qué sirve."),
+      tags: z.array(z.string()).optional().describe("Etiquetas (máx. 8)."),
+      color: z.string().optional().describe("Color de la tarjeta, #rrggbb."),
+      visibility: z.enum(["private", "org"]).optional().describe("private (por defecto) u org."),
+    },
+    handler: async (a) => toToolText(await post("/api/v1/capsules/from-connection", {
+      connection_id: a.connectionId, params: a.params ?? {}, ...pick(a, ["name", "description", "tags", "color", "visibility"]),
+    })),
+  },
+  {
     name: "refresh_capsule",
     title: "Actualizar una cápsula (versión nueva)",
     description:
-      "Publica una versión nueva con los datos actuales de su tabla de origen. {reloadSource? (recarga antes la app de origen desde sus conexiones; " +
-      "requiere poder recargarla), propagate? (por defecto true: lleva los datos nuevos a todas las tablas de apps que la usan), message?}. Requiere " +
+      "Publica una versión nueva con los datos actuales de su origen. Si la cápsula viene de una conexión (source_kind=connection), vuelve a extraer de la " +
+      "conexión con los mismos parámetros guardados (usa el acceso del dueño de la cápsula; si la conexión se borró, falla). Si viene de una app: " +
+      "{reloadSource? (recarga antes la app de origen desde sus conexiones; requiere poder recargarla; se ignora con conexiones), propagate? (por defecto true: lleva los datos nuevos a todas las tablas de apps que la usan), message?}. Requiere " +
       "acceso de edición. Devuelve el detalle con refreshed_version y propagated. Dispara las automatizaciones «Al actualizarse una cápsula». POST /api/v1/capsules/{capsuleId}/refresh.",
     inputShape: {
       capsuleId: id("Id de la cápsula."), reloadSource: z.boolean().optional().describe("Recargar antes la app de origen."),

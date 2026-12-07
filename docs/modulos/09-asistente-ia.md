@@ -18,7 +18,7 @@ Un asistente conversacional flotante (botón ✦) integrado en los módulos, imp
 ## A nivel de desarrollo
 - Frontend: `frontend/js/estrellita.js` — `mountEstrellita(opts)` devuelve `cleanup()` con `.setPersona(...)`. Consumido por `app-editor.js` (una instancia) y `app-hoja.js` (una instancia que alterna analista/diseñador). Render Markdown seguro; historial en `localStorage`.
 - Backend:
-  - `AiController` — `POST /ai/modelar`, `/analizar`, `/disenar`; `GET /ai/health`. Contrato defensivo: errores → `{ok:false}` 200, nunca 500. Puede devolver `action` (plan de acción) que el frontend ejecuta (`applyPlan`).
+  - `AiController` — `POST /ai/modelar`, `/analizar`, `/disenar`; `GET /ai/health`; `GET /ai/status` (resuelve las credenciales de AWS sin llamar al modelo: `{ok, region, model, profile, credentials: ok|missing|error, message}`; tool MCP `ai_status`). Sin credenciales, el error es un mensaje corto en español (`ai/AwsCredentialErrors.java`); configuración en el README principal, sección «Credenciales de AWS (IA, Athena y S3)». Contrato defensivo: errores → `{ok:false}` 200, nunca 500. Puede devolver `action` (plan de acción) que el frontend ejecuta (`applyPlan`).
   - `BedrockService` — invoca Nova Micro vía **Converse API**, con el *inference profile* `us.amazon.nova-micro-v1:0` en `us-east-2`. Credenciales con `DefaultCredentialsProvider` (`~/.aws`). Lazy client; todo envuelto en try/catch.
 - Config (`application.yml`, `datasense.ai.*`): región, model-id, profile, agent-name (`prueba`), max-tokens — por variables de entorno con defaults.
 

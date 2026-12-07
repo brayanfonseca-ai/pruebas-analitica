@@ -388,6 +388,8 @@ model DataConnection {
   created_at  String
   updated_at  String
 
+  capsules Capsule[]
+
   @@index([owner_id])
   @@map("data_connections")
 }
@@ -808,6 +810,10 @@ model Capsule {
   source_kind     String   @default("table")
   source_app_id   String?
   source_table    String?
+  /// Solo source_kind = connection (Athena, SQL, S3, API…): conexión y parámetros de la extracción en JSON
+  /// (table|query, database, mode, limit, transform) para volver a extraer al actualizar.
+  source_conn_id  String?
+  source_params   String?
   current_version Int      @default(0)
   rows            Int      @default(0)
   columns         Int      @default(0)
@@ -824,12 +830,14 @@ model Capsule {
   updated_at      String
 
   source_app  App?             @relation(fields: [source_app_id], references: [id], onDelete: SetNull)
+  source_conn DataConnection?  @relation(fields: [source_conn_id], references: [id], onDelete: SetNull)
   versions    CapsuleVersion[]
   shares      CapsuleShare[]
   experiments MlExperiment[]
 
   @@index([owner_id])
   @@index([source_app_id])
+  @@index([source_conn_id])
   @@map("capsules")
 }
 

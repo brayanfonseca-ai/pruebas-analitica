@@ -74,12 +74,36 @@ y `protheo` (la aplicación, que espera a que las migraciones acaben bien).
   Para verla con interfaz gráfica: pgAdmin 4 Desktop (`winget install -e --id PostgreSQL.pgAdmin`).
   Usuarios, conexión, respaldos y cambios de esquema en [`docs/base-de-datos.md`](./docs/base-de-datos.md).
 - **CSV de las tablas**: `backend-springboot/data/tables/`.
-- **AWS** (IA, S3, Athena): se monta `%USERPROFILE%\.aws` en solo lectura.
+- **AWS** (IA, S3, Athena): se monta `%USERPROFILE%\.aws` en solo lectura. Ver [Credenciales de AWS](#credenciales-de-aws-ia-athena-y-s3).
 - **Otro puerto**: `$env:PROTHEO_PORT=8090; docker compose up -d`.
 - **Firewall de Windows**: si otros equipos no entran, permite el puerto una vez (PowerShell como administrador),
   con el perfil de tu red (`Domain` en una red corporativa):
   `New-NetFirewallRule -DisplayName "PROTHEO 8080" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Domain,Private`.
 - El frontend va dentro de la imagen: tras cambiarlo, `docker compose up -d --build`.
+
+## Credenciales de AWS (IA, Athena y S3)
+
+El asistente y los agentes de IA (Bedrock) y las conexiones Athena/S3 necesitan credenciales de AWS dentro del contenedor.
+Sin ellas verás «El motor de IA no tiene credenciales de AWS…» o «La conexión no encontró credenciales de AWS…».
+Elige UNO de estos caminos:
+
+**a) Perfil SSO (recomendado)**
+
+1. Instala la AWS CLI v2 y ejecuta `aws configure sso` (crea `%USERPROFILE%\.aws\config`). Anota el nombre del perfil.
+2. En `.env` pon `DATASENSE_AI_PROFILE=<perfil>` (y `DATASENSE_AI_REGION` si no es `us-east-2`).
+3. `aws sso login --profile <perfil>` y reinicia el contenedor: `docker compose up -d protheo`.
+4. Cuando la sesión expire, repite `aws sso login --profile <perfil>`.
+
+Las conexiones Athena/S3 usan el campo «perfil» de la propia conexión, o el perfil por defecto si va vacío.
+
+**b) Claves en `.env`**
+
+Descomenta y rellena `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (y `AWS_SESSION_TOKEN` si son temporales) en `.env`
+y reinicia con `docker compose up -d protheo`. `.env` no se sube a git. Si usas claves, deja `DATASENSE_AI_PROFILE=default`.
+Las conexiones también aceptan claves propias con el tipo de autenticación «IAM».
+
+**Verificar** (sin llamar al modelo): `GET /api/v1/ai/status` (con sesión iniciada) o la herramienta MCP `ai_status`.
+Devuelve `{ok, region, model, profile, credentials: "ok"|"missing"|"error", message}`.
 
 ## Arrancar el backend fuera de Docker (desarrollo)
 

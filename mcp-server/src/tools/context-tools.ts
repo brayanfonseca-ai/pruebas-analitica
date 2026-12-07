@@ -144,4 +144,12 @@ export const contextTools: ContextTool[] = [
     inputShape: {},
     handler: async () => toToolText(await get("/api/v1/ai/health")),
   },
+  {
+    name: "ai_status",
+    title: "Estado de credenciales de la IA",
+    description:
+      "Comprueba si el motor de IA tiene credenciales de AWS, SIN llamar al modelo. Devuelve {ok, region, model, profile, credentials: 'ok'|'missing'|'error', message}. GET /api/v1/ai/status.",
+    inputShape: {},
+    handler: async () => toToolText(await get("/api/v1/ai/status")),
+  },
 ];

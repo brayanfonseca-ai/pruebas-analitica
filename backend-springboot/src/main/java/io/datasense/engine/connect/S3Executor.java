@@ -128,6 +128,7 @@ public class S3Executor implements ConnectionExecutor {
 
     /** Mensaje real de AWS: usa el detail message del SDK (NoSuchBucket/AccessDenied/region…). */
     static String awsMessage(Exception e) {
+        if (io.datasense.ai.AwsCredentialErrors.isMissing(e)) return io.datasense.ai.AwsCredentialErrors.CONEXION_SIN_CREDENCIALES;
         String m = e.getMessage();
         return (m == null || m.isBlank()) ? e.getClass().getSimpleName() : m;
     }

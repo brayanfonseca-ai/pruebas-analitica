@@ -255,6 +255,7 @@ public class ConnectionController {
     }
 
     static String message(Exception e) {
+        if (io.datasense.ai.AwsCredentialErrors.isMissing(e)) return io.datasense.ai.AwsCredentialErrors.CONEXION_SIN_CREDENCIALES;
         String m = e.getMessage();
         return (m == null || m.isBlank()) ? e.getClass().getSimpleName() : m;
     }

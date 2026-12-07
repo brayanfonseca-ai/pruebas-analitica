@@ -103,6 +103,23 @@ public class AiController {
     }
 
     /**
+     * Estado de la IA: intenta resolver las credenciales de AWS SIN llamar al modelo.
+     * {@code credentials}: ok | missing | error. {@code ok} es true solo si las credenciales se resuelven.
+     */
+    @GetMapping("/status")
+    public Map<String, Object> status() {
+        Map<String, Object> cred = bedrock.credentialsStatus();
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("ok", "ok".equals(cred.get("credentials")));
+        out.put("region", bedrock.getRegion());
+        out.put("model", bedrock.getModelId());
+        out.put("profile", bedrock.getProfile());
+        out.put("credentials", cred.get("credentials"));
+        out.put("message", cred.get("message"));
+        return out;
+    }
+
+    /**
      * Propone un modelo de datos (estrella/copo de nieve/araña), llaves PK/FK,
      * relaciones y un script LOAD en sintaxis Qlik a partir del perfil de
      * columnas/tablas cargadas.

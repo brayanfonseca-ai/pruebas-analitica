@@ -10,11 +10,19 @@ muchas apps, y quien la crea decide quién puede verla.
 
 ### Crear una cápsula
 
-**+ Nueva cápsula** ofrece dos orígenes:
+**+ Nueva cápsula** ofrece tres orígenes:
 
 - **Desde una app:** se elige la app y la tabla. La cápsula guarda la tabla **tal como se ve en la app**: con los
   renombres, las columnas ocultas y los tipos de la preparación de datos (Gestor de datos).
 - **Desde un archivo:** CSV o Excel de hasta 50 MB (se puede arrastrar).
+- **Desde una conexión:** una tabla de Athena, de una base SQL (PostgreSQL, MySQL, MariaDB, SQL Server, Oracle,
+  Redshift), un archivo CSV/Excel de S3, un archivo web o una API REST, sin pasar por ninguna app. Solo aparece si
+  tienes el permiso «Crear y usar conexiones». Se elige la conexión (propia o compartida contigo), se explora **base ›
+  tabla** (u objeto de S3) o se escribe una **consulta SQL propia**, y se decide si extraer **todas las filas** o solo
+  **las primeras N**. **Validar extracción** trae una muestra de hasta 50 filas para comprobar que se lee bien;
+  **Encapsular** se habilita en cuanto hay una tabla, un archivo o una consulta elegidos. Si la fuente falla (por
+  ejemplo, credenciales AWS sin configurar), el modal muestra el mensaje de la fuente. Si no tienes conexiones, el modal
+  enlaza a **Conexiones** para crear una.
 
 Además se indican nombre (único), descripción, etiquetas, color de la tarjeta y **quién la ve** (Privada u
 Organización). Al crearla se publica la **v1**.
@@ -27,7 +35,7 @@ uso), etiqueta, totales y el botón **+ Nueva cápsula**, y debajo las tarjetas.
 
 | Elemento | Qué indica |
 |---|---|
-| **Origen** | App y tabla de donde sale, o el archivo. |
+| **Origen** | App y tabla de donde sale, el archivo, o «Conexión · nombre › tabla o consulta» (con el conector en el detalle). |
 | **vN** y **Certificada** | Versión actual y si es fuente oficial. |
 | **Filas · columnas · tamaño** | Tamaño de la versión actual y cuánto menos pesa frente al mismo contenido en CSV. |
 | **Barra de columnas** | Un segmento por columna: cian = texto, violeta = número, ámbar = fecha. Al pasar el mouse muestra los nombres. |
@@ -54,8 +62,14 @@ Al abrir una cápsula se despliega un panel con seis pestañas:
 
 **Actualizar** publica la versión siguiente con los datos actuales de la tabla de origen. Opciones:
 
-- **Recargar antes la app de origen** desde sus conexiones (requiere poder recargarla).
+- **Recargar antes la app de origen** desde sus conexiones (requiere poder recargarla; solo en cápsulas de una app).
 - **Llevar los datos nuevos a las apps que la usan** (activado por defecto): actualiza al instante sus tablas.
+
+Si la cápsula viene de una **conexión**, «Actualizar» vuelve a extraer de ella con los mismos parámetros guardados
+(tabla o consulta, base, modo y límite; nunca las credenciales). La conexión se usa con el acceso del **dueño** de la
+cápsula, así quien tiene permiso de editarla la actualiza sin ver las credenciales. Si el dueño ya no tiene acceso a la
+conexión o ésta se eliminó, la actualización falla con un aviso claro y las versiones existentes se conservan. Lo mismo
+vale para el nodo «Actualizar cápsula» de las automatizaciones y para `refresh_capsule` en el MCP.
 
 Si la cápsula viene de un archivo, se actualiza **subiendo un archivo nuevo**. Si falla, la tarjeta se marca en rojo y
 el dueño recibe un aviso en la campana.
@@ -129,9 +143,17 @@ Debajo lista las apps que la usan y los **experimentos de ML que entrenan sobre 
 
 **Machine Learning.** Un experimento puede tener como fuente la tabla de una app o una cápsula (**Experimentos de
 ML → Nuevo experimento → Fuente de los datos**). Con una cápsula entrena siempre sobre su versión más reciente y
-respeta los tipos que fijó la cápsula. Solo quien puede ver la cápsula ve, abre o entrena el experimento. «Asociar a»
-pide la app donde publicar el resultado; la tabla `ML_…` incluye entonces las columnas de la cápsula. Si la cápsula se
-elimina, el experimento conserva sus ejecuciones y avisa que perdió su fuente.
+respeta los tipos que fijó la cápsula. Solo quien puede ver la cápsula ve, abre o entrena el experimento.
+
+**Sin aplicación por defecto.** Con fuente «Cápsula», el modal muestra el campo fijo **Aplicación: Ninguna (el análisis
+queda en la cápsula)** y, opcionalmente, **Publicar resultados en una app** (primera opción «Ninguna»). El estudio
+también muestra «Aplicación: Ninguna» junto a la cápsula, y las métricas, gráficos y ejecuciones se ven completos sin
+ninguna app. Llevar el análisis a una app es **opcional**: el botón **Llevar el análisis a una app** (en lugar de
+«Asociar a…») abre un modal con el selector de app, sin preselección y con «Elige una aplicación» como primera opción,
+y crea la tabla `ML_…` (con las columnas de la cápsula) y una hoja nueva. La app elegida al crear el experimento es solo
+una preferencia del navegador (`localStorage`, clave `protheo.exp.app.<id del experimento>`) que se preselecciona en
+ese modal; no se guarda en la base de datos. Si la cápsula se elimina, el experimento conserva sus ejecuciones y avisa
+que perdió su fuente.
 
 **Agentes.** La herramienta **Analizar cápsulas** (`capsulas`) lista las cápsulas que puede ver quien conversa,
 describe una (campos, tipos, distintos, mínimos, máximos y valores frecuentes) y la filtra, agrupa y calcula. No
@@ -171,6 +193,10 @@ leer se verifica el CRC32: un archivo dañado no se carga. Cada versión guarda 
   [`../base-de-datos.md`](../base-de-datos.md)).
 - `ml_experiments.capsule_id` (migración `20261205000000_capsulas_ml`): fuente del experimento. `app_id` pasa a ser
   opcional; si se borra la cápsula, `capsule_id` queda vacío (`ON DELETE SET NULL`).
+- `capsules.source_conn_id` y `capsules.source_params` (migración `20261206000000_capsulas_conexion`): cápsulas con
+  `source_kind = 'connection'`. `source_conn_id` apunta a `data_connections` (`ON DELETE SET NULL`: si se borra la
+  conexión la cápsula conserva sus versiones y su origen aparece como «eliminada»); `source_params` guarda en JSON los
+  parámetros de la extracción (`table`/`query`/`key`, `database`, `mode`, `limit`, `transform`), nunca credenciales.
 - Archivos en `<data-dir>/capsules/<id>/v<n>.pcap`, escritos de forma atómica (archivo temporal y renombre).
 - Se conservan 10 versiones; las anteriores se borran con su archivo.
 - El vínculo con las apps reutiliza `table_sources` con `connector = 'capsule'` y `conn_id = <id de la cápsula>`.
@@ -181,7 +207,7 @@ leer se verifica el CRC32: un archivo dañado no se carga. Cada versión guarda 
 |---|---|
 | `CapsuleFormat` | Escritura y lectura del `.pcap`. |
 | `CapsuleRepository` | Metadatos, archivos, versiones, accesos y nivel de acceso (`level`: ninguno, ver, editar, gestionar). |
-| `CapsuleService` | Crear (desde tabla con su preparación, o desde archivo), actualizar, propagar, restaurar, cargar en una app, compartir, certificar, borrar y calcular el público. Perfila cada columna. |
+| `CapsuleService` | Crear (desde tabla con su preparación, desde archivo, o desde una conexión con `Extraction.load`), actualizar, propagar, restaurar, cargar en una app, compartir, certificar, borrar y calcular el público. Perfila cada columna. |
 | `CapsuleQuery` | Motor de análisis: filtros, condiciones, agrupación (hasta 3 campos), medidas y % del total. Lo comparten la API, los agentes, las automatizaciones y el MCP. |
 | `CapsuleController` | `/api/v1/capsules/**`, incluido `POST /{id}/query` (requiere solo `capsules:view`). |
 | `ExperimentController` | Experimentos de ML con fuente cápsula (`capsuleId`), `train`, `retrain` y `POST /ml/experiments/{id}/retrain`. |
@@ -196,6 +222,7 @@ leer se verifica el CRC32: un archivo dañado no se carga. Cada versión guarda 
 |---|---|---|
 | `capsules:view` | Ver las cápsulas a las que tiene acceso y cargarlas en sus apps. | Administrador, Desarrollador, Visualizador |
 | `capsules:create` | Crear, actualizar, restaurar y borrar (según su nivel en cada cápsula). | Administrador, Desarrollador |
+| `connections:use` | Además, necesario para crear una cápsula desde una conexión (y verla como origen en el modal). | Según el rol (ver Configuración › Roles) |
 | `capsules:share` | Compartir y cambiar la visibilidad (si es su dueño). | Administrador, Desarrollador |
 
 Cargar una cápsula en una app exige además `data:upload` y poder modificar la app según su etapa. Al eliminar a un
@@ -204,7 +231,7 @@ usuario, sus cápsulas pasan a quien lo elimina.
 ### API
 
 Ver [`../api-referencia.md`](../api-referencia.md#cápsulas). MCP: `list_capsules`, `get_capsule`, `create_capsule`,
-`create_capsule_from_file`, `refresh_capsule`, `upload_capsule_version`, `preview_capsule`, `list_capsule_versions`,
+`create_capsule_from_file`, `create_capsule_from_connection`, `refresh_capsule`, `upload_capsule_version`, `preview_capsule`, `list_capsule_versions`,
 `restore_capsule_version`, `load_capsule_into_app`, `list_app_capsules`, `update_capsule`, `capsule_share_targets`,
 `share_capsule`, `capsule_audience`, `certify_capsule`, `delete_capsule` y `query_capsule` (analizar). Integración:
 `create_experiment` acepta `capsuleId`, `retrain_experiment` reentrena, `agent_chat` usa la herramienta `capsulas` y
@@ -213,6 +240,6 @@ Ver [`../api-referencia.md`](../api-referencia.md#cápsulas). MCP: `list_capsule
 ## Archivos
 
 `frontend/pages/capsulas.html`, `frontend/js/capsulas.js`, `frontend/css/capsulas.css`,
-`backend: capsule/*.java`, `database/prisma/migrations/20261204000000_capsulas/`, `20261205000000_capsulas_ml/`.
+`backend: capsule/*.java`, `database/prisma/migrations/20261204000000_capsulas/`, `20261205000000_capsulas_ml/`, `20261206000000_capsulas_conexion/`.
 Integración: `ml/ExperimentController.java`, `agent/AgentService.java`, `flow/FlowCatalog.java`, `flow/FlowEngine.java`,
 `flow/FlowService.java`, `frontend/js/experimentos.js`, `experimento.js`, `agentes.js`, `flows.js`.

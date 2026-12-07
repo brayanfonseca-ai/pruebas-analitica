@@ -282,7 +282,7 @@ public class FlowService {
                         n("r", "data.rows", "Registros", 330, 260, Map.of("app", "{{app}}", "limit", 500)),
                         n("e", "action.email", "Correo con CSV", 600, 260, Map.of("credential", "{{smtp}}", "to", "{{email}}", "subject", "Alerta: {{ $trigger.alert }}", "body", "<p>{{ $trigger.message }}</p>{{ $items | table }}", "attach_csv", true))),
                 List.of(e("t", "out", "c"), e("t", "out", "r"), e("r", "out", "e"))));
-        t.add(tpl("capsule_daily", "Cápsula diaria: actualizar y repartir", "Cada día a las 5:30 recarga la app de origen, publica una versión nueva de la cápsula, la lleva a todas las apps que la usan y te avisa si falla.",
+        t.add(tpl("capsule_daily", "Cápsula diaria: actualizar y repartir", "Cada día a las 5:30 recarga el origen (la app o la conexión), publica una versión nueva de la cápsula, la lleva a todas las apps que la usan y te avisa si falla.",
                 List.of("trigger.schedule", "data.capsule_refresh", "logic.if", "action.notify"),
                 List.of(n("t", "trigger.schedule", "Todos los días 5:30", 60, 160, Map.of("mode", "daily", "time", "05:30")),
                         n("c", "data.capsule_refresh", "Actualizar cápsula", 330, 160, Map.of("capsule", "{{capsule}}", "reload_source", true, "propagate", true, "message", "Corte diario", "on_error", "continue")),

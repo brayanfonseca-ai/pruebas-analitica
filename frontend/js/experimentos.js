@@ -104,7 +104,7 @@ async function fillTables() {
   } catch { nTable.innerHTML = `<option value="">No se pudieron cargar</option>`; }
 }
 
-const nSrc = document.getElementById("nSrc"), nCap = document.getElementById("nCap");
+const nSrc = document.getElementById("nSrc"), nCap = document.getElementById("nCap"), nPubApp = document.getElementById("nPubApp");
 let caps = null;
 const canCapsules = authService.can("capsules:view");
 if (!canCapsules) nSrc.closest("label").style.display = "none";
@@ -131,6 +131,7 @@ async function openModal() {
     : `<option value="">No tienes cápsulas con datos</option>`;
   nSrc.value = preCap && caps.some((c) => c.id === preCap) ? "capsule" : "app";
   if (nSrc.value === "capsule" && !nName.value) nName.value = `Modelo · ${caps.find((c) => c.id === preCap)?.name || ""}`;
+  nPubApp.innerHTML = `<option value="">Ninguna</option>` + apps.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("");
   if (!apps.length) {
     nApp.innerHTML = `<option value="">No hay aplicaciones</option>`;
     if (nSrc.value === "app") { nErr.textContent = "Primero crea una aplicación y carga datos en el catálogo, o usa una cápsula."; nErr.hidden = false; }
@@ -165,6 +166,8 @@ document.getElementById("newCreate").addEventListener("click", async () => {
   try {
     const base = { name: nName.value.trim(), description: nDesc.value.trim() };
     const e = await createExperiment(onCap ? { ...base, capsuleId: nCap.value } : { ...base, appId: nApp.value, table: nTable.value });
+    // La app elegida para publicar es solo una preferencia de este navegador: el análisis queda en la cápsula.
+    if (onCap && nPubApp.value) { try { localStorage.setItem(`protheo.exp.app.${e.id}`, nPubApp.value); } catch { /* sin almacenamiento */ } }
     location.href = `experimento.html?id=${encodeURIComponent(e.id)}`;
   } catch (err) {
     nErr.textContent = err.message; nErr.hidden = false;

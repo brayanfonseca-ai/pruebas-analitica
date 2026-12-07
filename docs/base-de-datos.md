@@ -64,7 +64,7 @@ npx prisma studio
 | Notificaciones | `notification_state`, `notification_reads`, `automation_events` |
 | Automatización | `schedules`, `reload_runs`, `table_loads`, `alerts`, `action_lists`, `watchdogs`, `flows`, `flow_runs`, `flow_credentials` |
 | Agentes y conocimiento | `agents`, `agent_conversations`, `knowledge_settings`, `knowledge_docs`, `knowledge_entities`, `knowledge_edges` |
-| Cápsulas | `capsules`, `capsule_versions`, `capsule_shares` (los archivos `.pcap` van en `data/capsules/<id>/v<n>.pcap`) |
+| Cápsulas | `capsules` (origen: app y tabla, archivo, o conexión con `source_conn_id` → `data_connections` y `source_params` en JSON), `capsule_versions`, `capsule_shares` (los archivos `.pcap` van en `data/capsules/<id>/v<n>.pcap`) |
 
 Convenciones del esquema (las que espera el SQL del backend):
 

@@ -55,6 +55,19 @@ public class CapsuleController {
                 b.get("tags") instanceof List<?> l ? (List<String>) l : splitTags(str(b.get("tags"))), str(b.get("color")), str(b.get("visibility")));
     }
 
+    /**
+     * Crea una cápsula extrayendo de una conexión (Athena, SQL, S3, API…), sin pasar por una app:
+     * {name?, connection_id, params: {table|query|key, database?, mode?, limit?, transform?}, description?, tags?, color?, visibility?}.
+     */
+    @SuppressWarnings("unchecked")
+    @PostMapping("/from-connection")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> fromConnection(HttpServletRequest req, @RequestBody Map<String, Object> b) {
+        Map<String, Object> params = b.get("params") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+        return svc.fromConnection(me(req), str(b.get("name")), str(b.get("connection_id")), params, str(b.get("description")),
+                b.get("tags") instanceof List<?> l ? (List<String>) l : splitTags(str(b.get("tags"))), str(b.get("color")), str(b.get("visibility")));
+    }
+
     /** Crea una cápsula desde un archivo CSV/Excel (multipart: file, name?, description?, tags?, visibility?). */
     @PostMapping("/upload")
     @ResponseStatus(HttpStatus.CREATED)

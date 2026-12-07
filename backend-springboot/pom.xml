@@ -49,6 +49,15 @@
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>athena</artifactId>
         </dependency>
+        <!-- Perfiles SSO (aws configure sso) dentro del contenedor: el SDK necesita sso y ssooidc en el classpath. -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>sso</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>ssooidc</artifactId>
+        </dependency>
         <!-- Drivers JDBC para conectores de bases de datos reales. -->
         <dependency>
             <groupId>org.postgresql</groupId>

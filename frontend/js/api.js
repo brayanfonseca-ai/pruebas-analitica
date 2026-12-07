@@ -399,6 +399,8 @@ export const listCapsules = () => request("/capsules");
 export const getCapsule = (id) => request(C(id));
 /** Desde la tabla de una app: {name, app_id, table, description?, tags?, color?, visibility?}. */
 export const createCapsule = (body) => request("/capsules", { method: "POST", body });
+/** Cápsula extraída de una conexión: {name, connection_id, params:{table|query|key, database?, mode?, limit?}, description?, tags?, color?, visibility?}. */
+export const createCapsuleFromConnection = (body) => request("/capsules/from-connection", { method: "POST", body });
 /** Desde un archivo CSV/Excel. */
 export function uploadCapsule(file, { name, description, tags, color, visibility } = {}) {
   const f = new FormData();

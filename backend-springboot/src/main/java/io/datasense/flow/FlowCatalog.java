@@ -52,10 +52,10 @@ public final class FlowCatalog {
         node("data.reload", "data", "Recargar datos", "refresh", "Vuelve a cargar los datos de una app desde sus conexiones (como «Cargar datos»).",
                 List.of("out"), true,
                 p("app", "Aplicación", "app", null, null, true, null));
-        node("data.capsule_refresh", "data", "Actualizar cápsula", "capsule", "Publica una versión nueva de la cápsula con los datos actuales de su app de origen y, si quieres, la lleva a todas las apps que la usan.",
+        node("data.capsule_refresh", "data", "Actualizar cápsula", "capsule", "Publica una versión nueva de la cápsula con los datos actuales de su origen (la tabla de una app, o la conexión de la que se extrajo: Athena, SQL, S3…) y, si quieres, la lleva a todas las apps que la usan.",
                 List.of("out"), true,
                 p("capsule", "Cápsula", "capsule", null, null, true, null),
-                p("reload_source", "Recargar antes la app de origen desde sus conexiones", "bool", false, null, false, null),
+                p("reload_source", "Recargar antes la app de origen desde sus conexiones", "bool", false, null, false, "Solo para cápsulas de una app; una cápsula de conexión siempre vuelve a extraer de su conexión."),
                 p("propagate", "Actualizar también las apps que la usan", "bool", true, null, false, null),
                 p("message", "Nota de la versión (opcional)", "text", null, "Corte diario", false, "Admite plantillas."));
         node("data.capsule_read", "data", "Leer cápsula", "capsule", "Entrega los registros de la cápsula (uno por fila) a los siguientes nodos: para enviarlos, filtrarlos o resumirlos.",

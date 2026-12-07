@@ -72,7 +72,8 @@ function render() {
       <div class="mx-top-r">
         ${onCapsule ? `<label class="ml-lab"><span>Cápsula (fuente)</span><strong class="mx-app">${e.capsule_id
             ? `<a href="capsulas.html?id=${encodeURIComponent(e.capsule_id)}">${esc(e.capsule_name)}</a>` : "Cápsula eliminada"}</strong></label>
-          <p class="ml-muted mx-src-note">Entrena con la versión más reciente de la cápsula. Para publicar un resultado, «Asociar a» te pide la aplicación.</p>`
+          <label class="ml-lab"><span>Aplicación</span><strong class="mx-app">Ninguna</strong></label>
+          <p class="ml-muted mx-src-note">Entrena con la versión más reciente de la cápsula y el resultado se ve completo aquí, sin necesidad de una app. Si quieres, usa «Llevar el análisis a una app».</p>`
         : `<label class="ml-lab"><span>Aplicación</span><strong class="mx-app">${esc(e.app_name)}</strong></label>
         <label class="ml-lab"><span>Tabla</span>
           <select class="ml-input" id="tableSel" ${e.tables.length ? "" : "disabled"}>${e.tables.map((t) => `<option value="${esc(t.id)}" ${ds && t.id === ds.id ? "selected" : ""}>${esc(t.name)}</option>`).join("") || `<option>Sin tablas</option>`}</select></label>`}
@@ -321,7 +322,9 @@ function drawResult(host) {
         <span class="ml-muted">${NF0.format(r.n)} registros · ${r.elapsedMs ?? "—"} ms${r.runId ? " · guardado en Ejecuciones" : ""}</span>
         <span class="ml-spacer"></span>
         <button class="ml-btn ghost small" id="csvBtn"><span class="ml-ic">${I.download}</span>Exportar CSV</button>
-        ${r.runId ? `<button class="ml-btn primary small" id="assocBtn" title="Llevar este resultado a una aplicación como tabla del modelo y hoja nueva"><span class="ml-ic">${I.link}</span>Asociar a…</button>` : ""}
+        ${r.runId ? (st.exp.source === "capsule"
+          ? `<button class="ml-btn ghost small" id="assocBtn" title="Opcional: crea en una aplicación una tabla del modelo y una hoja nueva con este resultado"><span class="ml-ic">${I.link}</span>Llevar el análisis a una app</button>`
+          : `<button class="ml-btn primary small" id="assocBtn" title="Llevar este resultado a una aplicación como tabla del modelo y hoja nueva"><span class="ml-ic">${I.link}</span>Asociar a…</button>`) : ""}
       </div>
       ${st.assoc && st.assoc.runId === r.runId ? `<div class="ml-note ok mx-assoc-ok"><span class="ml-ic">${I.link}</span><span>${esc(st.assoc.message)}</span>
         <a class="ml-btn ghost small" href="app.html?app=${encodeURIComponent(st.assoc.appId)}&sheet=${encodeURIComponent(st.assoc.sheet.id)}#hoja">Abrir hoja</a></div>` : ""}
@@ -355,20 +358,26 @@ async function openAssociate(r) {
   // Con una cápsula como fuente no hay app de origen: se elige dónde publicar el resultado.
   if (st.exp.app_id && !apps.some((x) => x.id === st.exp.app_id)) apps.unshift({ id: st.exp.app_id, name: st.exp.app_name });
   const defTitle = `ML · ${a.name} · ${r.table || st.ds.name}`;
+  const onCap = st.exp.source === "capsule";
+  // Con cápsula no hay app por defecto: solo se preselecciona la que se eligió al crear el experimento (si existe).
+  let pref = "";
+  if (onCap) { try { pref = localStorage.getItem(`protheo.exp.app.${ID}`) || ""; } catch { /* sin almacenamiento */ } }
+  if (!apps.some((x) => x.id === pref)) pref = "";
+  const goLabel = onCap ? "Llevar a la app y crear hoja" : "Asociar y crear hoja";
   const bd = document.createElement("div");
   bd.className = "mx-modal-bd";
   bd.innerHTML = `
     <div class="mx-modal" role="dialog" aria-modal="true" aria-labelledby="assocTitle">
-      <div class="mx-modal-h"><h3 id="assocTitle">Asociar resultado a una aplicación</h3><button class="mx-x" data-x aria-label="Cerrar">✕</button></div>
+      <div class="mx-modal-h"><h3 id="assocTitle">${onCap ? "Llevar el análisis a una app" : "Asociar resultado a una aplicación"}</h3><button class="mx-x" data-x aria-label="Cerrar">✕</button></div>
       <div class="mx-modal-b">
         <p class="ml-sub" style="margin:0">Se crea en la aplicación una tabla del modelo de datos con ${esc(assocWhat(st.algo))}, enlazada a <strong>${esc(r.table || st.ds.name)}</strong>, y una hoja nueva con KPIs y gráficos. El agente analista de la hoja podrá explicar el modelo.</p>
         <label class="ml-lab"><span>Aplicación (catálogo)</span>
-          <select class="ml-input" id="assocApp">${apps.map((x) => `<option value="${esc(x.id)}" ${x.id === st.exp.app_id ? "selected" : ""}>${esc(x.name)}${x.id === st.exp.app_id ? " (origen de los datos)" : ""}</option>`).join("")}</select></label>
+          <select class="ml-input" id="assocApp">${onCap ? `<option value="">Elige una aplicación</option>` : ""}${apps.map((x) => `<option value="${esc(x.id)}" ${x.id === (onCap ? pref : st.exp.app_id) ? "selected" : ""}>${esc(x.name)}${x.id === st.exp.app_id ? " (origen de los datos)" : ""}</option>`).join("")}</select></label>
         <p class="ml-muted" id="assocHint" style="margin:0;font-size:12.5px"></p>
         <label class="ml-lab"><span>Título de la hoja</span><input class="ml-input" id="assocSheet" value="${esc(defTitle)}" maxlength="120"></label>
         <p class="mx-err" id="assocErr" hidden></p>
       </div>
-      <div class="mx-modal-f"><button class="ml-btn ghost" data-x>Cancelar</button><button class="ml-btn primary" id="assocGo"><span class="ml-ic">${I.link}</span>Asociar y crear hoja</button></div>
+      <div class="mx-modal-f"><button class="ml-btn ghost" data-x>Cancelar</button><button class="ml-btn primary" id="assocGo"><span class="ml-ic">${I.link}</span>${goLabel}</button></div>
     </div>`;
   document.body.appendChild(bd);
   const close = () => bd.remove();
@@ -379,21 +388,25 @@ async function openAssociate(r) {
     hint.textContent = st.exp.source === "capsule" ? "Fuente: cápsula. La tabla incluye las columnas de la cápsula para que la hoja sea autónoma."
       : sel.value === st.exp.app_id ? "Misma aplicación: la tabla se enlaza a la de origen por su clave única." : "Otra aplicación: la tabla incluye las columnas de origen para que la hoja sea autónoma.";
   };
-  if (!apps.length) { sel.innerHTML = `<option value="">No tienes aplicaciones</option>`; bd.querySelector("#assocGo").disabled = true; }
-  sel.addEventListener("change", syncHint); syncHint();
+  const go = bd.querySelector("#assocGo");
+  const syncGo = () => { go.disabled = !sel.value; };
+  if (!apps.length) sel.innerHTML = `<option value="">No tienes aplicaciones</option>`;
+  sel.addEventListener("change", () => { syncHint(); syncGo(); }); syncHint(); syncGo();
   bd.querySelector("#assocSheet").focus();
-  bd.querySelector("#assocGo").addEventListener("click", async (ev) => {
+  go.addEventListener("click", async (ev) => {
     const btn = ev.currentTarget, err = bd.querySelector("#assocErr");
+    if (!sel.value) return;
     btn.disabled = true; btn.lastChild.textContent = "Asociando…"; err.hidden = true;
     try {
       const res = await api.associateExperimentRun(ID, r.runId, { appId: sel.value, sheetTitle: bd.querySelector("#assocSheet").value.trim() });
+      if (onCap) { try { localStorage.setItem(`protheo.exp.app.${ID}`, sel.value); } catch { /* sin almacenamiento */ } }
       st.assoc = { ...res, runId: r.runId };
       close();
       killCharts();
       drawResult(document.getElementById("resultArea"));
     } catch (e2) {
       err.textContent = e2.message || String(e2); err.hidden = false;
-      btn.disabled = false; btn.lastChild.textContent = "Asociar y crear hoja";
+      btn.disabled = false; btn.lastChild.textContent = goLabel;
     }
   });
 }

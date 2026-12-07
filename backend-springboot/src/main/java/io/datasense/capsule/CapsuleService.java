@@ -11,6 +11,10 @@ import io.datasense.engine.FieldOverrides;
 import io.datasense.engine.Profiler;
 import io.datasense.engine.TableReader;
 import io.datasense.engine.TableStore;
+import io.datasense.engine.connect.ConnectionExecutor;
+import io.datasense.engine.connect.ConnectionExecutors;
+import io.datasense.engine.connect.Extraction;
+import io.datasense.engine.transform.DataTransform;
 import io.datasense.model.AppModels.AppOut;
 import io.datasense.model.AppModels.ColumnProfile;
 import io.datasense.repo.AppRepository;
@@ -50,11 +54,13 @@ public class CapsuleService {
     private final NotificationRepository notifications;
     private final AutomationService automation;
     private final ApplicationEventPublisher events;
+    private final ConnectionExecutors executors;
 
     public CapsuleService(CapsuleRepository repo, AppRepository apps, TableRepository tables, TableStore store,
                           FieldOverrideRepository overrides, ConnectionRepository connections, AccessService access,
                           UserRepository users, NotificationRepository notifications, @Lazy AutomationService automation,
-                          ApplicationEventPublisher events) {
+                          ApplicationEventPublisher events, ConnectionExecutors executors) {
+        this.executors = executors;
         this.repo = repo;
         this.apps = apps;
         this.tables = tables;
@@ -237,6 +243,77 @@ public class CapsuleService {
         return detail(u, id);
     }
 
+    /**
+     * Crea una cápsula extrayendo directamente de una conexión (Athena, SQL, S3, API…), sin pasar por una app.
+     * {@code params} son los mismos de la carga de una conexión: {table|query|key, database?, mode (all|partial|sample),
+     * limit?, transform?}. Se guardan (sin secretos) para que «Actualizar» vuelva a extraer igual.
+     */
+    public Map<String, Object> fromConnection(UserRecord u, String name, String connId, Map<String, Object> params, String description,
+                                              List<String> tags, String color, String visibility) {
+        if (!u.has(Permissions.CONNECTIONS))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Crear una cápsula desde una conexión requiere el permiso de conexiones.");
+        Map<String, Object> conn = connections.getRawFor(u.id(), connId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conexión no encontrada o no compartida contigo."));
+        Map<String, Object> p = cleanParams(params);
+        // Archivo web y REST traen un único recurso (la URL de la conexión): no piden tabla ni consulta.
+        boolean single = Set.of("webfile", "rest").contains(String.valueOf(conn.get("connector")));
+        if (!single && p.get("table") == null && p.get("query") == null && p.get("key") == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Elige la tabla, el archivo o escribe la consulta que se va a encapsular.");
+        String label = sourceLabel(conn, p);
+        if (name == null || name.isBlank()) {
+            String base = p.get("table") != null ? String.valueOf(p.get("table"))
+                    : p.get("key") != null ? stripExt(String.valueOf(p.get("key")).replaceAll("^.*/", ""))
+                    : String.valueOf(conn.get("name"));
+            name = base;
+        }
+        name = validName(name, null);
+        DataFrame df = extract(conn, p);
+        Map<String, Object> c = repo.create(name, description, joinTags(tags), color, u.id(), visibility, "connection", null, label);
+        String id = String.valueOf(c.get("id"));
+        try {
+            repo.setConnectionSource(id, connId, p, label);
+            repo.saveVersion(id, df, schema(df, null), "Extraída de la conexión «" + conn.get("name") + "»", u);
+        } catch (RuntimeException e) { repo.delete(id); throw e; }
+        return detail(u, id);
+    }
+
+    /** Extracción completa desde la conexión con sus transformaciones. Errores de la fuente → 400 legible. */
+    @SuppressWarnings("unchecked")
+    private DataFrame extract(Map<String, Object> conn, Map<String, Object> params) {
+        String connector = String.valueOf(conn.get("connector"));
+        ConnectionExecutor exec = executors.get(connector);
+        if (exec == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Conector no soportado: " + connector);
+        try {
+            DataTransform.Result r = Extraction.load(exec, (Map<String, Object>) conn.getOrDefault("config", Map.of()), params);
+            DataFrame df = r == null ? null : r.df();
+            if (df == null || df.columns().isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La extracción no devolvió columnas.");
+            return df;
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception e) {
+            String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se pudo extraer de «" + conn.get("name") + "»: " + m);
+        }
+    }
+
+    /** Solo los parámetros de extracción conocidos (nunca credenciales). */
+    private static Map<String, Object> cleanParams(Map<String, Object> in) {
+        Map<String, Object> p = new LinkedHashMap<>();
+        if (in == null) return p;
+        for (String k : List.of("table", "query", "key", "database", "mode", "limit", "transform", "sheet", "format", "path"))
+            if (in.get(k) != null && !String.valueOf(in.get(k)).isBlank()) p.put(k, in.get(k));
+        p.putIfAbsent("mode", "all");
+        return p;
+    }
+
+    /** «Athena › ventas.pedidos» o «PostgreSQL › consulta SQL» para mostrar el origen. */
+    private static String sourceLabel(Map<String, Object> conn, Map<String, Object> p) {
+        if (p.get("query") != null) return "consulta SQL";
+        if (p.get("key") != null) return String.valueOf(p.get("key"));
+        if (p.get("table") != null) return (p.get("database") != null ? p.get("database") + "." : "") + p.get("table");
+        return String.valueOf(conn.get("name"));
+    }
+
     /* ================================ actualizar ================================ */
 
     /**
@@ -247,6 +324,26 @@ public class CapsuleService {
         Map<String, Object> c = require(u, id, CapsuleRepository.EDIT);
         String name = String.valueOf(c.get("name"));
         try {
+            if ("connection".equals(c.get("source_kind"))) {
+                // Vuelve a extraer con los mismos parámetros. La conexión se usa con el acceso de su dueño (quien la
+                // encapsuló), así quien tiene permiso de editar la cápsula la actualiza sin ver las credenciales.
+                if (c.get("source_conn_id") == null)
+                    throw new IllegalStateException("La conexión de origen de «" + name + "» fue eliminada: sube un archivo o crea la cápsula de nuevo.");
+                String connId = String.valueOf(c.get("source_conn_id"));
+                Map<String, Object> conn = connections.getRawFor(String.valueOf(c.get("owner_id")), connId)
+                        .orElseThrow(() -> new IllegalStateException("El dueño de la cápsula ya no tiene acceso a la conexión de origen."));
+                DataFrame df = extract(conn, repo.sourceParams(id));
+                int v = repo.saveVersion(id, df, schema(df, null), message == null || message.isBlank() ? "Extraída de «" + conn.get("name") + "» (" + trigger + ")" : message, u);
+                int pushed = propagate ? propagate(id, df) : 0;
+                List<String> notes = new ArrayList<>(List.of("Extraída de la conexión «" + conn.get("name") + "»."));
+                if (pushed > 0) notes.add("Datos nuevos en " + pushed + " tabla(s) que la usan.");
+                events.publishEvent(new AutomationEvents.CapsuleRefreshed(id, name, "ok", String.join(" ", notes), v, df.rowCount(), trigger));
+                Map<String, Object> out = detail(u, id);
+                out.put("refreshed_version", v);
+                out.put("propagated", pushed);
+                out.put("notes", notes);
+                return out;
+            }
             if (!"table".equals(c.get("source_kind")) || c.get("source_app_id") == null)
                 throw new IllegalStateException("La cápsula «" + name + "» viene de un archivo: para actualizarla sube una versión nueva del archivo.");
             String appId = String.valueOf(c.get("source_app_id"));

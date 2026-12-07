@@ -9,6 +9,14 @@
 .cap-drawer svg, .cfg-modal svg, .cap-menu svg { width: 16px; height: 16px; }
 .cfg-hint svg { vertical-align: -3px; margin-right: 4px; stroke: currentColor; stroke-width: 1.7; fill: none; }
 
+/* Las secciones que dependen del origen (app, archivo, conexión) se ocultan con [hidden]; algunas usan display:grid
+   y le ganarían al atributo. */
+.cap-form [hidden] { display: none !important; }
+/* Las tres opciones de origen con la misma altura */
+.cap-src { align-items: stretch; }
+.cap-src label { display: flex; }
+.cap-src label > span { flex: 1; }
+
 /* Iconos de línea dentro de los bloques propios del módulo */
 .cap-card svg, .cap-drawer svg, .cap-menu svg, .cap-form svg, .cap-pill svg, .cfg-modal .q-btn svg {
   stroke: currentColor; stroke-width: 1.7; fill: none; flex: none; }
@@ -74,6 +82,9 @@
 .cap-kpis span { display: block; font-size: .72rem; color: var(--ds-muted); }
 .cap-kpis b { display: flex; align-items: center; gap: 6px; font-size: 1.05rem; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cap-kpis small { display: block; font-size: .7rem; color: var(--ds-muted); }
+/* «hace un momento» es más largo que una cifra: se deja partir en dos líneas en vez de cortarse */
+.cap-kpis b.cap-fresh { white-space: normal; font-size: .95rem; line-height: 1.25; align-items: flex-start; }
+.cap-kpis b.cap-fresh i { margin-top: 6px; }
 .cap-legend { display: flex; gap: 14px; margin-top: 8px; font-size: .74rem; color: var(--ds-muted); }
 .cap-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 .cap-legend i.txt { background: var(--cap-txt); } .cap-legend i.num { background: var(--cap-num); } .cap-legend i.date { background: var(--cap-date); }
@@ -210,6 +221,32 @@
 .cap-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .cap-lbl { display: block; font-size: .8rem; font-weight: 600; color: var(--ds-muted); margin-bottom: 6px; }
 .cap-src, .cap-visp { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cap-src { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.cap-src small { overflow-wrap: anywhere; }
+
+/* Origen «Desde una conexión»: selector, explorador por niveles, consulta propia y vista previa. */
+.cap-conn { display: flex; flex-direction: column; gap: 12px; }
+.cap-conn-tabs { display: flex; gap: 6px; }
+.cap-conn-tabs button { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--ds-border); background: var(--ds-surface); color: var(--ds-muted); font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; }
+.cap-conn-tabs button.on { border-color: rgba(var(--ds-a-rgb), .55); background: rgba(var(--ds-a-rgb), .07); color: var(--ds-text); }
+.cap-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: .78rem; color: var(--ds-muted); }
+.cap-crumbs button { border: 0; background: none; padding: 2px 4px; color: var(--ds-accent); font: inherit; font-weight: 600; cursor: pointer; }
+.cap-pick { list-style: none; margin: 0; padding: 4px; max-height: 190px; overflow: auto; border-radius: 12px; border: 1px solid var(--ds-border); background: var(--ds-surface-2); }
+.cap-pick li button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border: 0; border-radius: 8px; background: none; color: var(--ds-text); font: inherit; font-size: .84rem; text-align: left; cursor: pointer; }
+.cap-pick li button:hover { background: rgba(var(--ds-a-rgb), .08); }
+.cap-pick li button.on { background: rgba(var(--ds-a-rgb), .14); font-weight: 600; }
+.cap-pick li small { color: var(--ds-muted); font-size: .72rem; white-space: nowrap; }
+.cap-pick-empty { padding: 14px; text-align: center; color: var(--ds-muted); font-size: .82rem; }
+.cap-chosen { font-size: .8rem; color: var(--ds-muted); }
+.cap-chosen b { color: var(--ds-text); }
+.cap-form .cap-conn textarea { font-family: ui-monospace, Consolas, monospace; font-size: .82rem; }
+.cap-conn-prev .cap-table { max-height: 220px; }
+.cap-conn-prev .cap-table table { font-size: .74rem; }
+.cap-conn-prev .cap-table td, .cap-conn-prev .cap-table th { padding: 4px 8px; }
+.cap-conn-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cap-conn-row .cn-status { margin: 0; }
+.cap-form .cap-search { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--ds-border-2); background: var(--ds-surface-2); color: var(--ds-text); font: inherit; font-size: .85rem; }
+.cap-conn-none { padding: 14px; border-radius: 12px; border: 1px dashed var(--ds-border-2); background: var(--ds-surface-2); font-size: .84rem; }
 .cap-src label, .cap-visp label { position: relative; display: block; cursor: pointer; }
 .cap-src input, .cap-visp input, .cap-colors input { position: absolute; opacity: 0; pointer-events: none; }
 .cap-src span, .cap-visp span { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--ds-border); background: var(--ds-surface); color: var(--ds-text); transition: border-color .15s, background .15s; }

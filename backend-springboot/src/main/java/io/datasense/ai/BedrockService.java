@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.ProfileCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
@@ -75,6 +76,35 @@ public class BedrockService {
         return region;
     }
 
+    public String getProfile() {
+        return (profile == null || profile.isBlank()) ? "default" : profile;
+    }
+
+    private AwsCredentialsProvider provider() {
+        if (profile != null && !profile.isBlank() && !"default".equals(profile)) {
+            return ProfileCredentialsProvider.create(profile);
+        }
+        return DefaultCredentialsProvider.create();
+    }
+
+    /**
+     * Estado de las credenciales SIN llamar al modelo: solo intenta resolverlas.
+     * @return mapa {credentials: ok|missing|error, message}
+     */
+    public java.util.Map<String, Object> credentialsStatus() {
+        try {
+            provider().resolveCredentials();
+            return java.util.Map.of("credentials", "ok", "message", "Credenciales de AWS resueltas correctamente.");
+        } catch (Exception e) {
+            if (AwsCredentialErrors.isMissing(e)) {
+                return java.util.Map.of("credentials", "missing", "message", AwsCredentialErrors.IA_SIN_CREDENCIALES);
+            }
+            String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            return java.util.Map.of("credentials", "error", "message",
+                    "No se pudieron resolver las credenciales de AWS: " + (m.length() > 300 ? m.substring(0, 300) : m));
+        }
+    }
+
     /** Construye el cliente de forma perezosa (double-checked locking). */
     private BedrockRuntimeClient client() {
         BedrockRuntimeClient c = client;
@@ -82,13 +112,8 @@ public class BedrockService {
             synchronized (this) {
                 c = client;
                 if (c == null) {
-                    var builder = BedrockRuntimeClient.builder().region(Region.of(region));
-                    if (profile != null && !profile.isBlank() && !"default".equals(profile)) {
-                        builder.credentialsProvider(ProfileCredentialsProvider.create(profile));
-                    } else {
-                        builder.credentialsProvider(DefaultCredentialsProvider.create());
-                    }
-                    c = builder.build();
+                    c = BedrockRuntimeClient.builder().region(Region.of(region))
+                            .credentialsProvider(provider()).build();
                     client = c;
                 }
             }
@@ -133,6 +158,10 @@ public class BedrockService {
             }
             return AiResult.success(text);
         } catch (Exception e) {
+            if (AwsCredentialErrors.isMissing(e)) {
+                log.warn("Bedrock sin credenciales de AWS (perfil={}, región={}).", profile, region);
+                return AiResult.error(AwsCredentialErrors.IA_SIN_CREDENCIALES);
+            }
             log.error("Fallo al invocar Bedrock ({}): {}", modelId, e.getMessage(), e);
             return AiResult.error("No se pudo contactar al asistente de IA: " + e.getMessage());
         }
