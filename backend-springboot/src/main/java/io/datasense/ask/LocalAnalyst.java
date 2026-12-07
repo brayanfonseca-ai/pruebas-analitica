@@ -22,10 +22,38 @@ public class LocalAnalyst {
 
     private final AskService ask;
     private final CapsuleService capsules;
+    private final io.datasense.repo.TableRepository tables;
 
-    public LocalAnalyst(AskService ask, @Lazy CapsuleService capsules) {
+    public LocalAnalyst(AskService ask, @Lazy CapsuleService capsules, io.datasense.repo.TableRepository tables) {
         this.ask = ask;
         this.capsules = capsules;
+        this.tables = tables;
+    }
+
+    /**
+     * Hechos verificados de la app para anclar a un modelo generativo: las tablas con sus campos reales y, si la
+     * pregunta se puede calcular, la cifra exacta. El modelo no debe usar ningún campo ni número fuera de esto.
+     */
+    public String facts(String appId, String question) {
+        if (appId == null || appId.isBlank()) return "";
+        StringBuilder s = new StringBuilder();
+        try {
+            for (Map<String, Object> t : tables.listTables(appId).stream().limit(12).toList()) {
+                List<Map<String, Object>> cols = tables.listColumns(String.valueOf(t.get("id")));
+                s.append("• Tabla ").append(t.get("name")).append(": ")
+                 .append(String.join(", ", cols.stream().limit(40).map(c -> c.get("name") + " (" + c.get("logical_type") + ")").toList()))
+                 .append('\n');
+            }
+        } catch (RuntimeException ignored) { /* sin catálogo */ }
+        try {
+            Map<String, Object> r = ask.ask(appId, question);
+            if (Boolean.TRUE.equals(r.get("ok"))) {
+                s.append("\nCifra calculada por PROTHEO para la pregunta: ").append(r.get("answer"));
+                String table = table(r.get("result"));
+                if (!table.isEmpty()) s.append('\n').append(table);
+            }
+        } catch (RuntimeException ignored) { /* la pregunta no es una cifra */ }
+        return s.toString();
     }
 
     /** Nota corta que acompaña cada respuesta del motor local. */

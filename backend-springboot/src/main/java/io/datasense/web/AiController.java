@@ -260,7 +260,21 @@ public class AiController {
      * Nunca lanza: ante fallo del modelo devuelve {@code {ok:false, message, agent}} sin action.
      */
     private Map<String, Object> run(String system, String prefix, Map<String, Object> body, Mode mode) {
-        AiResult result = bedrock.converse(system + notesBlock(body), prefix + serialize(body));
+        String grounded = system + notesBlock(body);
+        if (mode == Mode.ANALIZAR) {
+            // Tablas, campos y la cifra exacta de PROTHEO: el analista no puede inventar campos ni números.
+            String appId = str(body == null ? null : body.get("appId"));
+            var attrs = (org.springframework.web.context.request.ServletRequestAttributes)
+                    org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+            var user = attrs == null ? null : io.datasense.auth.AccessService.current(attrs.getRequest());
+            var app = appId.isBlank() ? java.util.Optional.<io.datasense.model.AppModels.AppOut>empty() : apps.getApp(appId);
+            if (app.isPresent() && access.canSee(user, app.get())) {
+                String f = local.facts(appId, str(body.get("pregunta")));
+                if (!f.isBlank()) grounded += "\n\nHECHOS VERIFICADOS DE LA APP (junto con el contexto del tablero son tu única fuente; NUNCA menciones "
+                        + "campos, tablas ni cifras que no aparezcan aquí o en el contexto; si el dato no está, dilo):\n" + f;
+            }
+        }
+        AiResult result = bedrock.converse(grounded, prefix + serialize(body));
 
         Map<String, Object> out = new HashMap<>();
         out.put("agent", bedrock.getAgentName());

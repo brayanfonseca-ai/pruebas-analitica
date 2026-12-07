@@ -74,8 +74,21 @@ public final class AwsCredentialErrors {
             case MISSING -> CONEXION_SIN_CREDENCIALES;
             case EXPIRED -> "Los tokens de acceso de AWS de esta conexión vencieron. Renueva la sesión («aws sso login») o actualiza las claves.";
             case INVALID -> "Los tokens de acceso de AWS de esta conexión no son válidos. Revisa las claves configuradas.";
-            case DENIED -> "Los tokens de AWS de esta conexión no tienen permiso sobre ese recurso (base, tabla o bucket).";
+            case DENIED -> {
+                String action = deniedAction(t);
+                yield "El usuario de AWS de esta conexión no tiene permiso" + (action == null ? " sobre ese recurso (base, tabla o bucket)" : " «" + action + "»")
+                        + ". Pide al administrador de AWS que le agregue los permisos de Athena, Glue y S3.";
+            }
             default -> null;
         };
+    }
+
+    /** «athena:ListDatabases» a partir de «…not authorized to perform: athena:ListDatabases on…». */
+    static String deniedAction(Throwable t) {
+        for (Throwable c = t; c != null; c = c.getCause()) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("perform:\\s*([a-z0-9-]+:[A-Za-z0-9*]+)").matcher(String.valueOf(c.getMessage()));
+            if (m.find()) return m.group(1);
+        }
+        return null;
     }
 }

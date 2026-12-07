@@ -33,8 +33,21 @@ Un asistente conversacional flotante (botón ✦) integrado en los módulos, imp
   `local: true` y el agente reporta `brain: "Motor local de PROTHEO"`. Estas respuestas no se guardan en la base de
   conocimiento. Modelar y Diseñar necesitan el modelo y solo muestran el mensaje.
 
+- **Permisos de Athena**: si las credenciales existen pero IAM niega la acción, la conexión dice qué permiso falta
+  (p. ej. «no tiene permiso «athena:ListDatabases»…»), con `AwsCredentialErrors.deniedAction`.
+
 ## Prompts (personas)
 Los system prompts son **conversacionales y abiertos pero anclados a datos**: saludan breve, responden lo que se pregunta, no vuelcan estructura enlatada, no inventan cifras, y distinguen cada medida por su nombre.
+
+## Datos verificados (anclaje)
+Los modelos pequeños (Nova Micro) inventaban campos y totales. Para evitarlo:
+- **Analista** (`/ai/analizar`): antes de llamar a Bedrock, `LocalAnalyst.facts(appId, pregunta)` añade al prompt las
+  tablas con su número real de filas, los campos reales con su tipo y, si el intérprete de PROTHEO entiende la
+  pregunta, la cifra ya calculada. El modelo solo redacta.
+- **Agentes**: si el agente tiene «Preguntar a los datos», PROTHEO calcula la pregunta con `AskService` y la pone en
+  el prompt como dato exacto. Si la respuesta copia el encabezado, se quita antes de mostrarla.
+- **Herramienta «registros»**: ignora los campos que son expresiones (`count(*)`) y, si un campo no existe, reintenta
+  con todas las columnas. Así siempre devuelve el total real en lugar de fallar.
 
 ## Archivos
 `frontend/js/estrellita.js`, `frontend/css/estrellita.css`,

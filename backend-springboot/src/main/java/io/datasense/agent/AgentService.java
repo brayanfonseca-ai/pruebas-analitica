@@ -48,7 +48,7 @@ public class AgentService {
                     "{\"tool\": \"preguntar\", \"input\": \"pregunta en español, p. ej. ventas netas por región\"}"),
             new Tool("que_cambio", "Qué cambió y por qué", "delta", "Compara el último periodo con el anterior y dice qué segmentos explican el cambio.",
                     "{\"tool\": \"que_cambio\", \"measure\": \"nombre de una medida maestra o expresión SQL\"}"),
-            new Tool("registros", "Buscar registros", "rows", "Trae filas que cumplen filtros o una condición (máx. 50).",
+            new Tool("registros", "Buscar registros", "rows", "Trae filas que cumplen filtros o una condición (máx. 50). No sirve para contar, sumar ni promediar: para cifras usa «preguntar».",
                     "{\"tool\": \"registros\", \"filters\": {\"CAMPO\": [\"valor\"]}, \"where\": \"[campo] > 10\", \"fields\": \"c1, c2\", \"limit\": 20}"),
             new Tool("simular", "¿Qué pasaría si…?", "sim", "Simula un cambio (subir un precio un 10 %, quitar un canal) y compara antes y después.",
                     "{\"tool\": \"simular\", \"measure\": \"medida\", \"field\": \"campo a cambiar\", \"op\": \"pct|add|set\", \"value\": \"10\", \"filters\": {\"CAMPO\": [\"valor\"]}}"),
@@ -305,6 +305,22 @@ public class AgentService {
                 if (!ctx.isBlank()) sys.append("\n\nDiccionario de datos:\n").append(clip(ctx, 3500));
             } catch (RuntimeException ignored) {}
         }
+        // Cifra ya calculada por el intérprete de PROTHEO para esta misma pregunta: ancla al modelo en un dato exacto
+        // (los modelos pequeños a veces eligen mal la herramienta y terminan sin cifra).
+        if (appId != null && tools.contains("preguntar")) {
+            try {
+                Map<String, Object> pre = ask.ask(appId, message);
+                if (Boolean.TRUE.equals(pre.get("ok"))) {
+                    Map<String, Object> pseudo = new LinkedHashMap<>();
+                    pseudo.put("tool", "preguntar");
+                    pseudo.put("input", message);
+                    String res = runTool(u, appId, "preguntar", pseudo, pii);
+                    sys.append("\n\nDATO YA CALCULADO por PROTHEO para esta pregunta (es exacto). Si responde lo que piden, contesta con esa cifra "
+                            + "en tus propias palabras; NO copies este encabezado ni digas «dato ya calculado». Si piden otra cosa, usa las herramientas:\n")
+                       .append(clip(res, 2500));
+                }
+            } catch (Exception ignored) { /* si no se puede precalcular, el agente usa sus herramientas */ }
+        }
         if (tools.contains("capsulas")) {
             List<Map<String, Object>> caps = capsules.list(u);
             sys.append("\n\nCápsulas que puedes analizar con la herramienta «capsulas»");
@@ -321,7 +337,8 @@ public class AgentService {
             for (String id : tools) TOOLS.stream().filter(x -> x.id().equals(id)).findFirst().ifPresent(x -> sys.append("· ").append(x.description()).append("\n  HERRAMIENTA: ").append(x.usage()).append('\n'));
             sys.append("Recibirás el resultado y podrás seguir (máximo ").append(maxSteps).append(" herramientas). Cuando tengas la respuesta final, escríbela sin la palabra HERRAMIENTA.");
             sys.append("\nREGLA: antes de dar una cifra, una lista de medidas o un dato de la aplicación, consúltalo con una herramienta en este turno "
-                    + "(el diccionario y el conocimiento previo son contexto, no la fuente de la cifra). Tu PRIMERA respuesta a una pregunta sobre datos debe ser una línea HERRAMIENTA.");
+                    + "(el diccionario y el conocimiento previo son contexto, no la fuente de la cifra). Tu PRIMERA respuesta a una pregunta sobre datos debe ser una línea HERRAMIENTA, "
+                    + "salvo que el DATO YA CALCULADO por PROTHEO responda exactamente la pregunta: entonces responde directo con esa cifra.");
         }
         if (!kbHits.isEmpty()) {
             sys.append("\n\nConocimiento previo de esta persona (úsalo si sirve y cítalo como [K1], [K2]…):\n");
@@ -383,7 +400,8 @@ public class AgentService {
                         + "o di claramente que no pudiste obtener ese dato.");
                 continue;
             }
-            answer = txt.replaceAll("(?s)HERRAMIENTA\\s*:\\s*\\{.*?\\}", "").trim();
+            answer = txt.replaceAll("(?s)HERRAMIENTA\\s*:\\s*\\{.*?\\}", "")
+                    .replaceAll("(?im)^\\s*DATO YA CALCULADO[^\\n]*\\n*", "").trim();
             break;
         }
         if (answer == null && error == null) answer = "No llegué a una respuesta final con los pasos permitidos. Prueba con una pregunta más concreta o sube el límite de pasos.";
@@ -473,9 +491,20 @@ public class AgentService {
                 Map<String, Object> q = new LinkedHashMap<>();
                 if (call.get("filters") != null) q.put("selections", call.get("filters"));
                 if (call.get("where") != null) q.put("where", call.get("where"));
-                if (call.get("fields") != null) q.put("fields", Arrays.stream(str(call.get("fields")).split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList());
-                q.put("limit", Math.min(50, call.get("limit") == null ? 20 : (int) Double.parseDouble(str(call.get("limit")))));
-                Map<String, Object> r = insights.rows(app, q);
+                // Los modelos pequeños a veces piden «count(*)» u otras expresiones como campo: se descartan (el total ya viene en la respuesta).
+                if (call.get("fields") != null) {
+                    List<String> fs = Arrays.stream(str(call.get("fields")).split(",")).map(String::trim).filter(s -> !s.isEmpty() && !s.matches(".*[()*].*")).toList();
+                    if (!fs.isEmpty()) q.put("fields", fs);
+                }
+                int limit = 20;
+                try { if (call.get("limit") != null) limit = (int) Double.parseDouble(str(call.get("limit"))); } catch (NumberFormatException ignored) {}
+                q.put("limit", Math.max(1, Math.min(50, limit)));
+                Map<String, Object> r;
+                try { r = insights.rows(app, q); }
+                catch (RuntimeException e) {
+                    if (q.remove("fields") == null) throw e;
+                    r = insights.rows(app, q); // campos inexistentes: se reintenta con todas las columnas
+                }
                 List<Object> cols = r.get("columns") instanceof List<?> c ? (List<Object>) c : List.of();
                 List<Object> rows = r.get("rows") instanceof List<?> rr ? (List<Object>) rr : List.of();
                 if (pii) rows = maskRows(cols, rows);
