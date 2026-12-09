@@ -138,8 +138,8 @@ function body() {
   if (!st.caps.length) return bar(list) + `<div class="cfg-card cn-empty">
       <div class="cn-empty-ic">${svg("capsule")}</div>
       <h3>Aún no tienes cápsulas</h3>
-      <p>Toma una tabla ya preparada de una app, un archivo CSV o Excel, o una tabla de una conexión (Athena, SQL, S3…), y encapsúlala. Queda comprimida y versionada, y otras apps la cargan con una línea:</p>
-      <code class="cap-inline">LOAD * FROM [capsule://Ventas 2026];</code>
+      <p>Una cápsula guarda una tabla lista para usar: desde una de tus apps, un archivo Excel o CSV, o una conexión como Athena.
+        Después puedes analizarla, compartirla y usarla en cualquier app sin volver a prepararla.</p>
       ${canCreate ? `<button type="button" class="q-btn primary" id="capNew2">+ Crear mi primera cápsula</button>` : `<p class="cfg-muted">Cuando alguien comparta una cápsula contigo aparecerá aquí.</p>`}
     </div>`;
   if (!list.length) return bar(list) + `<div class="cfg-card cn-empty"><p>Ninguna cápsula coincide con el filtro.</p></div>`;

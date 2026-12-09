@@ -53,7 +53,6 @@
 .cap-dna.empty { height: auto; font-size: .7rem; color: var(--ds-muted); }
 
 /* Línea de script en el estado vacío */
-.cap-inline { display: inline-block; margin: 0 0 10px; padding: 7px 12px; border-radius: 10px; font-size: .82rem; background: var(--ds-surface-2); border: 1px solid var(--ds-border); color: var(--ds-accent); }
 
 /* ============================ Panel de detalle ============================ */
 .cap-drawer-bd { position: fixed; inset: 0; z-index: 900; background: rgba(4, 6, 15, .4); animation: capFade .2s ease both; }
