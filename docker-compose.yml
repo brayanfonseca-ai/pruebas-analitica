@@ -68,6 +68,9 @@ services:
       DATASENSE_AI_PROFILE: ${DATASENSE_AI_PROFILE:-default}
       # Máximo de filas por extracción desde una conexión (apps, cápsulas, script de carga).
       DATASENSE_CONN_MAX_ROWS: ${DATASENSE_CONN_MAX_ROWS:-200000}
+      # Producción: administrador inicial (sin cuentas de demostración). Vacías = se crean admin/editor/viewer de demo.
+      DATASENSE_ADMIN_EMAIL: ${DATASENSE_ADMIN_EMAIL:-}
+      DATASENSE_ADMIN_PASSWORD: ${DATASENSE_ADMIN_PASSWORD:-}
       # Alternativa a un perfil: claves en .env. Vacías = ausentes (el SDK de AWS v2 trata una clave en blanco
       # como no definida y pasa al siguiente proveedor de la cadena, p. ej. el perfil de ~/.aws).
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
