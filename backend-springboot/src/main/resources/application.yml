@@ -27,6 +27,9 @@ datasense:
   # Conexiones de datos reales (S3, Athena, JDBC, HTTP). Límites configurables.
   connections:
     row-limit: ${DATASENSE_CONN_ROW_LIMIT:1000}
+    # Máximo de filas por extracción (cargas en una app, cápsulas, script de carga). Más filas tardan demasiado y
+    # saturan la memoria: se avisa antes de descargar para que la persona filtre por periodo.
+    max-rows: ${DATASENSE_CONN_MAX_ROWS:200000}
     athena-timeout: ${DATASENSE_ATHENA_TIMEOUT:30}
   # Asistente de IA ("estrellita"). Nova Micro SOLO via inference profile en us-east-2.
   # Credenciales via DefaultCredentialsProvider (~/.aws); NUNCA hardcodear claves.

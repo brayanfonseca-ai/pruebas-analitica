@@ -7,6 +7,7 @@ import io.datasense.auth.UserRepository;
 import io.datasense.engine.DataFrame;
 import io.datasense.engine.connect.ConnectionExecutor;
 import io.datasense.engine.connect.ConnectionExecutors;
+import io.datasense.engine.connect.Extraction;
 import io.datasense.engine.connect.LoadScripts;
 import io.datasense.engine.transform.DataTransform;
 import io.datasense.engine.transform.RowExpression;
@@ -18,9 +19,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -188,6 +191,8 @@ public class GlobalConnectionController {
         rawParams.put("maxRows", PREVIEW_ROWS);
         long t0 = System.currentTimeMillis();
         try {
+            // Antes de la muestra: si la extracción completa supera el máximo, se avisa ya (sin esperar a «Cargar»).
+            long total = Extraction.check(exec, config, scriptParams);
             DataFrame raw = exec.load(config, rawParams);
             if (raw == null || raw.columns().isEmpty()) return Map.of("ok", false, "message", "La consulta no devolvió columnas.");
             List<List<String>> rows = new ArrayList<>();
@@ -195,7 +200,11 @@ public class GlobalConnectionController {
             DataFrame sample = new DataFrame(raw.columns(), rows);
             Map<String, Object> out = transformed(conn, config, scriptParams, sample);
             out.put("elapsedMs", System.currentTimeMillis() - t0);
-            out.put("message", "Extracción validada: " + raw.columns().size() + " columnas; muestra de " + rows.size() + " filas.");
+            out.put("total_rows", total);
+            out.put("max_rows", Extraction.maxRows());
+            out.put("message", "Extracción validada: " + raw.columns().size() + " columnas"
+                    + (total >= 0 ? "; trae " + NumberFormat.getIntegerInstance(Locale.forLanguageTag("es-CO")).format(total) + " filas" : "")
+                    + "; muestra de " + rows.size() + " filas.");
             return out;
         } catch (Exception e) {
             return Map.of("ok", false, "message", ConnectionController.message(e));

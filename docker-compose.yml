@@ -66,6 +66,8 @@ services:
       DATASENSE_DB_PASSWORD: ${APP_DB_PASSWORD}
       DATASENSE_AI_REGION: ${DATASENSE_AI_REGION:-us-east-2}
       DATASENSE_AI_PROFILE: ${DATASENSE_AI_PROFILE:-default}
+      # Máximo de filas por extracción desde una conexión (apps, cápsulas, script de carga).
+      DATASENSE_CONN_MAX_ROWS: ${DATASENSE_CONN_MAX_ROWS:-200000}
       # Alternativa a un perfil: claves en .env. Vacías = ausentes (el SDK de AWS v2 trata una clave en blanco
       # como no definida y pasa al siguiente proveedor de la cadena, p. ej. el perfil de ~/.aws).
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}

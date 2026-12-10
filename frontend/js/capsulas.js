@@ -652,7 +652,7 @@ function connectionSource(box, onChange) {
       else cn.prev = r;
     } catch (e) { cn.prevErr = e.message; }
     cn.prevBusy = false;
-    drawPrev(); syncValidate();
+    drawPrev(); syncValidate(); onChange();
   }
 
   const isSel = (name) => !!cn.sel && cn.sel.table === name || (!!cn.sel && cn.sel.key === name);
@@ -720,7 +720,7 @@ function connectionSource(box, onChange) {
             ${cn.mode === "partial" ? `<label>Número de filas<input id="ncLimit" inputmode="numeric" value="${esc(cn.limit)}"/></label>` : ""}
           </div>` : ""}`}
       <div class="cap-conn-row"><button type="button" class="q-btn" id="ncValidate" disabled>Validar extracción</button>
-        <span class="cfg-hint" style="margin:0">Trae una muestra de hasta 50 filas para comprobar que se lee bien.</span></div>
+        <span class="cfg-hint" style="margin:0">Cuenta las filas y trae una muestra de 50 para comprobar que se lee bien.</span></div>
       <div class="cap-conn-prev" id="ncPrev"></div>`;
     box.querySelector("#ncConnSel").addEventListener("change", (e) => {
       Object.assign(cn, { id: e.target.value, db: "", level: "", items: null, browseErr: "", q: "", sel: null, query: "", tab: "browse", prev: null, prevErr: "" });
@@ -749,7 +749,8 @@ function connectionSource(box, onChange) {
     drawPrev(); syncValidate();
   }
 
-  return { open() { if (!cn.list) { draw(); loadList(); } }, params, connectionId: () => cn.id, suggestName };
+  // «Validar» falló (p. ej. la tabla supera el máximo de filas por extracción): no se puede encapsular así.
+  return { open() { if (!cn.list) { draw(); loadList(); } }, params, connectionId: () => cn.id, suggestName, blocked: () => !!cn.prevErr };
 }
 
 function newCapsule() {
@@ -781,7 +782,7 @@ function newCapsule() {
   /** «Encapsular» solo se habilita cuando hay algo válido que encapsular (una tabla elegida o un archivo). */
   const syncOk = () => {
     const s = f.elements.src.value;
-    okBtn.disabled = s === "file" ? !f.elements.file.files[0] : s === "connection" ? !(conn && conn.params()) : !tblSel.value;
+    okBtn.disabled = s === "file" ? !f.elements.file.files[0] : s === "connection" ? !(conn && conn.params() && !conn.blocked()) : !tblSel.value;
     // Al elegir otra tabla u objeto de la conexión, el nombre sugerido la sigue mientras la persona no lo haya cambiado.
     if (s === "connection" && conn && !f.elements.name.dataset.touched) f.elements.name.value = conn.suggestName();
   };

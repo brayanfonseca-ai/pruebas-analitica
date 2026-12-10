@@ -17,7 +17,9 @@ public class ConnectionExecutors {
 
     private final Map<String, ConnectionExecutor> registry = new LinkedHashMap<>();
 
-    public ConnectionExecutors(S3Executor s3, AthenaExecutor athena) {
+    public ConnectionExecutors(S3Executor s3, AthenaExecutor athena,
+                               @org.springframework.beans.factory.annotation.Value("${datasense.connections.max-rows:200000}") long maxRows) {
+        Extraction.maxRows(maxRows);
         register(s3);
         register(athena);
 

@@ -203,7 +203,7 @@ export const platformTools: ContextTool[] = [
   {
     name: "preview_connection",
     title: "Validar extraccion (vista previa)",
-    description: "Valida la extraccion: trae una muestra REAL (max 50 filas, todas las columnas en 'raw') SIN cargarla, le aplica 'transform' y devuelve {raw, columns, rows (transformadas), nulls por columna, warnings, transformError?, sql, script}. Errores reales de la fuente en {ok:false,message}. POST /api/v1/connections/{connId}/preview.",
+    description: "Valida la extraccion: trae una muestra REAL (max 50 filas, todas las columnas en 'raw') SIN cargarla, le aplica 'transform' y devuelve {raw, columns, rows (transformadas), nulls por columna, warnings, transformError?, sql, script, total_rows (filas de la extraccion completa con mode=all en Athena/SQL; -1 si no se cuenta), max_rows (maximo por extraccion)}. Si la extraccion supera max_rows (200.000 por defecto) responde {ok:false,message} sin descargar: usa mode=partial o una query que filtre un periodo. Errores reales de la fuente en {ok:false,message}. POST /api/v1/connections/{connId}/preview.",
     inputShape: { connId: id("Id de la conexion."), ...EXTRACTION },
     handler: async (a) => toToolText(await post(`/api/v1/connections/${E(a.connId)}/preview`, pick(a, EXTRACTION_KEYS))),
   },
@@ -231,7 +231,7 @@ export const platformTools: ContextTool[] = [
   {
     name: "load_connection",
     title: "Cargar datos desde una conexion",
-    description: "Trae datos de una conexion (de cualquier app), aplica 'transform' (quitar/renombrar columnas, tipos, limpieza de nulos, calculadas, filtro, duplicados) y los materializa como tabla del modelo de 'appId'. mode: all (todo) | partial (primeras 'limit') | sample (aleatorias 'limit'). Reemplaza la tabla si existe; el script auto-generado queda con LIB CONNECT + LOAD + SQL y run_script re-extrae con las mismas transformaciones. Devuelve {ok, message, table, rowsExtracted, warnings?, replaced, script}. POST /api/v1/apps/{appId}/connections/{connId}/load.",
+    description: "Trae datos de una conexion (de cualquier app), aplica 'transform' (quitar/renombrar columnas, tipos, limpieza de nulos, calculadas, filtro, duplicados) y los materializa como tabla del modelo de 'appId'. mode: all (todo) | partial (primeras 'limit') | sample (aleatorias 'limit'). Maximo por extraccion: 200.000 filas (DATASENSE_CONN_MAX_ROWS); con mode=all se cuentan antes en el origen y, si se pasan, responde {ok:false,message} sin descargar (filtra un periodo con query o usa partial). Reemplaza la tabla si existe; el script auto-generado queda con LIB CONNECT + LOAD + SQL y run_script re-extrae con las mismas transformaciones. Devuelve {ok, message, table, rowsExtracted, warnings?, replaced, script}. POST /api/v1/apps/{appId}/connections/{connId}/load.",
     inputShape: { ...appId, connId: id("Id de la conexion."), ...EXTRACTION },
     handler: async (a) => toToolText(await post(`${A(a.appId)}/connections/${E(a.connId)}/load`, pick(a, EXTRACTION_KEYS))),
   },
@@ -1563,6 +1563,7 @@ export const platformTools: ContextTool[] = [
       "{connectionId (list_connections / list_all_connections), params: {table | query | key, database? (Athena), mode? (all | partial), limit? (con partial), transform?}, " +
       "name? (único, 2-80 caracteres; por defecto la tabla o el archivo), description?, tags?, color? (#rrggbb), visibility? (private | org)}. " +
       "Usa table+database para Athena, table (esquema.tabla) o query para SQL, key para S3; webfile y rest no piden params. Explora antes con browse_connection y valida con preview_connection. " +
+      "Maximo 200.000 filas por extraccion (DATASENSE_CONN_MAX_ROWS): con mode=all se cuentan antes y una tabla mas grande devuelve error 400 legible sin descargar; filtra un periodo con query o usa mode=partial. " +
       "Requiere capsules:create y poder usar conexiones. Los errores de la fuente (credenciales AWS, SQL) vuelven como error 400 legible. POST /api/v1/capsules/from-connection.",
     inputShape: {
       connectionId: id("Id de la conexión."),

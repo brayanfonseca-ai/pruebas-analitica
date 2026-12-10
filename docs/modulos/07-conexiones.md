@@ -8,8 +8,13 @@ Conectar a fuentes externas y traer datos de verdad. Catálogo amplio de conecto
 - **Conexiones realizadas** (panel *Añadir datos* del Editor de carga): es el stack de TODAS las conexiones creadas, en cualquier aplicación o desde el hub. Cada tarjeta muestra el conector, un resumen (base · workgroup · región, bucket, host…) y la app donde se creó. Al crear una conexión nueva aparece aquí y se abre su selector de datos.
 - **Selector de datos** (ventana emergente casi a pantalla completa al pulsar una conexión, estilo Power Query):
   1. **Explorador**: bases de datos y tablas con su número de campos (Athena), tablas/vistas (JDBC) o archivos CSV/Excel (S3), con buscador.
-  2. **Extracción**: desplegable **Todo** (sin límite) · **Parcial** (primeras N filas) · **Muestra aleatoria** (N filas al azar), con la **cantidad** libre. Consulta SQL propia opcional (sección plegable).
-  3. **Validar extracción**: trae una muestra REAL de 50 filas sin cargarla; los errores de la fuente se muestran tal cual (p. ej. `TABLE_NOT_FOUND`).
+  2. **Extracción**: desplegable **Todo** · **Parcial** (primeras N filas) · **Muestra aleatoria** (N filas al azar), con la **cantidad** libre. Consulta SQL propia opcional (sección plegable).
+     **Máximo por extracción: 200.000 filas** (`DATASENSE_CONN_MAX_ROWS` en `.env`). Con **Todo**, Athena y las bases SQL
+     cuentan antes las filas (`SELECT count(*) FROM (…)`, segundos); si se pasan, se avisa sin descargar nada y hay que
+     elegir **Parcial** o una consulta que traiga un periodo (p. ej. un año o un mes) o los datos agrupados. Motivo:
+     una tabla de millones de filas tarda horas en bajar (≈ 180 MB por millón de filas con 18 columnas) y no cabe en
+     la memoria del servidor. Aplica igual a las cargas en una app, a las cápsulas y al script de carga (`Extraction`).
+  3. **Validar extracción**: cuenta las filas de la extracción completa y trae una muestra REAL de 50 filas sin cargarla; los errores de la fuente se muestran tal cual (p. ej. `TABLE_NOT_FOUND`).
   4. Cuatro entornos sobre la misma extracción:
      - **Vista previa**: la muestra ya transformada. En el encabezado de cada columna: **check para incluirla o quitarla**, **nombre editable** y **tipo** (Automático, Texto, Entero, Decimal, Fecha). Las columnas quitadas quedan como chips para volver a incluirlas; se marca cuántos vacíos tiene cada columna.
      - **Transformar**: tabla de columnas con incluir, nombre, tipo, texto (recortar, MAYÚSCULAS, minúsculas), vacíos (conservar, quitar filas, reemplazar por un valor); **columnas calculadas** con expresión (`[A] + [B]`, `[Nombre] & ' ' & [Apellido]`, `If(…)`, `Round(…)`, `Year(…)`…, con botones para insertar campos y funciones); **filtro de filas**; **quitar duplicados**; y **Pasos aplicados** (cada paso se deshace con ✕).

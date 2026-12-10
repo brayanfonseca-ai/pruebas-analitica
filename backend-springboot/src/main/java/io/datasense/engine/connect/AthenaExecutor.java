@@ -25,6 +25,21 @@ import software.amazon.awssdk.services.athena.model.ResultConfiguration;
 import software.amazon.awssdk.services.athena.model.Row;
 import software.amazon.awssdk.services.athena.model.StartQueryExecutionRequest;
 
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -96,7 +111,56 @@ public class AthenaExecutor implements ConnectionExecutor {
                 String reason = r.queryExecution().status().stateChangeReason();
                 throw new IllegalStateException("Athena " + state + (reason == null ? "" : ": " + reason));
             }
-            return readResults(athena, execId, maxRows(p));
+            int max = maxRows(p);
+            // Carga completa: el CSV que Athena deja en S3 baja ~7 veces más rápido que paginar de a 1000 filas.
+            // La vista previa (max > 0) trae pocas filas: una sola página basta.
+            if (max == 0) {
+                DataFrame df = fromS3(config, athena, execId);
+                if (df != null) return df;
+            }
+            return readResults(athena, execId, max);
+        }
+    }
+
+    /**
+     * Lee el resultado desde el CSV que Athena escribió en el bucket de resultados del workgroup. {@code null} si la
+     * credencial no puede leerlo (403/404): entonces se pagina con GetQueryResults.
+     */
+    private DataFrame fromS3(Map<String, Object> config, AthenaClient athena, String execId) throws IOException {
+        GetQueryExecutionResponse q = athena.getQueryExecution(GetQueryExecutionRequest.builder().queryExecutionId(execId).build());
+        String loc = q.queryExecution().resultConfiguration() == null ? "" : AwsSupport.str(q.queryExecution().resultConfiguration().outputLocation());
+        if (!loc.startsWith("s3://")) return null;
+        URI u = URI.create(loc);
+        try (S3Client s3 = S3Client.builder().region(Region.of(AwsSupport.region(config))).credentialsProvider(AwsSupport.credentials(config)).build();
+             ResponseInputStream<GetObjectResponse> in = s3.getObject(GetObjectRequest.builder().bucket(u.getHost()).key(u.getPath().replaceFirst("^/", "")).build());
+             CSVParser parser = CSVFormat.DEFAULT.parse(new InputStreamReader(new BufferedInputStream(in, 1 << 16), StandardCharsets.UTF_8))) {
+            List<String> columns = null;
+            List<List<String>> rows = new ArrayList<>();
+            for (CSVRecord rec : parser) {
+                List<String> values = new ArrayList<>(rec.size());
+                // Athena escribe los nulos como campo vacío: igual que GetQueryResults, quedan en null.
+                for (int i = 0; i < rec.size(); i++) { String v = rec.get(i); values.add(v.isEmpty() ? null : v); }
+                if (columns == null) columns = values;
+                else rows.add(values);
+            }
+            return columns == null ? null : new DataFrame(columns, rows);
+        } catch (S3Exception e) {
+            if (e.statusCode() == 403 || e.statusCode() == 404) return null;
+            throw e;
+        }
+    }
+
+    /** {@code SELECT count(*) FROM (consulta de la extracción) t} en Athena: tarda segundos y no descarga filas. */
+    @Override
+    public long count(Map<String, Object> config, Map<String, Object> params) {
+        String sql = LoadScripts.sqlFor("athena", config, params == null ? Map.of() : params);
+        if (sql.isBlank()) return -1;
+        try (AthenaClient athena = client(config)) {
+            String execId = startQuery(athena, config, "SELECT count(*) FROM (" + sql + ") t");
+            if (waitFor(athena, execId, timeoutMs(config)) != QueryExecutionState.SUCCEEDED) return -1;
+            List<Row> rows = athena.getQueryResults(GetQueryResultsRequest.builder().queryExecutionId(execId).maxResults(2).build())
+                    .resultSet().rows();
+            return rows.size() > 1 ? Long.parseLong(rows.get(1).data().get(0).varCharValue()) : 0;
         }
     }
 

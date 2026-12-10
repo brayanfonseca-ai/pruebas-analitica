@@ -121,6 +121,18 @@ public class JdbcExecutor implements ConnectionExecutor {
         }
     }
 
+    /** {@code SELECT COUNT(*) FROM (consulta de la extracción) t}: cuántas filas traería, sin traerlas. */
+    @Override
+    public long count(Map<String, Object> config, Map<String, Object> params) throws Exception {
+        String sql = LoadScripts.sqlFor(connector, config, params == null ? Map.of() : params);
+        if (sql.isBlank()) return -1;
+        try (Connection c = open(config);
+             Statement st = c.createStatement();
+             ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM (" + sql + ") t")) {
+            return rs.next() ? rs.getLong(1) : 0;
+        }
+    }
+
     /** Lista tablas y vistas (esquema.tabla) vía DatabaseMetaData; máx. 1000. */
     @Override
     public Map<String, Object> browse(Map<String, Object> config, Map<String, Object> params) throws Exception {

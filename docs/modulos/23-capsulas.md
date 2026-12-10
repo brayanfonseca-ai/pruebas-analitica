@@ -19,8 +19,10 @@ muchas apps, y quien la crea decide quién puede verla.
   Redshift), un archivo CSV/Excel de S3, un archivo web o una API REST, sin pasar por ninguna app. Solo aparece si
   tienes el permiso «Crear y usar conexiones». Se elige la conexión (propia o compartida contigo), se explora **base ›
   tabla** (u objeto de S3) o se escribe una **consulta SQL propia**, y se decide si extraer **todas las filas** o solo
-  **las primeras N**. **Validar extracción** trae una muestra de hasta 50 filas para comprobar que se lee bien;
-  **Encapsular** se habilita en cuanto hay una tabla, un archivo o una consulta elegidos. Si la fuente falla (por
+  **las primeras N** (máximo 200.000 filas por extracción, ver 07-conexiones). **Validar extracción** cuenta las filas
+  y trae una muestra de hasta 50 para comprobar que se lee bien; si la tabla supera el máximo, lo dice y **Encapsular**
+  queda deshabilitado hasta cambiar la extracción. **Encapsular** se habilita en cuanto hay una tabla, un archivo o una
+  consulta elegidos. Si la fuente falla (por
   ejemplo, credenciales AWS sin configurar), el modal muestra el mensaje de la fuente. Si no tienes conexiones, el modal
   enlaza a **Conexiones** para crear una.
 

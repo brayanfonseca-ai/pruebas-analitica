@@ -34,6 +34,14 @@ public interface ConnectionExecutor {
     String type();
 
     /**
+     * Filas que traería la extracción (con su modo y límite) sin traerlas, para frenar a tiempo las tablas que
+     * superan el máximo por extracción. {@code -1} si el conector no sabe contarlas por adelantado.
+     */
+    default long count(Map<String, Object> config, Map<String, Object> params) throws Exception {
+        return -1;
+    }
+
+    /**
      * Explora los objetos disponibles (bases de datos, tablas, archivos) para el
      * selector de datos. Devuelve {@code {level, items:[{name, type, ...}]}}. Los
      * conectores sin exploración lanzan {@link UnsupportedOperationException}.
