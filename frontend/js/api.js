@@ -344,6 +344,45 @@ export const createCollection = (collection) =>
   request("/collections", { method: "POST", body: collection });
 export const deleteCollection = (id) =>
   request(`/collections/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const getCollection = (id) => request(`/collections/${encodeURIComponent(id)}`);
+export const updateCollection = (id, patch) =>
+  request(`/collections/${encodeURIComponent(id)}`, { method: "PUT", body: patch });
+export const addCollectionItem = (id, appId) =>
+  request(`/collections/${encodeURIComponent(id)}/items`, { method: "POST", body: { app_id: appId } });
+export const removeCollectionItem = (id, appId) =>
+  request(`/collections/${encodeURIComponent(id)}/items/${encodeURIComponent(appId)}`, { method: "DELETE" });
+
+/* ----------------------- Grupos de usuarios (administradores) ----------------------- */
+export const listGroups = () => request("/users/groups");
+export const createGroup = (group) => request("/users/groups", { method: "POST", body: group });
+export const getGroup = (id) => request(`/users/groups/${encodeURIComponent(id)}`);
+export const updateGroup = (id, patch) => request(`/users/groups/${encodeURIComponent(id)}`, { method: "PUT", body: patch });
+export const deleteGroup = (id) => request(`/users/groups/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const setGroupMembers = (id, userIds) =>
+  request(`/users/groups/${encodeURIComponent(id)}/members`, { method: "PUT", body: { user_ids: userIds } });
+
+/* ----------------------- Espacios (compartidos y gestionados) ----------------------- */
+export const listSpaces = () => request("/spaces");
+export const createSpace = (space) => request("/spaces", { method: "POST", body: space });
+export const getSpace = (id) => request(`/spaces/${encodeURIComponent(id)}`);
+export const updateSpace = (id, patch) => request(`/spaces/${encodeURIComponent(id)}`, { method: "PUT", body: patch });
+export const deleteSpace = (id) => request(`/spaces/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const getSpaceMembers = (id) => request(`/spaces/${encodeURIComponent(id)}/members`);
+/** members: [{principal_type:'user'|'group'|'all', principal_id ('*' para todos), roles:[...]}] */
+export const setSpaceMembers = (id, members) =>
+  request(`/spaces/${encodeURIComponent(id)}/members`, { method: "PUT", body: members });
+export const spaceShareTargets = () => request("/spaces/share-targets");
+
+/* ----------------------- Mover, publicar y duplicar apps ----------------------- */
+/** Mueve una app entre Personal (spaceId = null) y un espacio compartido. */
+export const moveAppToSpace = (appId, spaceId) =>
+  request(`/apps/${encodeURIComponent(appId)}/space`, { method: "PUT", body: { space_id: spaceId || null } });
+/** Publica en un espacio gestionado. body: {space_id, mode:'new'|'replace', target_app_id?, name?} */
+export const publishApp = (appId, body) =>
+  request(`/apps/${encodeURIComponent(appId)}/publish`, { method: "POST", body });
+export const listPublications = (appId) => request(`/apps/${encodeURIComponent(appId)}/publications`);
+export const duplicateApp = (appId, name) =>
+  request(`/apps/${encodeURIComponent(appId)}/duplicate`, { method: "POST", body: name ? { name } : {} });
 
 /* ----------------------- Asistente de IA (estrellita) ----------------------- */
 // Transporte puro hacia /api/v1/ai/* (FEAT-001). El backend serializa el body y
@@ -368,6 +407,11 @@ export const testConnection = (appId, conn) =>
 // Responde {ok, message, table:{id,name,rows,fields}} o {ok:false, message:<error real>}.
 export const loadConnection = (appId, connId, params = {}) =>
   request(`/apps/${encodeURIComponent(appId)}/connections/${encodeURIComponent(connId)}/load`, { method: "POST", body: params });
+// Big data: carga completa por segmentos en segundo plano; el avance se consulta con getBigLoad.
+export const startBigLoad = (appId, connId, params = {}) =>
+  request(`/apps/${encodeURIComponent(appId)}/connections/${encodeURIComponent(connId)}/big-load`, { method: "POST", body: params });
+export const getBigLoad = (appId, jobId) => request(`/apps/${encodeURIComponent(appId)}/connections/big-loads/${encodeURIComponent(jobId)}`);
+export const cancelBigLoad = (appId, jobId) => request(`/apps/${encodeURIComponent(appId)}/connections/big-loads/${encodeURIComponent(jobId)}`, { method: "DELETE" });
 
 /* ---- Conexiones POR USUARIO (no ligadas a una app): crear, probar, editar, borrar y compartir ---- */
 // Cada conexión es de quien la crea; solo ella/él y con quien la comparta la ven.

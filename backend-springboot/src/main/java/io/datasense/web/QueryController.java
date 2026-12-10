@@ -56,9 +56,11 @@ public class QueryController {
         // tipos efectivos por tabla -> {campo físico -> tipo efectivo} y displays.
         Map<String, Map<String, String>> effectiveTypes = new HashMap<>();
         Map<String, Map<String, String>> displays = new HashMap<>();
+        Map<String, String> idByName = new HashMap<>();
         for (Map<String, Object> row : tables.listTables(appId)) {
             String name = (String) row.get("name");
             String tableId = (String) row.get("id");
+            idByName.put(name, tableId);
             DataFrame df = store.load(appId, tableId);
             loaded.put(name, df);
 
@@ -72,10 +74,33 @@ public class QueryController {
             effectiveTypes.put(name, typesByField);
             displays.put(name, displayByField);
         }
+        QueryResult onBig = bigQuery(appId, spec, idByName, effectiveTypes, displays);
+        if (onBig != null) return onBig;
         addCalculated(appId, loaded, spec);
         // El motor degrada combinaciones imposibles (sum sobre texto -> count) sin lanzar 500.
         return QueryEngine.run(loaded, spec, effectiveTypes, displays);
     }
+
+    /**
+     * Tabla grande (big data): la consulta de una sola tabla se calcula con DuckDB sobre TODAS las filas de sus
+     * segmentos. {@code null} = no aplica (tabla normal, varias tablas o medida compuesta): se usa el motor en memoria.
+     */
+    private QueryResult bigQuery(String appId, QuerySpec spec, Map<String, String> idByName,
+                                 Map<String, Map<String, String>> effectiveTypes, Map<String, Map<String, String>> displays) {
+        if (spec.measures() == null || spec.measures().isEmpty()) return null;
+        String table = spec.measures().get(0).table();
+        if (spec.measures().stream().anyMatch(m -> !java.util.Objects.equals(m.table(), table))) return null;
+        if (spec.dimension() != null && !java.util.Objects.equals(spec.dimension().table(), table)) return null;
+        String tableId = idByName.get(table);
+        if (tableId == null || !big.isBig(appId, tableId)) return null;
+        try { return big.query(appId, tableId, spec, effectiveTypes.get(table), displays.get(table)); }
+        catch (java.sql.SQLException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se pudo consultar la tabla grande: " + e.getMessage());
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.engine.BigTables big;
 
     /** Dimensiones calculadas maestras de la app: [{table, field, expr}]. */
     private List<Map<String, Object>> calculatedMasters(String appId) {
@@ -171,6 +196,17 @@ public class QueryController {
                 List<Map<String, Object>> overrides = fieldOverrides.list(appId, tableId);
                 for (EffectiveFields.Field f : EffectiveFields.resolve((String) row.get("name"), df, overrides)) {
                     if (field.equals(f.display())) { physical = f.sourceField(); break; }
+                }
+            }
+            if (df.indexOf(physical) >= 0 && big.isBig(appId, tableId)) {
+                // Tabla grande: los valores salen de TODAS las filas (no solo de la muestra).
+                try {
+                    List<Map<String, Object>> vals = big.values(appId, tableId, physical, null, 50_000).stream()
+                            .filter(v -> v.get("value") != null && !String.valueOf(v.get("value")).isBlank())
+                            .map(v -> Map.<String, Object>of("value", v.get("value"), "state", "optional")).toList();
+                    return Map.of("field", field, "values", vals);
+                } catch (java.sql.SQLException e) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se pudo leer la tabla grande: " + e.getMessage());
                 }
             }
             if (df.indexOf(physical) >= 0) {

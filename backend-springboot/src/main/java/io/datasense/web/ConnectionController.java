@@ -210,6 +210,56 @@ public class ConnectionController {
         }
     }
 
+    /**
+     * Big data: carga la tabla COMPLETA (sin tope de filas) en segundo plano, por segmentos Parquet. Responde al
+     * momento con el trabajo; el avance se consulta en {@code GET /big-loads/{jobId}}.
+     */
+    @PostMapping("/{connId}/big-load")
+    public Map<String, Object> bigLoad(@PathVariable String appId, @PathVariable String connId, HttpServletRequest req,
+                                       @RequestBody(required = false) Map<String, Object> params) {
+        requireApp(appId);
+        String userId = AccessService.current(req).id();
+        Map<String, Object> conn = repo.getRawFor(userId, connId).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "Conexión no encontrada: " + connId));
+        Map<String, Object> p = params == null ? Map.of() : params;
+        if (str(p.get("query")).isBlank() && str(p.get("table")).isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indica 'table' o 'query'.");
+        try {
+            Map<String, Object> withId = new LinkedHashMap<>(conn);
+            withId.put("id", connId);
+            return bigLoads.start(appId, userId, withId, p);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    /** Cargas big data de la app (la más reciente primero). */
+    @GetMapping("/big-loads")
+    public List<Map<String, Object>> bigLoads(@PathVariable String appId) {
+        requireApp(appId);
+        return bigLoads.list(appId);
+    }
+
+    /** Avance de una carga big data: state queued|running|done|error|cancelled, segmentos, bytes y filas. */
+    @GetMapping("/big-loads/{jobId}")
+    public Map<String, Object> bigLoadStatus(@PathVariable String appId, @PathVariable String jobId) {
+        requireApp(appId);
+        Map<String, Object> j = bigLoads.get(appId, jobId);
+        if (j == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Carga no encontrada: " + jobId);
+        return j;
+    }
+
+    /** Cancela una carga big data en cola o en curso. */
+    @DeleteMapping("/big-loads/{jobId}")
+    public Map<String, Object> cancelBigLoad(@PathVariable String appId, @PathVariable String jobId) {
+        requireApp(appId);
+        if (!bigLoads.cancel(appId, jobId)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Carga no encontrada: " + jobId);
+        return Map.of("ok", true);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private BigLoadService bigLoads;
+
     @DeleteMapping("/{connId}")
     public ResponseEntity<Void> delete(@PathVariable String appId, @PathVariable String connId, HttpServletRequest req) {
         requireApp(appId);

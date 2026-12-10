@@ -86,11 +86,18 @@ public class UserRepository {
     }
 
     public boolean delete(String id) {
+        // Sus pertenencias a grupos caen en cascada; los accesos directos a espacios no tienen clave foránea.
+        jdbc.update("DELETE FROM space_members WHERE principal_type = 'user' AND principal_id = ?", id);
         return jdbc.update("DELETE FROM users WHERE id = ?", id) > 0;
     }
 
-    /** Pasa las aplicaciones de un usuario que se elimina a otro (no se pierden ni quedan huérfanas). */
+    /**
+     * Pasa las aplicaciones (y los espacios y colecciones) de un usuario que se elimina a otro: no se pierden ni
+     * quedan huérfanos. Devuelve cuántas aplicaciones cambiaron de dueño.
+     */
     public int reassignApps(String fromUserId, String toUserId) {
+        jdbc.update("UPDATE spaces SET owner_id = ? WHERE owner_id = ?", toUserId, fromUserId);
+        jdbc.update("UPDATE collections SET owner_id = ? WHERE owner_id = ?", toUserId, fromUserId);
         return jdbc.update("UPDATE apps SET owner_id = ? WHERE owner_id = ?", toUserId, fromUserId);
     }
 

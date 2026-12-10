@@ -322,6 +322,10 @@ public final class Permissions {
             return ML_TRAIN;
         }
         if (path.startsWith("/ai")) return read ? APPS_VIEW : AI_CHAT;
+        // Espacios: cada persona ve los suyos; crear, editar, borrar y gestionar miembros se valida por ROL en el
+        // controlador (dueño, «manage», administrador) y, para crear, con apps:create.
+        if (path.startsWith("/spaces")) return APPS_VIEW;
+        // Colecciones: solo organizan. Lo que se ve dentro depende de lo que la persona pueda ver (lo filtra el controlador).
         if (path.startsWith("/collections")) return read ? APPS_VIEW : APPS_EDIT;
         if (path.equals("/apps")) return read ? APPS_VIEW : APPS_CREATE;
         if (path.startsWith("/apps/")) {
@@ -330,6 +334,9 @@ public final class Permissions {
             String sub = s[3];
             String tail = path.substring(("/apps/" + s[2]).length());
             if (tail.equals("/stage")) return APPS_VIEW; // lo valida el controlador (reglas por etapa)
+            // Mover de espacio, publicar y duplicar: el controlador valida los roles en cada espacio (origen y destino)
+            // y los permisos globales (apps:create para duplicar). Así no exigen «escribir» en la app de origen.
+            if (tail.equals("/space") || tail.equals("/publish") || tail.equals("/duplicate")) return APPS_VIEW;
             if (sub.equals("query") || tail.equals("/fields/values") || tail.equals("/expressions/parse") || tail.equals("/expressions/translate")) return APPS_VIEW;
             if (tail.equals("/expressions/assist")) return AI_EXPR;
             if (sub.equals("comments")) return read ? APPS_VIEW : COMMENTS;

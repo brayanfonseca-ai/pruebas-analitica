@@ -33,9 +33,22 @@ model App {
   name       String
   created_at String
   owner_id   String?
-  /// personal | desarrollo | produccion
+  /// personal | desarrollo | produccion. Se DERIVA del espacio: sin espacio = personal, espacio compartido = desarrollo,
+  /// espacio gestionado = produccion.
   stage      String  @default("desarrollo")
+  /// Espacio al que pertenece (null = espacio personal, solo dueño y administrador).
+  space_id        String?
+  /// En una copia publicada: la app de origen (se conserva el vínculo aunque cambie de espacio).
+  source_app_id   String?
+  published_at    String?
+  published_by    String?
+  /// Cuántas veces se ha publicado (0 = nunca; la copia nueva nace en 1 y cada «reemplazar» suma 1).
+  publish_version Int     @default(0)
 
+  space            Space?           @relation(fields: [space_id], references: [id], onDelete: SetNull)
+  source           App?             @relation("AppPublications", fields: [source_app_id], references: [id], onDelete: SetNull)
+  copies           App[]            @relation("AppPublications")
+  collection_items CollectionItem[]
   tables         DataTable[]
   sheets         AppSheet[]
   master_items   MasterItem[]
@@ -61,7 +74,67 @@ model App {
   capsules       Capsule[]
   views          AppView[]
 
+  @@index([space_id])
+  @@index([source_app_id])
   @@map("apps")
+}
+
+// ------------------------------------------------------------------ Grupos y espacios (modelo de Qlik Cloud)
+
+/// Grupo de usuarios: se usa para dar acceso a un espacio a varias personas a la vez.
+model UserGroup {
+  id          String  @id
+  name        String  @unique
+  description String?
+  created_at  String
+  updated_at  String
+
+  members UserGroupMember[]
+
+  @@map("user_groups")
+}
+
+model UserGroupMember {
+  group_id String
+  user_id  String
+
+  group UserGroup @relation(fields: [group_id], references: [id], onDelete: Cascade)
+  user  User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([group_id, user_id])
+  @@index([user_id])
+  @@map("user_group_members")
+}
+
+/// Espacio. type: shared (desarrollo y colaboración) | managed (producción y consumo). El dueño (owner_id) tiene todos los roles.
+model Space {
+  id          String  @id
+  name        String  @unique
+  type        String
+  description String?
+  owner_id    String?
+  created_at  String
+  updated_at  String
+
+  members SpaceMember[]
+  apps    App[]
+
+  @@map("spaces")
+}
+
+/// Miembro de un espacio. principal_type: user | group | all (principal_id = '*'). roles_json: lista JSON de roles
+/// (shared: manage, edit, view · managed: manage, publish, contribute, view, operate). Los roles se suman.
+model SpaceMember {
+  space_id       String
+  principal_type String
+  principal_id   String
+  roles_json     String  @default("[]")
+  created_at     String
+
+  space Space @relation(fields: [space_id], references: [id], onDelete: Cascade)
+
+  @@id([space_id, principal_type, principal_id])
+  @@map("space_members")
 }
 
 model DataTable {
@@ -116,11 +189,28 @@ model Collection {
   id          String  @id
   name        String
   description String?
+  /// privada (solo su dueño) | publica (la ve todo el mundo). Una colección solo ORGANIZA: no da acceso a las apps.
   visibility  String  @default("privada")
+  owner_id    String?
   created_at  String
   updated_at  String
 
+  items CollectionItem[]
+
   @@map("collections")
+}
+
+model CollectionItem {
+  collection_id String
+  app_id        String
+  position      Int     @default(0)
+
+  collection Collection @relation(fields: [collection_id], references: [id], onDelete: Cascade)
+  app        App        @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@id([collection_id, app_id])
+  @@index([app_id])
+  @@map("collection_items")
 }
 
 /// Medidas y dimensiones maestras (kind: dimension | measure; restricción CHECK en la migración).
@@ -322,6 +412,7 @@ model User {
   last_login       String?
 
   sessions Session[]
+  groups   UserGroupMember[]
 
   @@map("users")
 }

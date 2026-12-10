@@ -3,9 +3,11 @@
 
 import { renderNav, wireAppsButton, renderProfileMenu, svg } from "./hub-nav.js";
 import { authService } from "./auth-service.js";
-import { listApps, createApp, deleteApp, usageDashboard } from "./api.js";
-import { appMenuBtn, registerApps, onAppsChanged } from "./app-menu.js";
+import { listApps, createApp, deleteApp, usageDashboard, listSpaces } from "./api.js";
+import { appMenuBtn, registerApps, onAppsChanged, hasPublishedCopy } from "./app-menu.js";
 import { mountAsk } from "./ask-home.js";
+import { confirmBox, toast } from "./ui-kit.js";
+import { spaceLabel, isPublishedCopy } from "./publish-modal.js";
 
 // Guard de sesión.
 if (!authService.isAuthenticated()) {
@@ -42,39 +44,55 @@ function appCardHtml(a) {
         ${authService.can("apps:delete") ? `<button class="q-create-add" title="Eliminar" data-del="${esc(a.id)}">✕</button>` : ""}
       </div>
       <h3 class="q-create-card-title" title="${esc(a.name)}">${esc(a.name)}</h3>
-      <p class="q-create-card-desc"><span class="ds-stage ${esc(a.stage)}"><span class="ds-stage-dot"></span>${esc(STAGE_LABEL[a.stage] || a.stage)}</span>
+      <p class="q-create-card-desc"><span class="ds-stage ${esc(a.stage)}" title="${a.space_type === "managed" ? "Espacio gestionado (producción)" : a.space_type === "shared" ? "Espacio compartido (desarrollo)" : "Solo la ves tú"}"><span class="ds-stage-dot"></span>${esc(spaceLabel(a))}</span>
+        ${isPublishedCopy(a) ? `<span class="ds-stage produccion" title="Copia publicada de solo lectura"><span class="ds-stage-dot"></span>Publicada · v${esc(a.publish_version ?? 1)}</span>` : ""}
+        ${!isPublishedCopy(a) && hasPublishedCopy(a.id) ? `<span class="ds-stage produccion" title="Hay una copia publicada en un espacio gestionado"><span class="ds-stage-dot"></span>Tiene versión publicada</span>` : ""}
         ${a.sheets ? ` ${a.published}/${a.sheets} hojas publicadas` : " Sin hojas"}</p>
       <p class="q-create-card-desc">${a.owner_name ? `${esc(a.owner_name)} · ` : ""}Creada: ${fmtDate(a.created_at)}</p>
       <a href="app.html?app=${encodeURIComponent(a.id)}" class="q-create-more">Abrir aplicación →</a>
     </article>`;
 }
 
-const STAGE_LABEL = { personal: "Personal", desarrollo: "Desarrollo", produccion: "Producción" };
-// Filtros reales: etapa (Personal · Desarrollo · Producción) y «solo mías».
-const catFilter = { stage: "", mine: false };
+// Filtros reales: espacio (Todas · Personal · cada espacio compartido y gestionado) y «solo mías».
+const catFilter = { space: "", mine: false };
+let spaces = [];
+
+/** Pastillas del filtro: Todas, Personal, espacios compartidos (desarrollo) y gestionados (producción). */
+function renderSpaceFilter() {
+  const box = document.getElementById("stageFilter");
+  if (!box) return;
+  // Si el espacio filtrado ya no existe (p. ej. se eliminó), se vuelve a «Todas».
+  if (catFilter.space && catFilter.space !== "personal" && !spaces.some((s) => s.id === catFilter.space)) catFilter.space = "";
+  const pill = (val, label, title = "") =>
+    `<button type="button" class="ds-stage-f ${catFilter.space === val ? "on" : ""}" data-space="${esc(val)}"${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</button>`;
+  const shared = spaces.filter((s) => s.type === "shared"), managed = spaces.filter((s) => s.type === "managed");
+  box.innerHTML = pill("", "Todas") + pill("personal", "Personal", "Solo las ves tú")
+    + shared.map((s) => pill(s.id, s.name, "Espacio compartido (desarrollo)")).join("")
+    + managed.map((s) => pill(s.id, s.name, "Espacio gestionado (producción)")).join("");
+}
 
 function render() {
   const q = (searchInput?.value || "").trim().toLowerCase();
   const me = authService.current()?.userId;
   const filtered = apps.filter((a) =>
     (!q || (a.name || "").toLowerCase().includes(q)) &&
-    (!catFilter.stage || a.stage === catFilter.stage) &&
+    (!catFilter.space || (catFilter.space === "personal" ? !a.space_id : a.space_id === catFilter.space)) &&
     (!catFilter.mine || a.owner_id === me));
   if (!filtered.length) {
     const canCreate = authService.can("apps:create");
     grid.innerHTML = `<p style="color:var(--q-muted);">${apps.length
       ? "Ninguna aplicación coincide con el filtro."
       : canCreate ? "No hay aplicaciones todavía. Pulsa “Crear aplicación” para empezar."
-        : "Todavía no hay aplicaciones publicadas para ti. Cuando un administrador publique una en Producción, aparecerá aquí."}</p>`;
+        : "Todavía no hay aplicaciones para ti. Cuando te den acceso a un espacio con aplicaciones, aparecerán aquí."}</p>`;
     return;
   }
   grid.innerHTML = filtered.map(appCardHtml).join("");
 }
 
 document.getElementById("stageFilter")?.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-stage]");
+  const b = e.target.closest("[data-space]");
   if (!b) return;
-  catFilter.stage = b.dataset.stage;
+  catFilter.space = b.dataset.space;
   document.querySelectorAll("#stageFilter .ds-stage-f").forEach((x) => x.classList.toggle("on", x === b));
   render();
 });
@@ -84,8 +102,10 @@ if (!authService.can("apps:create")) document.getElementById("newAppBtn")?.remov
 async function load() {
   grid.innerHTML = `<p style="color:var(--q-muted);">Cargando…</p>`;
   try {
-    apps = await listApps();
+    const [list, sp] = await Promise.all([listApps(), listSpaces().catch(() => [])]);
+    apps = list; spaces = sp || [];
     registerApps(apps);
+    renderSpaceFilter();
     render();
     renderRecent();
   } catch (err) {
@@ -101,7 +121,7 @@ function recentCard(a, when) {
       <div class="q-home-thumb">${svg("analyze")}</div>
       <div class="q-home-body">
         <div class="q-home-name" title="${esc(a.name)}">${esc(a.name)}</div>
-        <div class="q-home-meta"><span class="ds-stage ${esc(a.stage)}"><span class="ds-stage-dot"></span>${esc(STAGE_LABEL[a.stage] || a.stage)}</span> · ${when}</div>
+        <div class="q-home-meta"><span class="ds-stage ${esc(a.stage)}"><span class="ds-stage-dot"></span>${esc(spaceLabel(a))}</span>${isPublishedCopy(a) ? ` · v${esc(a.publish_version ?? 1)}` : ""} · ${when}</div>
       </div>
     </a>`;
 }
@@ -126,13 +146,19 @@ grid.addEventListener("click", async (e) => {
     e.preventDefault();
     const id = delBtn.getAttribute("data-del");
     const app = apps.find((a) => a.id === id);
-    if (!confirm(`¿Eliminar la aplicación "${app?.name || id}" y todos sus datos?`)) return;
+    const ok = await confirmBox({
+      title: "Eliminar aplicación",
+      message: `¿Eliminar <strong>${esc(app?.name || id)}</strong> y todos sus datos? No se puede deshacer.`,
+      okLabel: "Eliminar", danger: true,
+    });
+    if (!ok) return;
     try {
       await deleteApp(id);
       apps = apps.filter((a) => a.id !== id);
       render();
+      toast("Aplicación eliminada.");
     } catch (err) {
-      alert("No se pudo eliminar: " + err.message);
+      toast("No se pudo eliminar: " + err.message, "err");
     }
     return;
   }

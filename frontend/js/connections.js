@@ -212,7 +212,7 @@ export function connectorTile(connectorId, size = "") {
 export function openConnectionWizard(appId, host, onCreated, opts = {}) {
   const editing = opts.connection || null;
   let current = editing ? connectorById(editing.connector) : (opts.connector ? connectorById(opts.connector) : null);
-  let space = (editing && editing.space) || host.space || "DEV_MODELOS_IA";
+  let space = (editing && editing.space) || host.space || "Personal";
 
   const testFn = (body) => (appId ? api.testConnection(appId, body) : api.testConnectionGlobal(body));
   const createFn = (body) => (appId ? api.createConnection(appId, body) : api.createConnectionGlobal(body));

@@ -2,6 +2,7 @@
 //
 //  · Usuarios: CRUD completo (crear, editar, activar/desactivar, restablecer contraseña, eliminar) con
 //    rol y permisos individuales (concedidos / denegados sobre los del rol).
+//  · Grupos: conjuntos de usuarios (p. ej. «Vigía») a los que se da acceso a un espacio de una vez (/users/groups).
 //  · Roles y permisos: matriz de lo que puede hacer cada rol.
 //  · Etapas y publicación: etapa de cada aplicación (Personal · Desarrollo · Producción), su dueño y qué
 //    hojas están publicadas. Un visualizador solo ve apps en Producción y sus hojas publicadas.
@@ -30,7 +31,7 @@ const isAdmin = () => authService.can("users:manage");
 const canRoles = () => authService.can("roles:manage");
 const canAudit = () => authService.can("audit:view");
 const st = {
-  roleDraft: {}, tab: "usuarios", catalog: null, users: [], apps: [], q: "", roleFilter: "", expanded: new Set(), sheets: {},
+  roleDraft: {}, tab: "usuarios", catalog: null, users: [], groups: [], groupQ: "", apps: [], q: "", roleFilter: "", expanded: new Set(), sheets: {},
   mx: { q: "", module: "", risk: "", diff: false, focus: "", closed: new Set() }, audit: null, auditQ: "", auditType: "",
 };
 
@@ -88,7 +89,10 @@ function modal({ title, body, actions, wide = false }) {
 async function loadAll() {
   st.catalog = await api.authCatalog();
   const jobs = [api.listApps().then((a) => { st.apps = a; })];
-  if (isAdmin()) jobs.push(api.listUsers().then((u) => { st.users = u; }));
+  if (isAdmin()) {
+    jobs.push(api.listUsers().then((u) => { st.users = u; }));
+    jobs.push(api.listGroups().then((g) => { st.groups = g; }).catch(() => { st.groups = []; }));
+  }
   await Promise.all(jobs);
 }
 const roleLabel = (id) => st.catalog?.roles.find((r) => r.id === id)?.label || id;
@@ -98,7 +102,7 @@ const permLabel = (id) => st.catalog?.permissions.find((p) => p.id === id)?.labe
 /* ----------------------- Estructura ----------------------- */
 function tabs() {
   const list = isAdmin()
-    ? [["usuarios", "Usuarios", "users"], ["roles", "Roles", "lock"], ["matriz", "Matriz de permisos", "analyze"],
+    ? [["usuarios", "Usuarios", "users"], ["grupos", "Grupos", "users"], ["roles", "Roles", "lock"], ["matriz", "Matriz de permisos", "analyze"],
        ...(canAudit() ? [["auditoria", "Auditoría", "check"]] : []), ["etapas", "Etapas y publicación", "rocket"], ["cuenta", "Mi cuenta", "assist"]]
     : [["cuenta", "Mi cuenta", "assist"]];
   return `<div class="cfg-tabs" role="tablist">${list.map(([id, label, ic]) =>
@@ -106,7 +110,7 @@ function tabs() {
 }
 
 function render() {
-  const body = { usuarios: usersView, roles: rolesView, matriz: matrixView, auditoria: auditView, etapas: stagesView, cuenta: accountView }[st.tab]();
+  const body = { usuarios: usersView, grupos: groupsView, roles: rolesView, matriz: matrixView, auditoria: auditView, etapas: stagesView, cuenta: accountView }[st.tab]();
   main.innerHTML = `
     <div class="q-greeting"><h1>Configuración</h1></div>
     <p class="cfg-sub">${isAdmin() ? "Administra quién entra a PROTHEO, qué puede hacer y qué aplicaciones y hojas ven los visualizadores." : "Tu cuenta y tus permisos."}</p>
@@ -586,6 +590,139 @@ async function resetRole(roleId) {
 }
 async function refreshUsers() { try { st.users = await api.listUsers(); } catch { /* sin cambios */ } }
 
+/* =======================  GRUPOS  ======================= */
+function groupsView() {
+  const q = norm(st.groupQ);
+  const list = st.groups.filter((g) => !q || norm(`${g.name} ${g.description || ""}`).includes(q));
+  const rows = list.map((g) => {
+    const members = g.members || [];
+    const shown = members.slice(0, 4).map((u) => `<span class="cfg-avatar" title="${esc(u.name)}">${esc(initials(u.name))}</span>`).join("");
+    const more = members.length > 4 ? `<span class="cfg-muted">+${members.length - 4}</span>` : "";
+    return `<tr data-group="${esc(g.id)}">
+      <td><strong>${esc(g.name)}</strong></td>
+      <td class="cfg-muted">${esc(g.description || "—")}</td>
+      <td><div class="cfg-user">${shown}${more}<span class="cfg-muted">${g.members_count ?? members.length} ${(g.members_count ?? members.length) === 1 ? "persona" : "personas"}</span></div></td>
+      <td class="cfg-actions">
+        <button type="button" class="cfg-icon" data-gact="members" title="Gestionar miembros" aria-label="Miembros de ${esc(g.name)}">${svg("users")}</button>
+        <button type="button" class="cfg-icon" data-gact="edit" title="Editar grupo" aria-label="Editar ${esc(g.name)}">${svg("settings")}</button>
+        <button type="button" class="cfg-icon danger" data-gact="del" title="Eliminar grupo" aria-label="Eliminar ${esc(g.name)}">${svg("trash")}</button>
+      </td></tr>`;
+  }).join("");
+  const empty = st.groups.length
+    ? "Ningún grupo coincide con la búsqueda."
+    : "Aún no hay grupos. Crea uno (por ejemplo «Vigía») para dar acceso a un espacio a varias personas a la vez.";
+  return `
+    <div class="cfg-bar">
+      <div class="cfg-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="grpQ" type="search" placeholder="Buscar grupo" value="${esc(st.groupQ)}" aria-label="Buscar grupos" /></div>
+      <span class="cfg-count">${list.length} de ${st.groups.length}</span>
+      <button type="button" class="q-btn primary" id="grpNew">+ Nuevo grupo</button>
+    </div>
+    <div class="cfg-card"><table class="cfg-table">
+      <thead><tr><th>Grupo</th><th>Descripción</th><th>Miembros</th><th></th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="4" class="cfg-empty">${empty}</td></tr>`}</tbody>
+    </table></div>
+    <p class="cfg-hint">Un grupo reúne usuarios para darles acceso juntos a un espacio. Los permisos de cada persona siguen viniendo de su rol; el grupo solo define su rol <em>dentro del espacio</em>.</p>`;
+}
+
+async function refreshGroups() { try { st.groups = await api.listGroups(); } catch (e) { toast(e.message, "err"); } }
+
+function groupFormModal(group) {
+  const editing = !!group;
+  const m = modal({
+    title: editing ? `Editar grupo · ${group.name}` : "Nuevo grupo",
+    body: `<div class="cfg-form">
+        <label>Nombre<input id="gName" type="text" value="${esc(group?.name || "")}" placeholder="Vigía" autocomplete="off" maxlength="80" /></label>
+        <label>Descripción<input id="gDesc" type="text" value="${esc(group?.description || "")}" placeholder="Para qué sirve el grupo (opcional)" autocomplete="off" /></label>
+      </div>
+      <p class="cfg-err" id="gErr" hidden></p>`,
+    actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn primary" id="gSave" ${editing ? "" : "disabled"}>${editing ? "Guardar cambios" : "Crear grupo"}</button>`,
+  });
+  const $ = (s) => m.el.querySelector(s);
+  $("#gName").addEventListener("input", () => { $("#gSave").disabled = !$("#gName").value.trim(); });
+  $("#gSave").addEventListener("click", async () => {
+    const name = $("#gName").value.trim();
+    const err = $("#gErr"); err.hidden = true;
+    if (!name) { err.textContent = "Escribe el nombre del grupo."; err.hidden = false; return; }
+    const payload = { name, description: $("#gDesc").value.trim() };
+    $("#gSave").disabled = true;
+    try {
+      if (editing) { await api.updateGroup(group.id, payload); toast("Grupo actualizado."); }
+      else { await api.createGroup(payload); toast("Grupo creado."); }
+      m.close();
+      await refreshGroups();
+      render();
+    } catch (e) { err.textContent = e.message; err.hidden = false; $("#gSave").disabled = false; }
+  });
+  setTimeout(() => $("#gName").focus(), 0);
+}
+
+function groupMembersModal(group) {
+  const chosen = new Set((group.members || []).map((u) => u.id));
+  const m = modal({
+    title: `Miembros · ${group.name}`,
+    wide: true,
+    body: `<div class="cfg-bar" style="margin-bottom:10px">
+        <div class="cfg-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="mQ" type="search" placeholder="Buscar usuario por nombre o correo" aria-label="Buscar usuario" autocomplete="off" /></div>
+        <span class="cfg-count" id="mCount"></span>
+      </div>
+      <div class="cfg-card" style="max-height:340px;overflow:auto"><table class="cfg-table"><tbody id="mList"></tbody></table></div>
+      <p class="cfg-err" id="mErr" hidden></p>`,
+    actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn primary" id="mSave">Guardar miembros</button>`,
+  });
+  const $ = (s) => m.el.querySelector(s);
+  const paint = () => {
+    const q = norm($("#mQ").value);
+    const users = st.users.filter((u) => !q || norm(`${u.name} ${u.email}`).includes(q));
+    $("#mList").innerHTML = users.map((u) => `<tr data-u="${esc(u.id)}">
+        <td style="width:34px"><input type="checkbox" class="pm-cbx" ${chosen.has(u.id) ? "checked" : ""} aria-label="${esc(u.name)}" /></td>
+        <td><div class="cfg-user"><span class="cfg-avatar">${esc(initials(u.name))}</span><div><strong>${esc(u.name)}</strong><small>${esc(u.email)}</small></div></div></td>
+        <td>${u.active ? "" : '<span class="cfg-state off"><i></i>Inactivo</span>'}</td></tr>`).join("")
+      || `<tr><td class="cfg-empty">${st.users.length ? "Ningún usuario coincide." : "No hay usuarios."}</td></tr>`;
+    $("#mCount").textContent = `${chosen.size} seleccionado${chosen.size === 1 ? "" : "s"}`;
+  };
+  paint();
+  $("#mQ").addEventListener("input", paint);
+  $("#mList").addEventListener("change", (e) => {
+    const id = e.target.closest("tr[data-u]")?.dataset.u;
+    if (!id) return;
+    if (e.target.checked) chosen.add(id); else chosen.delete(id);
+    $("#mCount").textContent = `${chosen.size} seleccionado${chosen.size === 1 ? "" : "s"}`;
+  });
+  $("#mSave").addEventListener("click", async () => {
+    $("#mSave").disabled = true;
+    try {
+      await api.setGroupMembers(group.id, [...chosen]);
+      toast("Miembros actualizados.");
+      m.close();
+      await refreshGroups();
+      render();
+    } catch (e) { const er = $("#mErr"); er.textContent = e.message; er.hidden = false; $("#mSave").disabled = false; }
+  });
+  setTimeout(() => $("#mQ").focus(), 0);
+}
+
+function groupDeleteModal(group) {
+  const n = group.members_count ?? (group.members || []).length;
+  const m = modal({
+    title: "Eliminar grupo",
+    body: `<p>¿Eliminar el grupo <strong>${esc(group.name)}</strong>${n ? ` (${n} ${n === 1 ? "miembro" : "miembros"})` : ""}? Las personas no se borran, pero pierden el acceso que este grupo les daba a los espacios. No se puede deshacer.</p>
+      <p class="cfg-err" id="gdErr" hidden></p>`,
+    actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn danger" id="gdGo">Eliminar</button>`,
+  });
+  m.el.querySelector("#gdGo").addEventListener("click", async () => {
+    const btn = m.el.querySelector("#gdGo"); btn.disabled = true;
+    try {
+      await api.deleteGroup(group.id);
+      toast("Grupo eliminado.");
+      m.close();
+      await refreshGroups();
+      render();
+    } catch (e) { const er = m.el.querySelector("#gdErr"); er.textContent = e.message; er.hidden = false; btn.disabled = false; }
+  });
+}
+
 /* =======================  ETAPAS Y PUBLICACIÓN  ======================= */
 function stagesView() {
   const cards = st.catalog.stages.map((s, i) => `
@@ -594,8 +731,8 @@ function stagesView() {
     const open = st.expanded.has(a.id);
     return `<tr data-app="${esc(a.id)}">
       <td><button type="button" class="cfg-exp ${open ? "on" : ""}" data-act="expand" aria-expanded="${open}" aria-label="Ver hojas de ${esc(a.name)}">▸</button> <strong>${esc(a.name)}</strong></td>
-      <td><select data-act="owner" aria-label="Dueño de ${esc(a.name)}">${st.users.map((u) => `<option value="${esc(u.id)}" ${u.id === a.owner_id ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select></td>
-      <td><select data-act="stage" class="cfg-stage-sel ${esc(a.stage)}" aria-label="Etapa de ${esc(a.name)}">${STAGES.map((s) => `<option value="${s.id}" ${a.stage === s.id ? "selected" : ""}>${s.label}</option>`).join("")}</select></td>
+      <td><select data-act="owner" aria-label="Dueño de ${esc(a.name)}" ${a.stage === "produccion" ? 'disabled title="El dueño de una copia publicada no se cambia aquí"' : ""}>${st.users.map((u) => `<option value="${esc(u.id)}" ${u.id === a.owner_id ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select></td>
+      <td><span class="ds-stage ${esc(a.stage)}" title="La etapa depende del espacio donde está la aplicación"><span class="ds-stage-dot"></span>${esc(a.space_name || STAGES.find((s) => s.id === a.stage)?.label || a.stage)}</span></td>
       <td>${a.sheets ? `${a.published}/${a.sheets}` : "—"} publicadas</td>
       <td class="cfg-muted">${esc(fmt(a.created_at))}</td></tr>
       ${open ? `<tr class="cfg-sheets-row"><td colspan="5">${sheetsBlock(a)}</td></tr>` : ""}`;
@@ -603,12 +740,12 @@ function stagesView() {
   return `
     <div class="cfg-flow">${cards}</div>
     <div class="cfg-callout">
-      <strong>Cómo se publica.</strong> Toda aplicación nueva nace en <em>Personal</em>. El equipo la construye en <em>Desarrollo</em>. Para que la vea un
-      <strong>Visualizador</strong> debe estar en <em>Producción</em> <u>y</u> la hoja debe estar <em>publicada</em>; lo que esté en borrador o en otra etapa no aparece.
-      Pasar a Producción o publicar hojas requiere el permiso <code>Publicar</code>.
+      <strong>Cómo se publica.</strong> Toda aplicación nueva nace en <em>Personal</em>. Para construirla en equipo se mueve a un <em>espacio compartido</em> (Desarrollo).
+      Para que la vea un <strong>Visualizador</strong> se <em>publica</em> en un <em>espacio gestionado</em> (Producción), que crea una copia, <u>y</u> la hoja debe estar <em>publicada</em>.
+      La etapa ya no se cambia a mano: depende del espacio. Gestiona los espacios y sus miembros en la página <a href="espacios.html">Espacios</a>.
     </div>
     <div class="cfg-card"><table class="cfg-table">
-      <thead><tr><th>Aplicación</th><th>Dueño</th><th>Etapa</th><th>Hojas</th><th>Creada</th></tr></thead>
+      <thead><tr><th>Aplicación</th><th>Dueño</th><th>Espacio</th><th>Hojas</th><th>Creada</th></tr></thead>
       <tbody>${rows || `<tr><td colspan="5" class="cfg-empty">Aún no hay aplicaciones.</td></tr>`}</tbody>
     </table></div>`;
 }
@@ -655,6 +792,19 @@ function wire() {
   main.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { st.tab = b.dataset.tab; history.replaceState(null, "", `?tab=${st.tab}`); render(); }));
 
   main.querySelector("#cfgNewUser")?.addEventListener("click", () => userModal(null));
+  // Grupos
+  main.querySelector("#grpNew")?.addEventListener("click", () => groupFormModal(null));
+  main.querySelector("#grpQ")?.addEventListener("input", (e) => {
+    st.groupQ = e.target.value; const pos = e.target.selectionStart; render();
+    const i = main.querySelector("#grpQ"); i.focus(); i.setSelectionRange(pos, pos);
+  });
+  main.querySelectorAll("tr[data-group] [data-gact]").forEach((b) => b.addEventListener("click", () => {
+    const g = st.groups.find((x) => x.id === b.closest("tr").dataset.group);
+    if (!g) return;
+    if (b.dataset.gact === "members") groupMembersModal(g);
+    else if (b.dataset.gact === "edit") groupFormModal(g);
+    else if (b.dataset.gact === "del") groupDeleteModal(g);
+  }));
   // Matriz de permisos (borrador por rol; se guarda todo junto)
   const keepScroll = (fn) => { const w = main.querySelector(".pm-mxwrap"), y = window.scrollY, x = w?.scrollLeft || 0; fn(); window.scrollTo(0, y); const w2 = main.querySelector(".pm-mxwrap"); if (w2) w2.scrollLeft = x; };
   main.querySelectorAll("input.pm-cbx").forEach((cb) => cb.addEventListener("change", () => {
@@ -723,13 +873,6 @@ function wire() {
       }
       render();
     });
-    if (el.dataset.act === "stage") el.addEventListener("change", async () => {
-      const target = el.value;
-      if (target === "produccion" && !(app.published > 0) && !confirm("Esta app no tiene hojas publicadas: los visualizadores la verán vacía. ¿Pasarla a Producción de todos modos?")) { el.value = app.stage; return; }
-      try { Object.assign(app, await api.setAppStage(app.id, target)); toast(`«${app.name}» ahora está en ${STAGES.find((s) => s.id === target).label}.`); }
-      catch (e) { toast(e.message, "err"); }
-      render();
-    });
     if (el.dataset.act === "owner") el.addEventListener("change", async () => {
       try { Object.assign(app, await api.setAppStage(app.id, app.stage, el.value)); toast("Dueño actualizado."); }
       catch (e) { toast(e.message, "err"); el.value = app.owner_id; }
@@ -783,7 +926,7 @@ renderProfileMenu(authService);
     return;
   }
   const want = new URLSearchParams(location.search).get("tab");
-  const allowed = ["usuarios", "roles", "matriz", "etapas", "cuenta", ...(canAudit() ? ["auditoria"] : [])];
+  const allowed = ["usuarios", "grupos", "roles", "matriz", "etapas", "cuenta", ...(canAudit() ? ["auditoria"] : [])];
   st.tab = isAdmin() ? (allowed.includes(want) ? want : "usuarios") : "cuenta";
   render();
 })();

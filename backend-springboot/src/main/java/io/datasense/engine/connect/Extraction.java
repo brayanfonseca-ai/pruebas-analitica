@@ -75,8 +75,8 @@ public final class Extraction {
     /** Aviso para la persona: cuántas filas hay, cuál es el máximo y cómo traer menos. */
     public static String tooMany(long total) {
         return (total > 0 ? "La extracción trae " + fmt(total) + " filas" : "La extracción trae más de " + fmt(maxRows) + " filas")
-                + " y el máximo por extracción es " + fmt(maxRows) + ". Elige «Solo las primeras N filas», o usa una consulta SQL propia "
-                + "que traiga un periodo (por ejemplo un año o un mes) o los datos ya agrupados.";
+                + " y el máximo de una carga normal es " + fmt(maxRows) + ". Para traerla completa elige el modo «Big data: toda la tabla "
+                + "por segmentos (sin límite)»; también puedes traer solo las primeras N filas o un periodo con una consulta SQL propia.";
     }
 
     static String fmt(long n) { return NumberFormat.getIntegerInstance(Locale.forLanguageTag("es-CO")).format(n); }

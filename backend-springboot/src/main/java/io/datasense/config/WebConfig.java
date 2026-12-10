@@ -31,7 +31,9 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(authInterceptor).addPathPatterns("/api/v1/**");
+        // La documentación OpenAPI (UI y JSON) es pública: no contiene datos y cada "Try it out" lleva su Bearer.
+        registry.addInterceptor(authInterceptor).addPathPatterns("/api/v1/**")
+                .excludePathPatterns("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**");
     }
 
     @Override

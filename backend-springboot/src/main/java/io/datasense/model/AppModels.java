@@ -21,13 +21,17 @@ public final class AppModels {
      * total de hojas y cuántas están publicadas (visibles para un visualizador en Producción).
      */
     public record AppOut(String id, String name, String created_at, String stage, String owner_id,
-                         String owner_name, int sheets, int published) {}
+                         String owner_name, int sheets, int published,
+                         String space_id, String space_name, String space_type, String source_app_id,
+                         int publish_version, String published_at, String published_by) {}
 
     // ---- collections ----
     public record CollectionCreate(@NotBlank String name, String description, String visibility) {}
 
-    public record CollectionOut(String id, String name, String description,
-                                String visibility, String created_at, String updated_at) {}
+    /** Colección: solo organiza apps. {@code items} son las apps de la colección que el usuario puede ver. */
+    public record CollectionOut(String id, String name, String description, String visibility,
+                                String owner_id, String owner_name, String created_at, String updated_at,
+                                int items_count, List<AppOut> items) {}
 
     // ---- tables / columns ----
     public record ColumnProfile(String name, String type, int null_count,

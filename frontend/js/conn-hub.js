@@ -42,7 +42,8 @@ export function makeModalHost() {
     requestAnimationFrame(() => t.classList.add("show"));
     setTimeout(() => { t.classList.remove("show"); setTimeout(() => t.remove(), 220); }, 2600);
   }
-  return { openModal, closeModal, toast, space: "DEV_MODELOS_IA" };
+  // Las conexiones son del usuario: desde el hub no hay app ni espacio de contexto.
+  return { openModal, closeModal, toast, space: "Personal" };
 }
 
 /**

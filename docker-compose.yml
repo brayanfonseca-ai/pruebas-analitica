@@ -68,6 +68,9 @@ services:
       DATASENSE_AI_PROFILE: ${DATASENSE_AI_PROFILE:-default}
       # Máximo de filas por extracción desde una conexión (apps, cápsulas, script de carga).
       DATASENSE_CONN_MAX_ROWS: ${DATASENSE_CONN_MAX_ROWS:-200000}
+      # Big data: memoria del motor columnar (DuckDB). La JVM usa el 55 % de la RAM para dejarle sitio.
+      DATASENSE_BIG_MEMORY: ${DATASENSE_BIG_MEMORY:-1GB}
+      JAVA_OPTS: "-XX:MaxRAMPercentage=55 -Dfile.encoding=UTF-8 -Duser.timezone=America/Bogota"
       # Producción: administrador inicial (sin cuentas de demostración). Vacías = se crean admin/editor/viewer de demo.
       DATASENSE_ADMIN_EMAIL: ${DATASENSE_ADMIN_EMAIL:-}
       DATASENSE_ADMIN_PASSWORD: ${DATASENSE_ADMIN_PASSWORD:-}

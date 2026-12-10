@@ -40,8 +40,10 @@ export const contextTools: ContextTool[] = [
     name: "list_apps",
     title: "Listar aplicaciones",
     description:
-      "Lista las aplicaciones que el usuario del MCP puede ver. Devuelve AppOut[] = [{id, name, created_at, stage (personal|desarrollo|produccion), " +
-      "owner_id, owner_name, sheets, published}]. GET /api/v1/apps.",
+      "Lista las aplicaciones que el usuario del MCP puede ver (personales propias, las de los espacios de los que es miembro; el admin ve todas). " +
+      "Devuelve AppOut[] = [{id, name, created_at, stage (personal|desarrollo|produccion, derivada del espacio), owner_id, owner_name, sheets, published, " +
+      "space_id, space_name, space_type (shared|managed|null si es personal), source_app_id (en copias publicadas: la original), publish_version, published_at, published_by}]. " +
+      "Las apps de un espacio gestionado son de solo lectura. GET /api/v1/apps.",
     inputShape: {},
     handler: async () => toToolText(await get("/api/v1/apps")),
   },
@@ -49,7 +51,7 @@ export const contextTools: ContextTool[] = [
     name: "get_app",
     title: "Detalle de aplicacion",
     description:
-      "Obtiene el detalle de una aplicacion por su appId. Devuelve AppOut {id, name, created_at, stage, owner_id, owner_name, sheets, published}. GET /api/v1/apps/{appId}.",
+      "Obtiene el detalle de una aplicacion por su appId. Devuelve AppOut {id, name, created_at, stage, owner_id, owner_name, sheets, published, space_id, space_name, space_type, source_app_id, publish_version, published_at, published_by}. GET /api/v1/apps/{appId}.",
     inputShape: appIdShape,
     handler: async (args) =>
       toToolText(await get(`/api/v1/apps/${encodeURIComponent(String(args.appId))}`)),

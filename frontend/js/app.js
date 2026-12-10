@@ -6,8 +6,10 @@
 
 import { svg } from "./hub-nav.js";
 import { authService } from "./auth-service.js";
-import { getApp, setAppStage, recordView } from "./api.js";
+import { getApp, recordView } from "./api.js";
 import { mountSheetMenu } from "./sheet-menu.js";
+import { openPublishModal, openMoveModal, isPublishedCopy, spaceLabel } from "./publish-modal.js";
+import { esc, toast } from "./ui-kit.js";
 
 if (!authService.isAuthenticated()) location.replace("index.html");
 
@@ -44,9 +46,9 @@ const VIEW_GROUPS = [
     views: [{ key: "automatizar", label: "Automatizar", icon: "auto", shortcut: "T", module: "./app-automatizar.js" }],
   },
 ];
-const allowed = (v) => !v.perm || authService.can(v.perm);
-const VISIBLE_GROUPS = VIEW_GROUPS.map((g) => ({ ...g, views: g.views.filter(allowed) })).filter((g) => g.views.length);
-const ALL_VIEWS = VISIBLE_GROUPS.flatMap((g) => g.views);
+// Se recalculan al cargar la app (computeViews): una copia publicada no muestra las vistas de edición.
+let VISIBLE_GROUPS = [];
+let ALL_VIEWS = [];
 const DEFAULT_VIEW = "hoja";
 
 const ctx = { appId: APP_ID, can: (perm) => authService.can(perm), me: () => authService.current() };
@@ -120,74 +122,91 @@ function renderProfile() {
   pop.querySelector("#profLogout").addEventListener("click", () => { authService.logout(); location.replace("index.html"); });
 }
 
-/* ----------------------- Etapa de la app (Personal · Desarrollo · Producción) ----------------------- */
-const STAGES = [
-  { id: "personal", label: "Personal", desc: "Solo la ves tú" },
-  { id: "desarrollo", label: "Desarrollo", desc: "El equipo técnico construye y prueba" },
-  { id: "produccion", label: "Producción", desc: "Publicada: los visualizadores ven las hojas publicadas" },
-];
+/* ----------------------- Espacio de la app (Personal · compartido · gestionado) ----------------------- */
+const TYPE_DESC = { shared: "Espacio compartido (desarrollo)", managed: "Espacio gestionado (producción)" };
+const EDIT_PERMS = new Set(["charts:edit", "data:import"]);
+// Permisos que una copia publicada no concede dentro de la app (editar hojas, datos, publicar hojas o certificar).
+const READ_ONLY_DENY = new Set(["charts:edit", "data:import", "apps:publish"]);
 
-/** Sustituye el «Personal» fijo de la miga por la etapa real, con selector si el usuario puede cambiarla. */
-function mountStageChip(app) {
+/** Recalcula las vistas visibles: en una copia publicada no hay vistas de edición de datos. */
+function computeViews(readOnly) {
+  const ok = (v) => (!v.perm || authService.can(v.perm)) && !(readOnly && EDIT_PERMS.has(v.perm));
+  VISIBLE_GROUPS = VIEW_GROUPS.map((g) => ({ ...g, views: g.views.filter(ok) })).filter((g) => g.views.length);
+  ALL_VIEWS = VISIBLE_GROUPS.flatMap((g) => g.views);
+}
+
+/** Sustituye el «Personal» fijo de la miga por el espacio real; con menú para mover y publicar según los derechos. */
+function mountSpaceChip(app) {
   const host = document.querySelector(".q-app-space");
   if (!host) return;
-  const stageOf = (id) => STAGES.find((s) => s.id === id) || STAGES[0];
-  const canChange = (target) => {
-    const touchesProd = target === "produccion" || app.stage === "produccion";
-    return touchesProd ? authService.can("apps:publish") : authService.can("charts:edit");
-  };
-  const editable = STAGES.some((s) => s.id !== app.stage && canChange(s.id));
-  host.className = `q-app-space ds-stage ${app.stage}`;
-  host.title = stageOf(app.stage).desc;
-  const label = `<span class="ds-stage-dot"></span>${stageOf(app.stage).label}${editable ? ' <span class="ds-stage-caret">▾</span>' : ""}`;
-  host.innerHTML = label;
+  const copy = isPublishedCopy(app);
+  const stage = app.stage || "personal";
+  const canMove = !copy && app.space_type !== "managed" && (authService.can("charts:edit") || authService.can("apps:publish"));
+  const canPublish = canMove;
+  const editable = canMove || canPublish;
+  host.className = `q-app-space ds-stage ${stage}`;
+  host.title = copy ? "Copia publicada de solo lectura" : (TYPE_DESC[app.space_type] || "Solo la ves tú");
+  host.innerHTML = `<span class="ds-stage-dot"></span>${esc(spaceLabel(app))}${copy ? ` · v${esc(app.publish_version ?? 1)}` : ""}${editable ? ' <span class="ds-stage-caret">▾</span>' : ""}`;
   if (!editable) return;
   host.tabIndex = 0;
   host.setAttribute("role", "button");
   host.style.cursor = "pointer";
   const pop = document.createElement("div");
-  pop.className = "ds-stage-pop";
+  pop.className = "ds-card-pop";
+  pop.setAttribute("role", "menu");
   pop.hidden = true;
   document.body.appendChild(pop);
   const close = () => { pop.hidden = true; };
-  const render = () => {
-    pop.innerHTML = `<div class="ds-stage-pop-h">Etapa de la aplicación</div>` + STAGES.map((s) => {
-      const dis = s.id === app.stage || !canChange(s.id);
-      return `<button type="button" class="ds-stage-opt ${s.id === app.stage ? "on" : ""}" data-s="${s.id}" ${dis ? "disabled" : ""}>
-        <span class="ds-stage ${s.id}"><span class="ds-stage-dot"></span>${s.label}</span><small>${s.desc}${!dis || s.id === app.stage ? "" : " · requiere permiso"}</small></button>`;
-    }).join("") + `<div class="ds-stage-note">Las hojas se publican por separado (menú «···» de la hoja). Un visualizador solo ve apps en Producción y sus hojas publicadas.</div>`;
-  };
+  const ico = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON_FOLDER = '<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.2l2 2.3H19a1.5 1.5 0 0 1 1.5 1.5v7.7A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/>';
+  const ICON_ROCKET = '<path d="M12 3c3.5 1.5 5.5 5 5.5 9l-2 3h-7l-2-3c0-4 2-7.5 5.5-9z"/><circle cx="12" cy="9.5" r="1.7"/><path d="M9.5 15 8 19l4-1.5M14.5 15 16 19l-4-1.5"/>';
+  const reload = () => location.reload();
   const open = () => {
-    render();
+    pop.innerHTML = `<div class="ds-card-pop-h">Espacio: ${esc(spaceLabel(app))}</div>
+      ${canMove ? `<button type="button" role="menuitem" data-a="move">${ico(ICON_FOLDER)}<span>Mover a espacio…</span></button>` : ""}
+      ${canPublish ? `<button type="button" role="menuitem" data-a="publish">${ico(ICON_ROCKET)}<span>Publicar…</span></button>` : ""}`;
     const r = host.getBoundingClientRect();
     pop.style.top = `${r.bottom + 8}px`;
     pop.style.left = `${Math.max(8, r.left)}px`;
     pop.hidden = false;
   };
   host.addEventListener("click", (e) => { e.stopPropagation(); pop.hidden ? open() : close(); });
+  host.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); host.click(); } });
   document.addEventListener("click", (e) => { if (!pop.contains(e.target)) close(); });
-  pop.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-s]");
-    if (!b || b.disabled) return;
-    const target = b.dataset.s;
-    if (target === "produccion" && !(app.published > 0) && !confirm("Esta app no tiene ninguna hoja publicada: los visualizadores la verán vacía. ¿Pasarla a Producción de todos modos?")) return;
-    b.disabled = true;
-    try {
-      const updated = await setAppStage(APP_ID, target);
-      Object.assign(app, updated);
-      close();
-      mountStageChip(app);
-      pop.remove();
-    } catch (err) {
-      pop.querySelector(".ds-stage-note").textContent = err.message;
-      pop.querySelector(".ds-stage-note").classList.add("err");
-      b.disabled = false;
-    }
+  pop.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-a]");
+    if (!b) return;
+    close();
+    if (b.dataset.a === "move") openMoveModal(app, { onDone: reload });
+    else openPublishModal(app, { onDone: () => { toast("Publicada. Puedes verla desde Aplicaciones."); } });
   });
+}
+
+/** Aviso de solo lectura en una copia publicada, con enlace a la app de desarrollo si la persona puede verla. */
+async function mountCopyBanner(app) {
+  const bar = document.createElement("div");
+  bar.className = "cfg-callout";
+  bar.id = "copyBanner";
+  bar.setAttribute("role", "status");
+  bar.style.margin = "0";
+  bar.style.borderRadius = "0";
+  const base = `Versión publicada en «${esc(spaceLabel(app))}» · v${esc(app.publish_version ?? 1)}. Para cambiarla edita la app de desarrollo y vuelve a publicar`;
+  bar.innerHTML = `${base}.`;
+  // Va entre la barra superior y el cuerpo; el cuerpo descuenta su alto para no desbordar la pantalla.
+  const body = document.querySelector(".q-body");
+  body?.before(bar);
+  const fit = () => { if (body) body.style.height = `calc(100vh - var(--q-topbar-h) - ${bar.offsetHeight}px)`; };
+  fit();
+  addEventListener("resize", fit);
+  try {
+    const src = await getApp(app.source_app_id);
+    if (src?.id) bar.innerHTML = `${base}: <a href="app.html?app=${encodeURIComponent(src.id)}">${esc(src.name)}</a>.`;
+  } catch { /* sin acceso a la app de desarrollo: queda solo el texto */ }
 }
 
 /* ----------------------- Router ----------------------- */
 async function showView(key) {
+  if (!ALL_VIEWS.length) return; // la app aún no cargó (las vistas dependen de si es copia publicada)
   const view = ALL_VIEWS.find((v) => v.key === key && v.module) || ALL_VIEWS.find((v) => v.key === DEFAULT_VIEW);
   renderViewSelect(view.key);
   const mount = document.getElementById("appView");
@@ -230,7 +249,13 @@ async function boot() {
     document.getElementById("appName").textContent = app.name || "Aplicación";
     document.title = `PROTHEO · ${app.name || "Aplicación"}`;
     ctx.app = app;
-    mountStageChip(app);
+    // En una copia publicada nadie edita (el servidor también lo impide): las vistas reciben can() sin permisos de edición.
+    const readOnly = isPublishedCopy(app);
+    ctx.readOnly = readOnly;
+    if (readOnly) ctx.can = (perm) => !READ_ONLY_DENY.has(perm) && authService.can(perm);
+    computeViews(readOnly);
+    mountSpaceChip(app);
+    if (readOnly) mountCopyBanner(app);
     // Uso de los tableros (Inicio): cuenta que se abrió la app. Sin await: no demora la vista.
     recordView(APP_ID);
   } catch (err) {

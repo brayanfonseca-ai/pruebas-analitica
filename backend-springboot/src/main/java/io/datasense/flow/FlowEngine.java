@@ -691,7 +691,7 @@ public class FlowEngine {
         if (app.isBlank()) throw new FlowException("Elige la aplicación.");
         var a = apps.getApp(app).orElseThrow(() -> new FlowException("La aplicación elegida ya no existe."));
         if (!access.canSee(owner, a)) throw new FlowException("No tienes acceso a la aplicación «" + a.name() + "».");
-        if (write && !(owner.has(Permissions.DATA) && access.canWrite(owner, a)))
+        if (write && !(owner.has(Permissions.DATA) && access.canReload(owner, a)))
             throw new FlowException("Recargar «" + a.name() + "» requiere el permiso de importar datos y poder modificar la app.");
         return app;
     }

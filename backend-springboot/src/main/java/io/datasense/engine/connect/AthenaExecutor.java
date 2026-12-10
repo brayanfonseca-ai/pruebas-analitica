@@ -150,6 +150,96 @@ public class AthenaExecutor implements ConnectionExecutor {
         }
     }
 
+    /** Avance de una exportación por segmentos (big data). */
+    public interface UnloadProgress {
+        void step(String message);
+        void segments(int done, int total, long bytes);
+        boolean cancelled();
+    }
+
+    /**
+     * Big data: exporta la consulta completa con {@code UNLOAD … WITH (format='PARQUET')}. Athena la escribe en varios
+     * archivos Parquet (segmentos) en el bucket de resultados; se descargan uno a uno a {@code destDir} sin pasar por
+     * memoria y se borran de S3. No hay tope de filas: el límite es el disco del servidor.
+     *
+     * @return archivos descargados
+     */
+    public List<java.nio.file.Path> unload(Map<String, Object> config, Map<String, Object> params, String jobId,
+                                           java.nio.file.Path destDir, UnloadProgress progress) throws Exception {
+        Map<String, Object> p = new LinkedHashMap<>(params == null ? Map.of() : params);
+        p.put("mode", "all");
+        p.remove("limit");
+        String sql = LoadScripts.sqlFor("athena", config, p);
+        if (sql.isBlank()) throw new IllegalArgumentException("Indica 'query' o 'table' para cargar desde Athena.");
+        java.nio.file.Files.createDirectories(destDir);
+        try (AthenaClient athena = client(config);
+             S3Client s3 = S3Client.builder().region(Region.of(AwsSupport.region(config))).credentialsProvider(AwsSupport.credentials(config)).build()) {
+            // Carpeta de trabajo junto a los resultados del workgroup (la credencial ya puede escribir ahí).
+            String base = AwsSupport.str(config.get("s3Output"));
+            if (base.isBlank()) base = AwsSupport.str(config.get("outputLocation"));
+            if (base.isBlank()) {
+                String probe = startQuery(athena, config, "SELECT 1");
+                waitFor(athena, probe, timeoutMs(config));
+                String loc = AwsSupport.str(athena.getQueryExecution(GetQueryExecutionRequest.builder().queryExecutionId(probe).build())
+                        .queryExecution().resultConfiguration().outputLocation());
+                base = loc.substring(0, loc.lastIndexOf('/') + 1);
+            }
+            if (!base.startsWith("s3://")) throw new IllegalStateException("La conexión Athena no tiene bucket de resultados (s3Output).");
+            if (!base.endsWith("/")) base += "/";
+            String target = base + "protheo-unload/" + jobId + "/";
+            URI tu = URI.create(target);
+            String bucket = tu.getHost(), prefix = tu.getPath().replaceFirst("^/", "");
+
+            progress.step("Athena está exportando la tabla en segmentos Parquet…");
+            String execId = startQuery(athena, config, "UNLOAD (" + sql + ") TO '" + target + "' WITH (format = 'PARQUET', compression = 'SNAPPY')");
+            QueryExecutionState state;
+            long deadline = System.currentTimeMillis() + 3 * 3600_000L;
+            while (true) {
+                state = athena.getQueryExecution(GetQueryExecutionRequest.builder().queryExecutionId(execId).build()).queryExecution().status().state();
+                if (state == QueryExecutionState.SUCCEEDED || state == QueryExecutionState.FAILED || state == QueryExecutionState.CANCELLED) break;
+                if (progress.cancelled()) {
+                    athena.stopQueryExecution(b -> b.queryExecutionId(execId));
+                    throw new java.util.concurrent.CancellationException("Carga cancelada.");
+                }
+                if (System.currentTimeMillis() > deadline) throw new IllegalStateException("Athena tardó más de 3 horas exportando la tabla.");
+                Thread.sleep(2000L);
+            }
+            if (state != QueryExecutionState.SUCCEEDED) {
+                String reason = athena.getQueryExecution(GetQueryExecutionRequest.builder().queryExecutionId(execId).build()).queryExecution().status().stateChangeReason();
+                throw new IllegalStateException("Athena " + state + (reason == null ? "" : ": " + reason));
+            }
+
+            // Segmentos escritos: se listan en la carpeta del trabajo.
+            List<String> keys = new ArrayList<>();
+            String token = null;
+            do {
+                var resp = s3.listObjectsV2(software.amazon.awssdk.services.s3.model.ListObjectsV2Request.builder()
+                        .bucket(bucket).prefix(prefix).continuationToken(token).build());
+                for (var o : resp.contents()) if (o.size() > 0) keys.add(o.key());
+                token = resp.isTruncated() ? resp.nextContinuationToken() : null;
+            } while (token != null);
+            if (keys.isEmpty()) throw new IllegalStateException("La consulta no devolvió filas.");
+
+            List<java.nio.file.Path> files = new ArrayList<>();
+            long bytes = 0;
+            progress.segments(0, keys.size(), 0);
+            for (int i = 0; i < keys.size(); i++) {
+                if (progress.cancelled()) throw new java.util.concurrent.CancellationException("Carga cancelada.");
+                java.nio.file.Path f = destDir.resolve(String.format("segmento-%05d.parquet", i + 1));
+                java.nio.file.Files.deleteIfExists(f);
+                s3.getObject(GetObjectRequest.builder().bucket(bucket).key(keys.get(i)).build(), f);
+                bytes += java.nio.file.Files.size(f);
+                files.add(f);
+                progress.segments(i + 1, keys.size(), bytes);
+            }
+            // Limpieza en S3 (si la credencial no puede borrar, el ciclo de vida del bucket lo hará).
+            try {
+                for (String k : keys) s3.deleteObject(b -> b.bucket(bucket).key(k));
+            } catch (Exception ignored) {}
+            return files;
+        }
+    }
+
     /** {@code SELECT count(*) FROM (consulta de la extracción) t} en Athena: tarda segundos y no descarga filas. */
     @Override
     public long count(Map<String, Object> config, Map<String, Object> params) {

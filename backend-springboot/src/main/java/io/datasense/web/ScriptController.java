@@ -38,6 +38,11 @@ import java.util.Map;
 @RequestMapping("/api/v1/apps/{appId}")
 public class ScriptController {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.engine.BigTables bigTables;
+    @org.springframework.beans.factory.annotation.Autowired
+    private BigLoadService bigLoads;
+
     private final AppRepository apps;
     private final TableRepository tables;
     private final TableStore store;
@@ -358,6 +363,17 @@ public class ScriptController {
                             + " conserva los datos de la última carga. Pide a su dueño que te la comparta.");
                 } else if (conn.isEmpty() || exec == null) {
                     log.add("ADVERTENCIA: la conexión '" + connName + "' ya no existe; " + name + " conserva los datos de la última carga.");
+                } else if (bigTables.isBig(appId, tableId)) {
+                    // Tabla grande: se recarga completa por segmentos en segundo plano (no cabe en esta petición).
+                    try {
+                        Map<String, Object> withId = new LinkedHashMap<>(conn.get());
+                        withId.put("id", src.get("conn_id"));
+                        bigLoads.start(appId, "", withId, (Map<String, Object>) src.get("params"));
+                        log.add("Tabla grande " + name + ": la recarga completa por segmentos sigue en segundo plano; "
+                                + "mientras tanto se usan los datos de la última carga.");
+                    } catch (IllegalArgumentException e) {
+                        log.add("ADVERTENCIA: " + name + ": " + e.getMessage());
+                    }
                 } else {
                     log.add("Conectando con «" + connName + "» y trayendo " + name + "…");
                     Map<String, Object> params = (Map<String, Object>) src.get("params");
@@ -394,7 +410,9 @@ public class ScriptController {
                 }
             }
             DataFrame df = store.load(appId, tableId);
-            int rows = df.rowCount();
+            int rows = bigTables.isBig(appId, tableId)
+                    ? (int) Math.min(Integer.MAX_VALUE, ((Number) bigTables.meta(appId, tableId).getOrDefault("rows", df.rowCount())).longValue())
+                    : df.rowCount();
             total += rows;
             log.add(String.format("Tabla %s lista: %,d filas y %d campos.", name, rows, df.columns().size()).replace(',', '.'));
             Map<String, Object> s = new LinkedHashMap<>();

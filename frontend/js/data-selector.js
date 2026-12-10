@@ -57,7 +57,8 @@ export function openDataSelector(conn, host) {
           ${isSql ? `<label class="ed-field"><span>Extracción</span><select id="dsMode">
               <option value="all">Todo (sin límite)</option>
               <option value="partial" selected>Parcial (primeras N filas)</option>
-              <option value="sample">Muestra aleatoria (N filas)</option></select></label>
+              <option value="sample">Muestra aleatoria (N filas)</option>
+              ${conn.connector === "athena" ? `<option value="big">Big data: toda la tabla por segmentos (sin límite)</option>` : ""}</select></label>
             <label class="ed-field"><span>Cantidad de filas</span><input id="dsLimit" type="number" min="1" step="1" value="1000" /></label>` : ""}
           <label class="ed-field"><span>Tabla destino en el modelo</span><input id="dsTarget" placeholder="(mismo nombre)" /></label>
         </div>
@@ -173,6 +174,11 @@ export function openDataSelector(conn, host) {
     q("#dsSteps").textContent = steps ? String(steps) : "";
     const info = q("#dsFootInfo");
     if (st.out) {
+      if (st.mode === "big") {
+        info.textContent = `Se cargará: toda la tabla, por segmentos y en segundo plano · ${st.raw?.columns.length || st.out.columns.length} columnas`
+          + (tfActive() ? " · los pasos de Transformar no se aplican en big data (usa una consulta SQL propia)" : "");
+        return;
+      }
       const n = isSql ? (st.mode === "all" ? "todas las filas" : `${Number(st.limit).toLocaleString("es-CO")} filas ${st.mode === "sample" ? "al azar" : ""}`) : "todo el archivo";
       info.textContent = `Se cargará: ${n} · ${st.out.columns.length} columnas${st.tf.columns.some((c) => !c.include) ? ` (${st.tf.columns.filter((c) => !c.include).length} quitadas)` : ""}`;
     } else info.textContent = "";
@@ -186,7 +192,8 @@ export function openDataSelector(conn, host) {
     setStatus("Extrayendo una muestra de la fuente…");
     work.innerHTML = `<div class="ed-ds-loading"><span class="ed-load-spinner"></span>Consultando ${esc(conn.name)}…</div>`;
     try {
-      const r = await previewConnection(conn.id, p);
+      // Big data: la vista previa trae una página de filas; la tabla completa se carga después por segmentos.
+      const r = await previewConnection(conn.id, p.mode === "big" ? { ...p, mode: "partial", limit: 1000 } : p);
       if (!r.ok) {
         setStatus("La extracción falló.", "err");
         work.innerHTML = `<p class="ed-ds-err">${esc(r.message)}</p>`;
@@ -312,7 +319,7 @@ export function openDataSelector(conn, host) {
       <div class="ed-ds-tf">
         <div class="ed-ds-tf-steps" aria-label="Pasos aplicados">
           <span class="ed-ds-tf-steps-h">Pasos</span>
-          <span class="ed-ds-step base">Origen: ${esc(st.useQuery ? "consulta SQL" : st.object || "—")}${isSql ? ` · ${st.mode === "all" ? "todo" : (st.mode === "sample" ? "muestra de " : "primeras ") + Number(st.limit).toLocaleString("es-CO")}` : ""}</span>
+          <span class="ed-ds-step base">Origen: ${esc(st.useQuery ? "consulta SQL" : st.object || "—")}${isSql ? ` · ${st.mode === "big" ? "big data: toda la tabla por segmentos" : st.mode === "all" ? "todo" : (st.mode === "sample" ? "muestra de " : "primeras ") + Number(st.limit).toLocaleString("es-CO")}` : ""}</span>
           ${steps.map((s, i) => `<span class="ed-ds-step">${esc(s.t)}<button class="ed-ds-x" data-undo="${i}" title="Deshacer este paso" aria-label="Deshacer: ${esc(s.t)}">✕</button></span>`).join("")}
           ${steps.length ? `<button class="ed-ds-link" id="dsReset">Quitar todos</button>` : `<span class="ed-muted">Sin transformaciones: se cargan las columnas tal cual.</span>`}
         </div>
@@ -441,7 +448,7 @@ export function openDataSelector(conn, host) {
       if (p.query) { st.useQuery = true; st.query = p.query; if (q("#dsQuery")) q("#dsQuery").value = p.query; if (q("#dsSqlBox")) q("#dsSqlBox").open = true; }
       else { st.useQuery = false; st.object = p.table || p.key || st.object; q("#dsObject").value = st.object; }
       if (p.database && conn.connector === "athena") { st.database = p.database; if (q("#dsDb")) q("#dsDb").value = p.database; }
-      if (p.mode && isSql) { st.mode = p.mode; q("#dsMode").value = p.mode; q("#dsLimit").disabled = p.mode === "all"; }
+      if (p.mode && isSql) { st.mode = p.mode; q("#dsMode").value = p.mode; q("#dsLimit").disabled = p.mode === "all" || p.mode === "big"; }
       if (p.limit && isSql) { st.limit = p.limit; q("#dsLimit").value = p.limit; }
       if (p.tableName) { st.target = p.tableName; q("#dsTarget").value = p.tableName; }
       const t = p.transform || {};
@@ -460,7 +467,7 @@ export function openDataSelector(conn, host) {
   q("#dsObject").addEventListener("change", (e) => { st.object = e.target.value.trim(); invalidate("Cambiaste la tabla: vuelve a validar."); });
   q("#dsTarget").addEventListener("input", (e) => { st.target = e.target.value; changed({ redraw: false }); });
   q("#dsMode")?.addEventListener("change", (e) => {
-    st.mode = e.target.value; q("#dsLimit").disabled = st.mode === "all";
+    st.mode = e.target.value; q("#dsLimit").disabled = st.mode === "all" || st.mode === "big";
     if (st.raw && sourceKey() !== st.validatedKey) invalidate("Cambiaste a muestra aleatoria: vuelve a validar para ver filas al azar.");
     changed({ redraw: st.view === "transform" });
   });

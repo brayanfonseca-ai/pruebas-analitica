@@ -9,7 +9,7 @@
  *  - Modelo logico (documento, activar/reset, grupos, paquetes, jerarquias, comportamientos, periodos).
  *  - Hojas: borrar, visibilidad, catalogo de tipos, anadir gráficos de ML.
  *  - Experimentos de ML: CRUD, entrenar, ejecuciones, "Asociar a" (tabla + hoja).
- *  - Colecciones.
+ *  - Colecciones (solo organizan), grupos de usuarios y espacios (compartidos/gestionados), mover, publicar y duplicar apps.
  *
  * REGLA DEL PROYECTO: toda funcionalidad nueva de PROTHEO debe exponerse aqui
  * (o en action/context-tools) en el mismo cambio. Ver .kiro/steering/mcp-paridad.md.
@@ -231,9 +231,37 @@ export const platformTools: ContextTool[] = [
   {
     name: "load_connection",
     title: "Cargar datos desde una conexion",
-    description: "Trae datos de una conexion (de cualquier app), aplica 'transform' (quitar/renombrar columnas, tipos, limpieza de nulos, calculadas, filtro, duplicados) y los materializa como tabla del modelo de 'appId'. mode: all (todo) | partial (primeras 'limit') | sample (aleatorias 'limit'). Maximo por extraccion: 200.000 filas (DATASENSE_CONN_MAX_ROWS); con mode=all se cuentan antes en el origen y, si se pasan, responde {ok:false,message} sin descargar (filtra un periodo con query o usa partial). Reemplaza la tabla si existe; el script auto-generado queda con LIB CONNECT + LOAD + SQL y run_script re-extrae con las mismas transformaciones. Devuelve {ok, message, table, rowsExtracted, warnings?, replaced, script}. POST /api/v1/apps/{appId}/connections/{connId}/load.",
+    description: "Trae datos de una conexion (de cualquier app), aplica 'transform' (quitar/renombrar columnas, tipos, limpieza de nulos, calculadas, filtro, duplicados) y los materializa como tabla del modelo de 'appId'. mode: all (todo) | partial (primeras 'limit') | sample (aleatorias 'limit'). Maximo por extraccion: 200.000 filas (DATASENSE_CONN_MAX_ROWS); con mode=all se cuentan antes en el origen y, si se pasan, responde {ok:false,message} sin descargar (filtra un periodo con query, usa partial o, en Athena, start_big_load para la tabla completa sin limite). Reemplaza la tabla si existe; el script auto-generado queda con LIB CONNECT + LOAD + SQL y run_script re-extrae con las mismas transformaciones. Devuelve {ok, message, table, rowsExtracted, warnings?, replaced, script}. POST /api/v1/apps/{appId}/connections/{connId}/load.",
     inputShape: { ...appId, connId: id("Id de la conexion."), ...EXTRACTION },
     handler: async (a) => toToolText(await post(`${A(a.appId)}/connections/${E(a.connId)}/load`, pick(a, EXTRACTION_KEYS))),
+  },
+  {
+    name: "start_big_load",
+    title: "Carga big data (toda la tabla, por segmentos)",
+    description: "Big data para Amazon Athena: carga la tabla o consulta COMPLETA, sin tope de filas, en segundo plano. Athena la exporta en segmentos Parquet (UNLOAD), el servidor los descarga a disco y los graficos, KPI y filtros de esa tabla se calculan con un motor columnar sobre todas las filas (las vistas fila a fila usan una muestra de 20.000). Reemplaza la tabla si existe. Los pasos 'transform' no se aplican: filtra con 'query'. Responde al momento con el trabajo {id, state, step, ...}; sigue el avance con get_big_load. POST /api/v1/apps/{appId}/connections/{connId}/big-load.",
+    inputShape: { ...appId, connId: id("Id de la conexion Athena."), ...EXTRACTION },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/connections/${E(a.connId)}/big-load`, pick(a, EXTRACTION_KEYS.filter((k) => k !== "transform")))),
+  },
+  {
+    name: "get_big_load",
+    title: "Avance de una carga big data",
+    description: "Estado de una carga big data: state (queued|running|done|error|cancelled), step (texto), segments_done/segments_total, bytes descargados, rows y columns al terminar, table_id y message. GET /api/v1/apps/{appId}/connections/big-loads/{jobId}.",
+    inputShape: { ...appId, jobId: id("Id del trabajo (start_big_load.id).") },
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/connections/big-loads/${E(a.jobId)}`)),
+  },
+  {
+    name: "list_big_loads",
+    title: "Cargas big data de una app",
+    description: "Lista las cargas big data de la app (la mas reciente primero), con el mismo formato que get_big_load. GET /api/v1/apps/{appId}/connections/big-loads.",
+    inputShape: { ...appId },
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/connections/big-loads`)),
+  },
+  {
+    name: "cancel_big_load",
+    title: "Cancelar una carga big data",
+    description: "Cancela una carga big data en cola o en curso (detiene la exportacion de Athena o la descarga de segmentos; la tabla anterior, si existia, se conserva). Devuelve {ok:true}. DELETE /api/v1/apps/{appId}/connections/big-loads/{jobId}.",
+    inputShape: { ...appId, jobId: id("Id del trabajo.") },
+    handler: async (a) => toToolText(await del(`${A(a.appId)}/connections/big-loads/${E(a.jobId)}`)),
   },
   {
     name: "delete_connection",
@@ -366,7 +394,7 @@ export const platformTools: ContextTool[] = [
   {
     name: "create_embed",
     title: "Crear un embed",
-    description: "Crea un embed (ID + token de solo lectura) de UNA o VARIAS hojas de una app para incrustarlas en otra pagina web con <iframe src='{base}/embed/{token}'> o el SDK /js/embed-sdk.js. Con varias hojas el tablero muestra pestañas (en el orden de sheetIds) y conserva los filtros al cambiar. Solo muestra datos si la app esta en produccion (set_app_stage); de sus hojas se ven las publicadas (set_sheet_visibility). {name, appId, sheetIds: [..] (o sheetId), allowedOrigins? (vacio = cualquier sitio), expiresInDays? (0/omitir = nunca), options? {theme: light|dark, hideTitle, hideSelections, hideTabs}}. Max 20 hojas. POST /api/v1/embeds.",
+    description: "Crea un embed (ID + token de solo lectura) de UNA o VARIAS hojas de una app para incrustarlas en otra pagina web con <iframe src='{base}/embed/{token}'> o el SDK /js/embed-sdk.js. Con varias hojas el tablero muestra pestañas (en el orden de sheetIds) y conserva los filtros al cambiar. Solo muestra datos si la app esta publicada en un espacio gestionado (publish_app; etapa produccion); de sus hojas se ven las publicadas (set_sheet_visibility). {name, appId, sheetIds: [..] (o sheetId), allowedOrigins? (vacio = cualquier sitio), expiresInDays? (0/omitir = nunca), options? {theme: light|dark, hideTitle, hideSelections, hideTabs}}. Max 20 hojas. POST /api/v1/embeds.",
     inputShape: {
       name: id("Nombre del embed."), appId: id("Id de la app."),
       sheetIds: z.array(z.string()).min(1).max(20).optional().describe("Hojas del embed, en el orden de las pestañas."),
@@ -1348,21 +1376,71 @@ export const platformTools: ContextTool[] = [
   {
     name: "list_collections",
     title: "Colecciones",
-    description: "GET /api/v1/collections.",
+    description:
+      "Lista las colecciones que el usuario puede ver: las publicas y sus propias privadas (el administrador ve todas). Una coleccion SOLO organiza apps: " +
+      "no da acceso a ellas. Devuelve [{id, name, description, visibility (privada|publica), owner_id, owner_name, created_at, updated_at, items_count, " +
+      "items: AppOut[]}] donde items son solo las apps de la coleccion que el usuario puede ver. GET /api/v1/collections.",
     inputShape: {},
     handler: async () => toToolText(await get("/api/v1/collections")),
   },
   {
     name: "create_collection",
     title: "Crear coleccion",
-    description: "{name, description?}. POST /api/v1/collections.",
-    inputShape: { name: id("Nombre."), description: z.string().optional() },
-    handler: async (a) => toToolText(await post("/api/v1/collections", pick(a, ["name", "description"]))),
+    description:
+      "Crea una coleccion (agrupa apps para organizarlas, no da acceso). {name, description?, visibility? privada (default, solo su dueño) | publica (la ve todo el mundo)}. " +
+      "Devuelve la coleccion con items vacio. POST /api/v1/collections.",
+    inputShape: {
+      name: id("Nombre."),
+      description: z.string().optional(),
+      visibility: z.enum(["privada", "publica"]).optional().describe("privada (default) | publica."),
+    },
+    handler: async (a) => toToolText(await post("/api/v1/collections", pick(a, ["name", "description", "visibility"]))),
+  },
+  {
+    name: "get_collection",
+    title: "Detalle de una coleccion",
+    description:
+      "Devuelve una coleccion con sus apps (items), filtradas a las que el usuario puede ver. 404 si es privada de otra persona. GET /api/v1/collections/{collectionId}.",
+    inputShape: { collectionId: id("Id de la coleccion.") },
+    handler: async (a) => toToolText(await get(`/api/v1/collections/${E(a.collectionId)}`)),
+  },
+  {
+    name: "update_collection",
+    title: "Editar coleccion",
+    description:
+      "Cambia nombre, descripcion o visibilidad (privada|publica) de una coleccion. Solo su dueño o un administrador. Devuelve la coleccion. " +
+      "PUT /api/v1/collections/{collectionId}.",
+    inputShape: {
+      collectionId: id("Id de la coleccion."),
+      name: z.string().optional(),
+      description: z.string().optional(),
+      visibility: z.enum(["privada", "publica"]).optional(),
+    },
+    handler: async (a) => toToolText(await put(`/api/v1/collections/${E(a.collectionId)}`, pick(a, ["name", "description", "visibility"]))),
+  },
+  {
+    name: "add_app_to_collection",
+    title: "Añadir una app a una coleccion",
+    description:
+      "Añade una app a una coleccion (solo organiza; no da acceso a la app). Debes poder ver la app y ser dueño de la coleccion (o administrador). " +
+      "Devuelve la coleccion actualizada. POST /api/v1/collections/{collectionId}/items {app_id}.",
+    inputShape: { collectionId: id("Id de la coleccion."), appId: id("Id de la app a añadir.") },
+    handler: async (a) => toToolText(await post(`/api/v1/collections/${E(a.collectionId)}/items`, { app_id: a.appId })),
+  },
+  {
+    name: "remove_app_from_collection",
+    title: "Quitar una app de una coleccion",
+    description:
+      "Quita una app de una coleccion (la app no se borra). Solo el dueño de la coleccion o un administrador. Devuelve la coleccion actualizada. " +
+      "DELETE /api/v1/collections/{collectionId}/items/{appId}.",
+    inputShape: { collectionId: id("Id de la coleccion."), appId: id("Id de la app a quitar.") },
+    handler: async (a) => toToolText(await del(`/api/v1/collections/${E(a.collectionId)}/items/${E(a.appId)}`)),
   },
   {
     name: "delete_collection",
     title: "Borrar coleccion",
-    description: "DELETE /api/v1/collections/{id}.",
+    description:
+      "ACCION DESTRUCTIVA: borra la coleccion (las apps que contiene no se tocan). Solo su dueño o un administrador. DELETE /api/v1/collections/{id}.",
     inputShape: { collectionId: id("Id de la coleccion.") },
     handler: async (a) => toToolText(await del(`/api/v1/collections/${E(a.collectionId)}`)),
   },
@@ -1486,15 +1564,193 @@ export const platformTools: ContextTool[] = [
     name: "set_app_stage",
     title: "Etapa de una aplicacion",
     description:
-      "Mueve una app entre personal | desarrollo | produccion (y opcionalmente cambia su dueño con ownerId, solo admin). Entrar o salir de " +
-      "produccion exige el permiso apps:publish. Un visualizador solo ve apps en produccion y sus hojas publicadas " +
-      "(set_sheet_visibility publica/privada). PUT /api/v1/apps/{appId}/stage.",
+      "COMPATIBILIDAD: la etapa de una app se DERIVA de su espacio (sin espacio = personal, espacio compartido = desarrollo, espacio gestionado = produccion). " +
+      "stage=personal saca la app de su espacio compartido (solo su dueño); stage=desarrollo la mueve al espacio compartido por defecto «Desarrollo»; " +
+      "stage=produccion responde 400: para eso usa publish_app (copia en un espacio gestionado). Una app ya publicada (espacio gestionado) no cambia de etapa. " +
+      "Opcionalmente cambia el dueño con ownerId (solo admin). Para elegir otro espacio usa move_app_to_space. " +
+      "Un visualizador solo ve las hojas publicadas (set_sheet_visibility publica/privada). Devuelve AppOut. PUT /api/v1/apps/{appId}/stage.",
     inputShape: {
       ...appId,
       stage: z.enum(["personal", "desarrollo", "produccion"]).describe("Etapa de destino."),
       ownerId: z.string().optional().describe("Nuevo dueño (id de usuario). Solo administradores."),
     },
     handler: async (a) => toToolText(await put(`${A(a.appId)}/stage`, a.ownerId ? { stage: a.stage, owner_id: a.ownerId } : { stage: a.stage })),
+  },
+
+  /* ============================ Grupos de usuarios ============================ */
+  {
+    name: "list_groups",
+    title: "Grupos de usuarios",
+    description:
+      "Lista los grupos de usuarios (sirven para dar acceso a un espacio a varias personas a la vez). Requiere users:manage. " +
+      "Devuelve [{id, name, description, created_at, updated_at, members_count, members:[{id, name, email}]}]. GET /api/v1/users/groups.",
+    inputShape: {},
+    handler: async () => toToolText(await get("/api/v1/users/groups")),
+  },
+  {
+    name: "create_group",
+    title: "Crear grupo",
+    description:
+      "Crea un grupo de usuarios (nombre unico). {name, description?, userIds? (ids de usuario)}. Requiere users:manage; queda en la auditoria. " +
+      "Devuelve el grupo. POST /api/v1/users/groups {name, description, user_ids}.",
+    inputShape: {
+      name: id("Nombre del grupo (unico)."),
+      description: z.string().optional(),
+      userIds: z.array(z.string()).optional().describe("Ids de los usuarios miembros."),
+    },
+    handler: async (a) => toToolText(await post("/api/v1/users/groups", { name: a.name, description: a.description, user_ids: a.userIds })),
+  },
+  {
+    name: "update_group",
+    title: "Editar grupo",
+    description:
+      "Cambia el nombre o la descripcion de un grupo (los miembros se cambian con set_group_members). Requiere users:manage. Devuelve el grupo. " +
+      "PUT /api/v1/users/groups/{groupId}.",
+    inputShape: { groupId: id("Id del grupo."), name: z.string().optional(), description: z.string().optional() },
+    handler: async (a) => toToolText(await put(`/api/v1/users/groups/${E(a.groupId)}`, pick(a, ["name", "description"]))),
+  },
+  {
+    name: "delete_group",
+    title: "Eliminar grupo",
+    description:
+      "ACCION DESTRUCTIVA: elimina el grupo y lo quita de los espacios donde tenia acceso (sus miembros pierden ese acceso). Requiere users:manage. " +
+      "DELETE /api/v1/users/groups/{groupId}.",
+    inputShape: { groupId: id("Id del grupo.") },
+    handler: async (a) => toToolText(await del(`/api/v1/users/groups/${E(a.groupId)}`)),
+  },
+  {
+    name: "set_group_members",
+    title: "Miembros de un grupo",
+    description:
+      "REEMPLAZA los miembros de un grupo por la lista indicada (ids de usuario). Requiere users:manage. Devuelve el grupo con sus miembros. " +
+      "PUT /api/v1/users/groups/{groupId}/members {user_ids}.",
+    inputShape: { groupId: id("Id del grupo."), userIds: z.array(z.string()).describe("Ids de todos los usuarios que deben quedar en el grupo.") },
+    handler: async (a) => toToolText(await put(`/api/v1/users/groups/${E(a.groupId)}/members`, { user_ids: a.userIds })),
+  },
+
+  /* ============================ Espacios ============================ */
+  {
+    name: "list_spaces",
+    title: "Espacios",
+    description:
+      "Lista los espacios de los que el usuario es miembro (el administrador ve todos). Un espacio es 'shared' (compartido: desarrollo y colaboracion; roles manage, edit, view) " +
+      "o 'managed' (gestionado: produccion y consumo; roles manage, publish, contribute, view, operate); el dueño tiene todos. Las apps sin espacio son personales. " +
+      "Devuelve [{id, name, type, description, owner_id, owner_name, created_at, updated_at, my_roles, members_count, apps_count}]. GET /api/v1/spaces.",
+    inputShape: {},
+    handler: async () => toToolText(await get("/api/v1/spaces")),
+  },
+  {
+    name: "create_space",
+    title: "Crear espacio",
+    description:
+      "Crea un espacio y te hace su dueño. type=shared: cualquiera con apps:create. type=managed: solo administradores. Nombre unico. " +
+      "{name, type (shared|managed), description?}. Devuelve el espacio. POST /api/v1/spaces.",
+    inputShape: {
+      name: id("Nombre del espacio (unico)."),
+      type: z.enum(["shared", "managed"]).describe("shared = desarrollo y colaboracion; managed = produccion y consumo."),
+      description: z.string().optional(),
+    },
+    handler: async (a) => toToolText(await post("/api/v1/spaces", pick(a, ["name", "type", "description"]))),
+  },
+  {
+    name: "get_space",
+    title: "Detalle de un espacio",
+    description:
+      "Devuelve un espacio con tus roles (my_roles), members_count y apps_count. 404 si no eres miembro (salvo administrador). GET /api/v1/spaces/{spaceId}.",
+    inputShape: { spaceId: id("Id del espacio.") },
+    handler: async (a) => toToolText(await get(`/api/v1/spaces/${E(a.spaceId)}`)),
+  },
+  {
+    name: "update_space",
+    title: "Editar espacio",
+    description:
+      "Cambia el nombre o la descripcion de un espacio (el tipo no cambia). Requiere ser dueño, tener el rol manage o ser administrador. Devuelve el espacio. " +
+      "PUT /api/v1/spaces/{spaceId}.",
+    inputShape: { spaceId: id("Id del espacio."), name: z.string().optional(), description: z.string().optional() },
+    handler: async (a) => toToolText(await put(`/api/v1/spaces/${E(a.spaceId)}`, pick(a, ["name", "description"]))),
+  },
+  {
+    name: "delete_space",
+    title: "Eliminar espacio",
+    description:
+      "ACCION DESTRUCTIVA: elimina un espacio. Solo si no tiene apps (409 si las tiene: muevelas o eliminalas antes). Requiere ser dueño, manage o administrador. " +
+      "DELETE /api/v1/spaces/{spaceId}.",
+    inputShape: { spaceId: id("Id del espacio.") },
+    handler: async (a) => toToolText(await del(`/api/v1/spaces/${E(a.spaceId)}`)),
+  },
+  {
+    name: "get_space_members",
+    title: "Miembros de un espacio",
+    description:
+      "Lista quien tiene acceso a un espacio: el dueño primero (is_owner, roles ['owner']) y luego usuarios, grupos y 'all' (todos). " +
+      "Devuelve [{principal_type (user|group|all), principal_id ('*' para todos), name, email, roles, is_owner, created_at}]. Cualquier miembro puede verlos. " +
+      "GET /api/v1/spaces/{spaceId}/members.",
+    inputShape: { spaceId: id("Id del espacio.") },
+    handler: async (a) => toToolText(await get(`/api/v1/spaces/${E(a.spaceId)}/members`)),
+  },
+  {
+    name: "set_space_members",
+    title: "Cambiar los miembros de un espacio",
+    description:
+      "REEMPLAZA los miembros de un espacio. Cada miembro: {principal_type: user|group|all, principal_id (id de usuario o de grupo; '*' para all), roles:[…]}. " +
+      "Roles en espacio shared: manage, edit, view. En espacio managed: manage, publish, contribute, view, operate. Los roles se suman (directo + grupos + todos). " +
+      "'publish' por si solo no deja abrir las apps; 'operate' puede recargar datos. Requiere ser dueño, manage o administrador. Devuelve la lista de miembros. " +
+      "PUT /api/v1/spaces/{spaceId}/members [{principal_type, principal_id, roles}].",
+    inputShape: {
+      spaceId: id("Id del espacio."),
+      members: z.array(z.object({
+        principal_type: z.enum(["user", "group", "all"]),
+        principal_id: z.string().describe("Id del usuario o grupo; '*' para 'all'."),
+        roles: z.array(z.string()).describe("Roles del miembro."),
+      })).describe("Lista COMPLETA de miembros (reemplaza la actual)."),
+    },
+    handler: async (a) => toToolText(await put(`/api/v1/spaces/${E(a.spaceId)}/members`, a.members)),
+  },
+  {
+    name: "move_app_to_space",
+    title: "Mover una app a un espacio",
+    description:
+      "Mueve una app entre su espacio personal (spaceId omitido/null) y un espacio COMPARTIDO. Necesitas poder editar la app y el rol edit/manage en el destino " +
+      "(devolverla a personal: ser su dueño). A un espacio gestionado no se mueve: usa publish_app. La etapa se actualiza sola. Devuelve AppOut. " +
+      "PUT /api/v1/apps/{appId}/space {space_id|null}.",
+    inputShape: { ...appId, spaceId: z.string().nullable().optional().describe("Id del espacio compartido de destino; null/omitido = espacio personal.") },
+    handler: async (a) => toToolText(await put(`${A(a.appId)}/space`, { space_id: a.spaceId ?? null })),
+  },
+  {
+    name: "publish_app",
+    title: "Publicar una app en un espacio gestionado",
+    description:
+      "Publica una app personal o de un espacio compartido en un espacio GESTIONADO (necesitas poder editarla y el rol publish/manage/dueño en el destino, o ser admin). " +
+      "mode=new (default): crea una COPIA PROFUNDA (datos, hojas -todas publicas-, script, modelo, elementos maestros…; no copia comentarios, alertas ni usos) con source_app_id = la original. " +
+      "mode=replace: reemplaza el contenido de una copia existente CONSERVANDO su id (enlaces, embeds, comentarios y alertas siguen funcionando) y suma 1 a publish_version; " +
+      "indica targetAppId si hay varias copias en el espacio. name solo aplica a mode=new. Devuelve la AppOut de la copia. " +
+      "POST /api/v1/apps/{appId}/publish {space_id, mode, target_app_id?, name?}.",
+    inputShape: {
+      ...appId,
+      spaceId: id("Id del espacio gestionado de destino."),
+      mode: z.enum(["new", "replace"]).optional().describe("new (default) | replace."),
+      targetAppId: z.string().optional().describe("Copia a reemplazar (mode=replace)."),
+      name: z.string().optional().describe("Nombre de la copia nueva (mode=new)."),
+    },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/publish`, { space_id: a.spaceId, mode: a.mode ?? "new", target_app_id: a.targetAppId, name: a.name })),
+  },
+  {
+    name: "list_app_publications",
+    title: "Publicaciones de una app",
+    description:
+      "Para una app original devuelve sus copias publicadas (con space_name, space_type, publish_version, published_at); para una copia devuelve su original. " +
+      "Solo incluye lo que el usuario puede ver. Devuelve {source: AppOut|null, copies: AppOut[]}. GET /api/v1/apps/{appId}/publications.",
+    inputShape: appId,
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/publications`)),
+  },
+  {
+    name: "duplicate_app",
+    title: "Duplicar una app",
+    description:
+      "Crea una copia profunda de una app que puedes ver en TU espacio personal (eres su dueño). Copia datos, hojas, script y modelo; no comentarios, alertas ni usos. " +
+      "Requiere apps:create. {name? (default 'Copia de …')}. Devuelve AppOut. POST /api/v1/apps/{appId}/duplicate.",
+    inputShape: { ...appId, name: z.string().optional().describe("Nombre de la copia.") },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/duplicate`, pick(a, ["name"]))),
   },
 
   /* ============================ Cápsulas ============================ */

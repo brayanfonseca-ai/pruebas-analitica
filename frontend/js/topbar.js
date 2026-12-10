@@ -111,7 +111,7 @@ function mountBurger() {
    ========================================================================= */
 // Color de cada sección en el lanzador (el icono duotono toma este color).
 const LAUNCH_COLOR = {
-  inicio: "#6366f1", crear: "#22c55e", colecciones: "#f59e0b", catalogo: "#3b82f6", analizar: "#8b5cf6",
+  inicio: "#6366f1", crear: "#22c55e", colecciones: "#f59e0b", catalogo: "#3b82f6", espacios: "#0d9488", analizar: "#8b5cf6",
   prediccion: "#10b981", automatizaciones: "#eab308", agentes: "#ec4899", conocimiento: "#14b8a6",
   capsulas: "#06b6d4", conexiones: "#0ea5e9", notas: "#f97316", embedding: "#64748b", temas: "#a855f7", configuracion: "#94a3b8",
 };

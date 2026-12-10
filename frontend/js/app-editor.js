@@ -12,7 +12,7 @@
 
 import { openWorkflow } from "./editor-workflow.js";
 import { openEnvSearch } from "./editor-search.js";
-import { getScript, putScript, listScriptVersions, runScript, uploadTable, listTables, listConnections, listAllConnections, deleteConnectionGlobal, loadConnection, aiModelar, convertScript } from "./api.js";
+import { getScript, putScript, listScriptVersions, runScript, uploadTable, listTables, listConnections, listAllConnections, deleteConnectionGlobal, loadConnection, startBigLoad, getBigLoad, aiModelar, convertScript, listSpaces } from "./api.js";
 import { openConnectionWizard, CONNECTORS } from "./connections.js";
 import { openDataSelector as openDataSelectorModal } from "./data-selector.js";
 import { mountEstrellita } from "./estrellita.js";
@@ -99,7 +99,7 @@ export async function render(mount, ctx) {
           <button class="ed-ad-btn" data-act="createConn" title="Crear conexión de datos">+ Crear conexión</button>
           <div class="ed-space" hidden>
             <button class="ed-space-btn" id="edSpaceBtn" type="button">
-              <span class="ed-space-dot"></span><span id="edSpaceName">DEV_MODELOS_IA</span><span class="ed-space-caret">▾</span>
+              <span class="ed-space-dot"></span><span id="edSpaceName">${esc(ctx.app?.space_name || "Personal")}</span><span class="ed-space-caret">▾</span>
             </button>
             <div class="ed-space-pop" id="edSpacePop" hidden></div>
           </div>
@@ -439,23 +439,25 @@ export async function render(mount, ctx) {
   });
 
   /* ---------------- Panel Añadir datos ---------------- */
-  const SPACES = {
-    personal: [{ name: "Personal", sub: "Solo yo" }],
-    compartidos: [{ name: "DESARROLLO" }, { name: "DEV_MODELOS_IA" }, { name: "TV_CONECT" }],
-    administrados: [{ name: "Pruebas Desarrollo IA" }, { name: "Tv - Gestión Humana" }],
-  };
-  $("#edSpaceBtn").addEventListener("click", () => {
+  // Espacios reales (GET /spaces) a los que pertenece la persona; se cargan al abrir el selector.
+  let realSpaces = null;
+  $("#edSpaceBtn").addEventListener("click", async () => {
     const pop = $("#edSpacePop");
     pop.hidden = !pop.hidden;
     if (pop.hidden) return;
+    if (!realSpaces) {
+      pop.innerHTML = `<div class="ed-muted" style="padding:8px">Cargando espacios…</div>`;
+      try { realSpaces = await listSpaces(); } catch { realSpaces = []; }
+    }
     const current = $("#edSpaceName").textContent;
+    const shared = realSpaces.filter((s) => s.type === "shared"), managed = realSpaces.filter((s) => s.type === "managed");
     pop.innerHTML = `<input class="ed-ad-search" id="edSpaceSearch" placeholder="Seleccionar el espacio" />
-      <div class="ed-space-group">Espacios personales</div>
-      ${SPACES.personal.map((s) => spaceRow(s, current)).join("")}
+      <div class="ed-space-group">Espacio personal</div>
+      ${spaceRow({ name: "Personal", sub: "Solo yo" }, current)}
       <div class="ed-space-group">Espacios compartidos</div>
-      ${SPACES.compartidos.map((s) => spaceRow(s, current)).join("")}
-      <div class="ed-space-group">Espacios administrados</div>
-      ${SPACES.administrados.map((s) => spaceRow(s, current, true)).join("")}`;
+      ${shared.map((s) => spaceRow(s, current)).join("") || `<div class="ed-muted" style="padding:4px 8px">Ninguno</div>`}
+      <div class="ed-space-group">Espacios gestionados</div>
+      ${managed.map((s) => spaceRow(s, current, true)).join("") || `<div class="ed-muted" style="padding:4px 8px">Ninguno</div>`}`;
     pop.querySelectorAll("[data-space]").forEach((r) => r.addEventListener("click", () => {
       $("#edSpaceName").textContent = r.dataset.space;
       pop.hidden = true;
@@ -658,8 +660,44 @@ export async function render(mount, ctx) {
     });
   }
 
+  /** Big data: la tabla completa llega por segmentos en segundo plano; aquí se sigue su avance. */
+  async function doBigLoad(conn, params, filter, prog) {
+    const fmtN = (n) => Number(n || 0).toLocaleString("es-CO");
+    const fmtMB = (b) => `${(Number(b || 0) / 1048576).toLocaleString("es-CO", { maximumFractionDigits: 1 })} MB`;
+    prog.step(`Big data: ${params.query ? "consulta SQL" : params.table} completa, por segmentos y sin límite de filas.`);
+    const job = await startBigLoad(ctx.appId, conn.id, params);
+    const live = prog.step("En cola…");
+    while (true) {
+      await new Promise((r) => setTimeout(r, 3000));
+      if (loadModal.hidden) {
+        status.textContent = `La carga big data de ${job.table_name} sigue en segundo plano; la tabla aparecerá al terminar.`;
+        status.style.color = "";
+        return;
+      }
+      const j = await getBigLoad(ctx.appId, job.id);
+      const txt = j.segments_total ? `${j.step} · ${fmtMB(j.bytes)}` : j.step;
+      live.textContent = txt;
+      const now = loadModal.querySelector("#lpNowTxt");
+      if (now) now.textContent = txt;
+      if (j.state === "done") {
+        prog.step(`${fmtN(j.rows)} filas en ${fmtN(j.segments_total)} segmentos (${fmtMB(j.bytes)}).`, "ok");
+        prog.tables([{ table: j.table_name, rows: j.rows, fields: j.columns, source: conn.name }]);
+        prog.done(`${j.message} Los gráficos se calculan sobre todas las filas.`);
+        status.textContent = j.message;
+        status.style.color = "var(--q-green-dark, #101d5e)";
+        renderConnections(filter);
+        return;
+      }
+      if (j.state === "error" || j.state === "cancelled") { prog.fail(j.message || "La carga no se completó."); return; }
+    }
+  }
+
   async function doLoadConnection(conn, params, filter) {
     const prog = openLoadProgress(`Carga desde “${conn.name}”`);
+    if (params.mode === "big") {
+      try { await doBigLoad(conn, params, filter, prog); } catch (err) { prog.fail(err.message); }
+      return;
+    }
     try {
       prog.step(`Conectando con «${conn.name}»…`);
       const modeTxt = params.mode === "all" ? "todas las filas" : params.mode === "sample" ? `muestra aleatoria de ${params.limit} filas` : params.limit ? `primeras ${params.limit} filas` : "";
@@ -903,7 +941,7 @@ export async function render(mount, ctx) {
 
   // Adaptador para el asistente de conexiones (js/connections.js).
   const connHost = {
-    get space() { return $("#edSpaceName")?.textContent || "DEV_MODELOS_IA"; },
+    get space() { return $("#edSpaceName")?.textContent || ctx.app?.space_name || "Personal"; },
     openModal: (title, body, foot) => openModal(`<h3>${esc(title)}</h3>`, body, foot),
     closeModal,
     toast: (msg) => { status.textContent = msg; status.style.color = "var(--q-green-dark, #101d5e)"; },

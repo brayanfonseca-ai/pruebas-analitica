@@ -31,6 +31,11 @@ datasense:
     # saturan la memoria: se avisa antes de descargar para que la persona filtre por periodo.
     max-rows: ${DATASENSE_CONN_MAX_ROWS:200000}
     athena-timeout: ${DATASENSE_ATHENA_TIMEOUT:30}
+  # Tablas grandes (big data): segmentos Parquet en disco consultados con DuckDB. Sin tope de filas; esta es la
+  # memoria máxima que usa el motor columnar (lo que no cabe lo desborda a disco).
+  big:
+    memory-limit: ${DATASENSE_BIG_MEMORY:1GB}
+    threads: ${DATASENSE_BIG_THREADS:2}
   # Asistente de IA ("estrellita"). Nova Micro SOLO via inference profile en us-east-2.
   # Credenciales via DefaultCredentialsProvider (~/.aws); NUNCA hardcodear claves.
   ai:
@@ -39,3 +44,17 @@ datasense:
     profile: ${DATASENSE_AI_PROFILE:default}
     agent-name: ${DATASENSE_AI_AGENT:prueba}
     max-tokens: ${DATASENSE_AI_MAX_TOKENS:1200}
+
+# Documentación de la API (OpenAPI 3 + Swagger UI). Grupos y esquema Bearer en config/OpenApiConfig.java.
+# La UI y el JSON son públicos; cada llamada "Try it out" exige el token de POST /api/v1/auth/login.
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    persist-authorization: true
+    operations-sorter: alpha
+    tags-sorter: alpha
+    try-it-out-enabled: true
+    display-request-duration: true
+    filter: true

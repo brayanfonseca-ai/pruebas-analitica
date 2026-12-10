@@ -30,6 +30,9 @@ public class TableStore {
         this.dataDir = Path.of(dataDir, "tables");
     }
 
+    /** Carpeta de datos de una app. */
+    public Path appDir(String appId) { return dataDir.resolve(appId); }
+
     private Path pathFor(String appId, String tableId) {
         return dataDir.resolve(appId).resolve(tableId + ".csv");
     }
@@ -66,9 +69,10 @@ public class TableStore {
         }
     }
 
-    /** Borra el CSV de una tabla (si existe). */
+    /** Borra el CSV de una tabla (si existe) y, si es una tabla grande, sus segmentos Parquet. */
     public void delete(String appId, String tableId) {
         try { Files.deleteIfExists(pathFor(appId, tableId)); } catch (IOException ignored) {}
+        BigTables.deleteDir(dataDir.resolve(appId).resolve(tableId + ".big"));
     }
 
     public void deleteApp(String appId) {

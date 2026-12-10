@@ -272,10 +272,14 @@ function openDetail(id, tab = "codigo") {
     host.querySelector("#emPub")?.addEventListener("click", async () => {
       try {
         const app = st.apps.find((a) => a.id === f.app_id);
-        if (!app || app.stage !== "produccion") await api.setAppStage(f.app_id, "produccion");
         const pend = (f.sheets || [{ id: f.sheet_id, published: false }]).filter((s) => !s.published);
         for (const s of pend) await api.setSheetVisibility(f.app_id, s.id, "publica");
-        toast(pend.length > 1 ? `Aplicación en Producción y ${pend.length} hojas publicadas.` : "Aplicación en Producción y hoja publicada."); await load(); draw(); render();
+        toast(pend.length > 1 ? `${pend.length} hojas publicadas.` : "Hoja publicada."); await load(); draw(); render();
+        // Ya no se cambia la etapa a mano: una app pasa a producción publicándola en un espacio gestionado.
+        if (app && app.stage !== "produccion") {
+          const { openPublishModal } = await import("./publish-modal.js");
+          openPublishModal(app, { onDone: async () => { await load(); draw(); render(); } });
+        }
       } catch (e) { toast(e.message, "err"); }
     });
     // Ajustes: selector de hojas con las de la app.

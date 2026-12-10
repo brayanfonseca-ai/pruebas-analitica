@@ -8,6 +8,7 @@
 import { renderNav, wireAppsButton, renderProfileMenu, svg, DUO as D, BRAIN } from "./hub-nav.js";
 import { authService } from "./auth-service.js";
 import { analizarHtml, mountAnalizar, newNotebookButton } from "./analizar.js";
+import { confirmBox, toast, modal as uiModal } from "./ui-kit.js";
 
 if (!authService.isAuthenticated()) location.replace("index.html");
 
@@ -21,14 +22,6 @@ const CONTENT_TYPES = [
   "Flujos de datos", "Glosarios", "Gráficos", "Implementaciones de ML",
   "Notas", "Productos de datos", "Recetas de tabla", "Scripts",
 ];
-
-// Espacios (fiel a la captura del Catálogo de Qlik).
-const SPACES = {
-  base: ["Todos", "Personal"],
-  recientes: ["Pruebas Desarrollo IA"],
-  compartidos: ["DESARROLLO", "DEV_MODELOS_IA", "TV_CONECT"],
-  administrados: ["Pruebas Desarrollo IA", "Tv - Financiero", "Tv - Gestión Humana", "Tv - Operativo", "Tv - Refrigerada"],
-};
 
 /* -------------------------------------------------------------------------
    Desplegables de filtro reutilizables (abren bajo el chip, cierran al salir)
@@ -68,16 +61,6 @@ function collectionTypeMenu(current = "todos") {
   return `<div class="q-dd-pad">
     ${[["todos", "Todos"], ["privado", "Privado"], ["publico", "Público"]].map(([v, l]) =>
       `<label class="q-dd-radio"><input type="radio" name="ctype" value="${v}" ${current === v ? "checked" : ""} /> <span>${l}</span></label>`).join("")}
-  </div>`;
-}
-function spacesMenu() {
-  const grp = (title, items) => `${title ? `<div class="q-dd-group">${esc(title)}</div>` : ""}${items.map((s) =>
-    `<label class="q-dd-radio"><input type="radio" name="space" value="${esc(s)}" /> <span>${esc(s)}</span></label>`).join("")}`;
-  return `<div class="q-dd-pad q-dd-scroll">
-    ${grp("", SPACES.base)}
-    ${grp("Vistos recientemente", SPACES.recientes)}
-    ${grp("Compartidos", SPACES.compartidos)}
-    ${grp("Administrados", SPACES.administrados)}
   </div>`;
 }
 
@@ -131,7 +114,7 @@ function filterBar(filters, { search = true, right = "", searchId = "" } = {}) {
 }
 
 /** Cablea los chips de filtro de una página a sus desplegables. */
-function wireFilterChips(main, { onCollectionType, onSpace } = {}) {
+function wireFilterChips(main, { onCollectionType } = {}) {
   main.querySelectorAll("[data-filter-chip]").forEach((chip) => {
     if (chip.dataset.wired) return;
     chip.dataset.wired = "1";
@@ -142,9 +125,6 @@ function wireFilterChips(main, { onCollectionType, onSpace } = {}) {
       else if (kind === "propietario") openDropdown(chip, ownerMenu());
       else if (kind === "tipo") openDropdown(chip, collectionTypeMenu(), (menu) => {
         menu.querySelectorAll('input[name="ctype"]').forEach((r) => r.addEventListener("change", () => { if (r.checked && onCollectionType) onCollectionType(r.value); closeMenu(); }));
-      });
-      else if (kind === "espacios") openDropdown(chip, spacesMenu(), (menu) => {
-        menu.querySelectorAll('input[name="space"]').forEach((r) => r.addEventListener("change", () => { if (r.checked && onSpace) onSpace(r.value); closeMenu(); }));
       });
       else if (kind === "todos los filtros") openAllFiltersPanel(main);
     });
@@ -193,7 +173,7 @@ function emptyState({ icon: ic = "empty", title, text, action }) {
 const PAGES = {
   colecciones: {
     title: "Colecciones",
-    sub: "Agrupa aplicaciones, hojas y gráficos para encontrarlos rápido. Tus colecciones son privadas.",
+    sub: "Agrupa dashboards para encontrarlos rápido. Una colección organiza pero no da acceso: lo que ve cada persona depende de sus espacios.",
     headerRight: () => (authService.can("charts:edit") ? `<button class="q-btn primary" id="newCollectionBtn">+ Crear colección</button>` : ""),
     body: () => filterBar(["Tipo"]) +
       `<div id="collectionsWrap"></div>`,
@@ -292,6 +272,8 @@ function mountTemas(main) {
    Montajes dinámicos (contenido real donde existe motor)
    ------------------------------------------------------------------------- */
 async function mountCollections(main) {
+  const openId = new URLSearchParams(location.search).get("id");
+  if (openId) { await mountCollectionDetail(main, openId); return; }
   wireFilterChips(main, { onCollectionType: (v) => applyCollectionFilter(main, v) });
   const btn = main.querySelector("#newCollectionBtn");
   if (btn) btn.addEventListener("click", () => openCollectionModal(main));
@@ -332,40 +314,173 @@ function renderCollections(main) {
     wrap.querySelector(".q-btn")?.addEventListener("click", () => openCollectionModal(main));
     return;
   }
-  wrap.innerHTML = `<div class="q-coll-grid">${list.map((c) => `
-    <article class="q-coll-card" data-id="${esc(c.id)}">
-      <div class="q-coll-top">${icon("book")}<button class="q-coll-del" data-del="${esc(c.id)}" title="Eliminar">✕</button></div>
+  const me = authService.current()?.userId;
+  const mine = (c) => !c.owner_id || c.owner_id === me || authService.can("users:manage");
+  wrap.innerHTML = `<div class="q-coll-grid">${list.map((c) => {
+    const n = c.items_count ?? (c.items || []).length;
+    return `
+    <article class="q-coll-card" data-id="${esc(c.id)}" tabindex="0" role="link" aria-label="Abrir la colección ${esc(c.name)}" style="cursor:pointer">
+      <div class="q-coll-top">${icon("book")}${mine(c) ? `<button class="q-coll-del" data-del="${esc(c.id)}" title="Eliminar" aria-label="Eliminar ${esc(c.name)}">✕</button>` : ""}</div>
       <h3 class="q-coll-name">${esc(c.name)}</h3>
       <p class="q-coll-desc">${esc(c.description || "")}</p>
       <span class="q-coll-vis ${c.visibility === "publica" ? "pub" : ""}">${c.visibility === "publica" ? "Pública" : "Privada"}</span>
-    </article>`).join("")}</div>`;
+      ${Number.isFinite(n) ? `<span class="q-coll-vis">${n} ${n === 1 ? "dashboard" : "dashboards"}</span>` : ""}
+    </article>`;
+  }).join("")}</div>`;
+  wrap.querySelectorAll(".q-coll-card[data-id]").forEach((card) => {
+    const go = () => { location.href = `hub.html?page=colecciones&id=${encodeURIComponent(card.dataset.id)}`; };
+    card.addEventListener("click", (e) => { if (!e.target.closest("[data-del]")) go(); });
+    card.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.target.closest("[data-del]")) go(); });
+  });
   wrap.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async (e) => {
     e.stopPropagation();
     const id = b.dataset.del;
     const c = _collections.find((x) => x.id === id);
-    if (!confirm(`¿Eliminar la colección "${c?.name || id}"?`)) return;
-    try { const api = await import("./api.js"); await api.deleteCollection(id); _collections = _collections.filter((x) => x.id !== id); renderCollections(main); }
-    catch (err) { alert("No se pudo eliminar: " + err.message); }
+    if (!(await deleteCollectionConfirm(c || { id, name: id }))) return;
+    _collections = _collections.filter((x) => x.id !== id);
+    renderCollections(main);
   }));
 }
 
-function openCollectionModal(main) {
+/** Confirma y elimina una colección con el modal del hub. Devuelve true si se eliminó. */
+async function deleteCollectionConfirm(c) {
+  const ok = await confirmBox({
+    title: "Eliminar colección",
+    message: `¿Eliminar la colección <strong>${esc(c.name)}</strong>? Las aplicaciones no se borran; solo deja de existir este grupo. No se puede deshacer.`,
+    okLabel: "Eliminar", danger: true,
+  });
+  if (!ok) return false;
+  try { const api = await import("./api.js"); await api.deleteCollection(c.id); toast("Colección eliminada."); return true; }
+  catch (err) { toast("No se pudo eliminar: " + err.message, "err"); return false; }
+}
+
+const STAGE_TXT = { personal: "Personal", desarrollo: "Desarrollo", produccion: "Producción" };
+const COLL_NOTE = "Una colección solo organiza: agregar un dashboard aquí no le da acceso a nadie. Cada persona ve únicamente los que su espacio le permite.";
+
+/* Detalle de una colección (hub.html?page=colecciones&id=…): sus dashboards, agregar, quitar y editar. */
+async function mountCollectionDetail(main, id) {
+  const api = await import("./api.js");
+  main.innerHTML = `<p class="q-muted" style="padding:20px">Cargando colección…</p>`;
+  let c;
+  try { c = await api.getCollection(id); }
+  catch (e) {
+    main.innerHTML = `<div class="q-greeting"><h1>Colección</h1></div>
+      <div class="cfg-card cfg-pad"><p class="cfg-err">No se pudo abrir la colección: ${esc(e.message)}</p>
+      <a class="q-btn" href="hub.html?page=colecciones">← Colecciones</a></div>`;
+    return;
+  }
+  const me = authService.current()?.userId;
+  const canEdit = !c.owner_id || c.owner_id === me || authService.can("users:manage");
+  const items = [...(c.items || [])].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  document.title = `PROTHEO · ${c.name}`;
+  const lock = canEdit ? "" : 'disabled title="Solo quien creó la colección puede cambiarla"';
+  main.innerHTML = `
+    <div class="q-greeting">
+      <div><h1>${esc(c.name)} <span class="q-coll-vis ${c.visibility === "publica" ? "pub" : ""}">${c.visibility === "publica" ? "Pública" : "Privada"}</span></h1>
+        ${c.description ? `<p class="ds-page-sub">${esc(c.description)}</p>` : ""}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="q-btn" href="hub.html?page=colecciones">← Colecciones</a>
+        <button type="button" class="q-btn" id="colEdit" ${lock}>${svg("settings")} Editar</button>
+        <button type="button" class="q-btn danger" id="colDel" ${lock}>${svg("trash")} Eliminar</button>
+        <button type="button" class="q-btn primary" id="colAdd" ${lock}>+ Agregar dashboard</button>
+      </div>
+    </div>
+    <div class="cfg-callout">${esc(COLL_NOTE)} El acceso se da en <a href="espacios.html">Espacios</a>.</div>
+    <section class="cn-group"><h2 class="cn-group-h">Dashboards<em>${items.length}</em></h2>
+      ${items.length ? `<div class="cn-cards">${items.map((it) => `
+        <article class="cn-card" data-app="${esc(it.app_id)}" style="cursor:pointer" tabindex="0" role="link" aria-label="Abrir ${esc(it.name)}">
+          <div class="cn-card-top"><span class="q-create-ico" aria-hidden="true">${icon("app")}</span>
+            <div class="cn-card-t"><h3 title="${esc(it.name)}">${esc(it.name)}</h3>
+              <small>${esc(it.space_name || STAGE_TXT[it.stage] || "Personal")}</small></div>
+            ${canEdit ? `<button type="button" class="cfg-icon danger" data-rm="${esc(it.app_id)}" title="Quitar de la colección" aria-label="Quitar ${esc(it.name)}">${svg("trash")}</button>` : ""}
+          </div>
+          <div class="cn-card-meta"><span class="ds-stage ${esc(it.stage || "personal")}"><span class="ds-stage-dot"></span>${esc(STAGE_TXT[it.stage] || it.stage || "Personal")}</span></div>
+        </article>`).join("")}</div>`
+        : `<div class="cfg-card cn-empty"><div class="cn-empty-ic">${icon("book")}</div><h3>Esta colección está vacía</h3>
+            <p>Agrega dashboards que quieras tener a mano.</p>
+            <button type="button" class="q-btn primary" id="colAdd2" ${lock}>+ Agregar dashboard</button></div>`}
+    </section>`;
+  const reload = () => mountCollectionDetail(main, id);
+  main.querySelectorAll("[data-app]").forEach((card) => {
+    const go = () => { location.href = `app.html?app=${encodeURIComponent(card.dataset.app)}`; };
+    card.addEventListener("click", (e) => { if (!e.target.closest("[data-rm]")) go(); });
+    card.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.target.closest("[data-rm]")) go(); });
+  });
+  main.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    b.disabled = true;
+    try { await api.removeCollectionItem(id, b.dataset.rm); toast("Dashboard quitado de la colección."); reload(); }
+    catch (err) { toast(err.message, "err"); b.disabled = false; }
+  }));
+  const add = () => openAddAppPicker(c, items, reload);
+  main.querySelector("#colAdd")?.addEventListener("click", add);
+  main.querySelector("#colAdd2")?.addEventListener("click", add);
+  main.querySelector("#colEdit")?.addEventListener("click", () => openCollectionModal(main, c, reload));
+  main.querySelector("#colDel")?.addEventListener("click", async () => {
+    if (await deleteCollectionConfirm(c)) location.href = "hub.html?page=colecciones";
+  });
+}
+
+/** Selector de apps que la persona puede ver, para agregarlas a la colección. */
+async function openAddAppPicker(c, items, onDone) {
+  const api = await import("./api.js");
+  const m = uiModal({
+    title: `Agregar dashboard · ${c.name}`,
+    wide: true,
+    body: `<div class="cfg-search" style="max-width:none;margin-bottom:10px"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="apQ" type="search" placeholder="Buscar aplicación" aria-label="Buscar aplicación" autocomplete="off" /></div>
+      <div class="cfg-card" style="max-height:360px;overflow:auto"><table class="cfg-table"><tbody id="apList"><tr><td class="cfg-empty">Cargando aplicaciones…</td></tr></tbody></table></div>
+      <p class="cfg-hint">${esc(COLL_NOTE)}</p><p class="cfg-err" id="apErr" hidden></p>`,
+    actions: `<button type="button" class="q-btn" data-x>Cerrar</button>`,
+  });
+  const $ = (s) => m.el.querySelector(s);
+  const inColl = new Set(items.map((i) => i.app_id));
+  let apps = [], added = false;
+  try { apps = await api.listApps(); }
+  catch (e) { $("#apList").innerHTML = `<tr><td class="cfg-empty">No se pudieron cargar las aplicaciones: ${esc(e.message)}</td></tr>`; return; }
+  const paint = () => {
+    const q = ($("#apQ").value || "").trim().toLowerCase();
+    const list = apps.filter((a) => !q || (a.name || "").toLowerCase().includes(q));
+    $("#apList").innerHTML = list.map((a) => `<tr data-id="${esc(a.id)}">
+        <td><strong>${esc(a.name)}</strong><br /><small class="cfg-muted">${esc(a.space_name || STAGE_TXT[a.stage] || "Personal")}</small></td>
+        <td class="cfg-actions">${inColl.has(a.id) ? `<button type="button" class="q-btn" disabled>Agregado</button>` : `<button type="button" class="q-btn primary" data-add>+ Agregar</button>`}</td></tr>`).join("")
+      || `<tr><td class="cfg-empty">${apps.length ? "Ninguna aplicación coincide." : "No ves ninguna aplicación todavía."}</td></tr>`;
+  };
+  paint();
+  $("#apQ").addEventListener("input", paint);
+  $("#apList").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-add]");
+    if (!b) return;
+    const appId = b.closest("tr").dataset.id;
+    b.disabled = true;
+    try { await api.addCollectionItem(c.id, appId); inColl.add(appId); added = true; paint(); toast("Dashboard agregado."); }
+    catch (err) { const er = $("#apErr"); er.textContent = err.message; er.hidden = false; b.disabled = false; }
+  });
+  // Al cerrar el selector se recarga el detalle si se agregó algo.
+  new MutationObserver((_, obs) => { if (!m.el.isConnected) { obs.disconnect(); if (added) onDone(); } }).observe(document.body, { childList: true });
+  setTimeout(() => $("#apQ").focus(), 0);
+}
+
+/** Crear (sin `existing`) o editar una colección: nombre, descripción y visibilidad. */
+function openCollectionModal(main, existing = null, onSaved = null) {
   closeMenu();
+  const editing = !!existing;
   const back = document.createElement("div");
   back.className = "q-modal-backdrop";
   back.innerHTML = `
     <div class="q-modal">
-      <div class="q-modal-head"><h2>Crear una nueva colección</h2><button class="q-modal-x" data-x aria-label="Cerrar">✕</button></div>
+      <div class="q-modal-head"><h2>${editing ? "Editar colección" : "Crear una nueva colección"}</h2><button class="q-modal-x" data-x aria-label="Cerrar">✕</button></div>
       <div class="q-modal-body">
         <label class="q-p-label" for="colName">Nombre</label>
-        <input id="colName" class="q-input" placeholder="" />
+        <input id="colName" class="q-input" placeholder="" value="${esc(existing?.name || "")}" />
         <label class="q-p-label" for="colDesc" style="margin-top:12px;display:block">Descripción</label>
-        <textarea id="colDesc" class="q-input" rows="3"></textarea>
+        <textarea id="colDesc" class="q-input" rows="3">${esc(existing?.description || "")}</textarea>
         <label class="q-p-label" for="colVis" style="margin-top:12px;display:block">Visibilidad</label>
-        <select id="colVis" class="q-input"><option value="privada">Privado</option><option value="publica">Público</option></select>
+        <select id="colVis" class="q-input"><option value="privada">Privada: solo tú la ves</option><option value="publica" ${existing?.visibility === "publica" ? "selected" : ""}>Pública: la ven todos</option></select>
+        <p class="cfg-hint" style="margin:10px 0 0">${esc(COLL_NOTE)}</p>
         <p class="q-upload-status" id="colStatus" style="color:#c0392b"></p>
       </div>
-      <div class="q-modal-foot"><button class="q-btn" data-x>Cancelar</button><button class="q-btn primary" data-commit disabled>Crear</button></div>
+      <div class="q-modal-foot"><button class="q-btn" data-x>Cancelar</button><button class="q-btn primary" data-commit ${editing ? "" : "disabled"}>${editing ? "Guardar" : "Crear"}</button></div>
     </div>`;
   document.body.appendChild(back);
   const name = back.querySelector("#colName");
@@ -380,6 +495,13 @@ function openCollectionModal(main) {
     commit.disabled = true;
     try {
       const api = await import("./api.js");
+      if (editing) {
+        await api.updateCollection(existing.id, payload);
+        close();
+        toast("Colección actualizada.");
+        if (onSaved) onSaved();
+        return;
+      }
       const created = await api.createCollection(payload);
       _collections.unshift(created);
       close();
