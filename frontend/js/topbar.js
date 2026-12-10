@@ -10,8 +10,18 @@
 
 import { authService } from "./auth-service.js";
 import { ALGOS, ALGO_BY_BACKEND } from "./ml-catalog.js";
-import { ICON, DUO, BRAIN } from "./hub-nav.js";
+import { ICON, DUO, BRAIN, NAV, svg as navSvg } from "./hub-nav.js";
 import { authHeader } from "./api.js";
+
+// Estilos de la barra común (logo centrado y lanzador de 9 puntos). Las páginas los enlazan en su <head>; si alguna
+// no lo hace, se añaden aquí.
+if (!document.querySelector('link[href$="chrome.css"]')) {
+  const css = document.createElement("link");
+  css.rel = "stylesheet";
+  css.href = "../css/chrome.css";
+  css.dataset.ds = "chrome";
+  document.head.appendChild(css);
+}
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -94,6 +104,98 @@ function mountBurger() {
   titleNavItems();
   new MutationObserver(titleNavItems).observe(side, { childList: true, subtree: true });
   wireTips(side);
+}
+
+/* =========================================================================
+   1b. Lanzador de 9 puntos (estilo Google): reemplaza el menú lateral del hub
+   ========================================================================= */
+// Color de cada sección en el lanzador (el icono duotono toma este color).
+const LAUNCH_COLOR = {
+  inicio: "#6366f1", crear: "#22c55e", colecciones: "#f59e0b", catalogo: "#3b82f6", analizar: "#8b5cf6",
+  prediccion: "#10b981", automatizaciones: "#eab308", agentes: "#ec4899", conocimiento: "#14b8a6",
+  capsulas: "#06b6d4", conexiones: "#0ea5e9", notas: "#f97316", embedding: "#64748b", temas: "#a855f7", configuracion: "#94a3b8",
+};
+const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+  [5, 12, 19].map((y) => [5, 12, 19].map((x) => `<circle cx="${x}" cy="${y}" r="2.1" fill="currentColor" stroke="none"/>`).join("")).join("") + "</svg>";
+let launchEl = null, launchBtn = null;
+
+/** Sección actual: la entrada del menú cuya página es la abierta (hub.html?page=x se distingue por «page»). */
+function activeKey() {
+  const page = location.pathname.split("/").pop() || "inicio.html";
+  const sub = new URLSearchParams(location.search).get("page");
+  const hit = NAV.find((i) => i.href && (sub ? i.href === `hub.html?page=${sub}` : i.href === page));
+  if (hit) return hit.key;
+  return { "experimento.html": "prediccion", "flows.html": "automatizaciones", "app.html": "catalogo" }[page] || "";
+}
+
+function launcherItems() {
+  return NAV.filter((i) => i.key && (!i.perm || authService.can(i.perm)) && (!i.when || i.when()));
+}
+
+function renderLauncher() {
+  const on = activeKey();
+  launchEl.querySelector(".ds-launch-grid").innerHTML = launcherItems().map((i) => `
+    <a class="ds-launch-item${i.key === on ? " on" : ""}" href="${esc(i.href)}" style="--c:${LAUNCH_COLOR[i.key] || "#6366f1"}"${i.key === on ? ' aria-current="page"' : ""}>
+      <span class="ds-launch-ico">${navSvg(i.icon)}</span>
+      <span class="ds-launch-lbl">${esc(i.label)}</span>
+    </a>`).join("");
+}
+
+function placeLauncher() {
+  if (!launchEl || !launchBtn) return;
+  const r = launchBtn.getBoundingClientRect();
+  const panel = launchEl.querySelector(".ds-launch");
+  panel.style.top = `${r.bottom + 10}px`;
+  panel.style.right = `${Math.max(10, innerWidth - r.right - 6)}px`;
+}
+
+function openLauncher() {
+  closeHelp(); closeNotif();
+  if (!launchEl) {
+    launchEl = document.createElement("div");
+    launchEl.className = "ds-launch-bd";
+    launchEl.innerHTML = `<nav class="ds-launch" aria-label="Secciones de PROTHEO"><div class="ds-launch-grid"></div></nav>`;
+    document.body.appendChild(launchEl);
+    launchEl.addEventListener("mousedown", (e) => { if (e.target === launchEl) closeLauncher(); });
+    launchEl.addEventListener("keydown", (e) => {
+      const items = [...launchEl.querySelectorAll(".ds-launch-item")];
+      const i = items.indexOf(document.activeElement);
+      const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 }[e.key];
+      if (step && i >= 0) { e.preventDefault(); items[Math.max(0, Math.min(items.length - 1, i + step))].focus(); }
+    });
+    addEventListener("resize", placeLauncher);
+  }
+  renderLauncher();
+  launchEl.hidden = false;
+  placeLauncher();
+  requestAnimationFrame(() => launchEl.classList.add("open"));
+  launchBtn?.setAttribute("aria-expanded", "true");
+  (launchEl.querySelector(".ds-launch-item.on") || launchEl.querySelector(".ds-launch-item"))?.focus({ preventScroll: true });
+}
+
+function closeLauncher() {
+  if (!launchEl || launchEl.hidden) return;
+  launchEl.classList.remove("open");
+  launchBtn?.setAttribute("aria-expanded", "false");
+  setTimeout(() => { if (launchEl && !launchEl.classList.contains("open")) launchEl.hidden = true; }, 180);
+}
+
+function mountLauncher() {
+  const bar = document.querySelector(".q-top-actions");
+  if (!bar || document.getElementById("dsLaunch")) return;
+  launchBtn = document.createElement("button");
+  launchBtn.type = "button";
+  launchBtn.id = "dsLaunch";
+  launchBtn.className = "q-top-ico ds-launch-btn";
+  launchBtn.title = "Secciones de PROTHEO";
+  launchBtn.setAttribute("aria-label", "Secciones de PROTHEO");
+  launchBtn.setAttribute("aria-haspopup", "true");
+  launchBtn.setAttribute("aria-expanded", "false");
+  launchBtn.innerHTML = DOTS;
+  launchBtn.addEventListener("click", (e) => { e.stopPropagation(); launchEl && !launchEl.hidden ? closeLauncher() : openLauncher(); });
+  // Junto al avatar, como en Google.
+  const anchor = [...bar.children].find((c) => c.matches(".q-avatar, .q-profile")) || null;
+  bar.insertBefore(launchBtn, anchor);
 }
 
 /* =========================================================================
@@ -224,6 +326,7 @@ function highlight(root, words) {
 
 async function openHelp(tab) {
   closeNotif();
+  closeLauncher();
   if (tab) helpTab = tab;
   if (!helpEl) {
     helpEl = document.createElement("div");
@@ -440,6 +543,7 @@ function placeNotif() {
 
 async function openNotif() {
   closeHelp();
+  closeLauncher();
   if (!notifEl) {
     notifEl = document.createElement("div");
     notifEl.className = "ds-notif-bd";
@@ -502,8 +606,12 @@ function closeNotif() {
    ========================================================================= */
 function init() {
   if (!document.querySelector(".q-topbar")) return;
-  // Identidad propia: sin el lanzador de 9 puntos ni el subtítulo junto al logo; el logo lleva a Inicio.
+  // Sin el botón de apps heredado de las maquetas ni el subtítulo junto al logo; el logo (centrado) lleva a Inicio.
   document.querySelectorAll(".q-topbar .q-apps, .q-topbar .q-logo-sep").forEach((el) => el.remove());
+  // El menú lateral del hub se reemplaza por el lanzador de 9 puntos: el contenido usa todo el ancho.
+  // Dentro de una app se conserva su menú propio (Hojas, Script, Modelo…).
+  const hubSide = document.querySelector(".q-side:not(.ds-app-side)");
+  if (hubSide) { hubSide.remove(); document.documentElement.setAttribute("data-chrome", "launcher"); }
   const logo = document.querySelector(".q-topbar .q-logo");
   if (logo && !logo.dataset.home) {
     logo.dataset.home = "1";
@@ -516,11 +624,12 @@ function init() {
   }
   mountBurger();
   const { help, bell } = ensureTopButtons();
+  mountLauncher();
   help?.addEventListener("click", (e) => { e.stopPropagation(); helpEl && !helpEl.hidden ? closeHelp() : openHelp(); });
   notifBell = bell || null;
   bell?.addEventListener("click", (e) => { e.stopPropagation(); notifEl && !notifEl.hidden ? closeNotif() : openNotif(); });
   addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { closeHelp(); closeNotif(); return; }
+    if (e.key === "Escape") { const was = launchEl && !launchEl.hidden; closeHelp(); closeNotif(); closeLauncher(); if (was) launchBtn?.focus(); return; }
     if (e.key === "F1" || (e.key === "?" && !isTyping(e) && !e.ctrlKey && !e.metaKey)) { e.preventDefault(); openHelp(); }
   });
   addEventListener("resize", syncBurger);
@@ -538,6 +647,7 @@ function init() {
   window.DSHelp = { open: openHelp, close: closeHelp };
   window.DSNotifications = { open: openNotif, close: closeNotif, refresh: () => refresh(false) };
   window.DSSide = { toggle: () => document.getElementById("dsBurger")?.click(), collapsed: sideCollapsed };
+  window.DSLauncher = { open: openLauncher, close: closeLauncher };
 }
 
 // Como módulo se ejecuta con el DOM ya analizado y ANTES de DOMContentLoaded, así las

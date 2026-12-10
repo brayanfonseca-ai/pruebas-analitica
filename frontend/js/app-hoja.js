@@ -239,6 +239,8 @@ export async function render(mount, ctx) {
     st.history = [];
     st.future = [];
     if (sheet) localStorage.setItem(LS("last"), sheet.id);
+    // Uso de los tableros: cuenta la hoja abierta (las incrustadas tienen su propio contador en Embedding).
+    if (sheet && !ctx.embed) api.recordView(ctx.appId, sheet.id);
     if (st.sheet) {
       st.sheet.props = { ...DEFAULT_SHEET_PROPS, ...(st.sheet.props || {}) };
       // Normaliza valores heredados ("adaptable" sin cellH, grid antiguo, etc.).

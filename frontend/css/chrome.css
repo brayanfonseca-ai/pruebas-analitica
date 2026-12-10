@@ -1,0 +1,55 @@
+/* chrome.css — barra superior común: logo centrado y lanzador de 9 puntos (estilo Google) que reemplaza el menú
+   lateral del hub. Lo carga js/topbar.js en todas las páginas con barra superior. */
+
+/* Logo de PROTHEO centrado en la barra (no a la izquierda). En pantallas angostas se queda solo el símbolo. */
+.q-topbar { position: sticky; }
+.q-topbar .q-logo { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1; cursor: pointer; margin: 0; }
+.q-topbar .q-top-actions { margin-left: auto; }
+.q-topbar .q-search { margin: 0; max-width: min(360px, calc(50% - 150px)); }
+@media (max-width: 1100px) { .q-topbar .q-logo-text { display: none; } }
+@media (max-width: 640px) { .q-topbar .q-logo { position: static; transform: none; } }
+
+/* Botones del encabezado de página (p. ej. «Crear aplicación»): en una sola línea. */
+.q-greeting .q-ed-btn { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+
+/* El menú lateral del hub y el botón de apps de las maquetas no se pintan nunca (topbar.js los quita del DOM;
+   ocultarlos aquí evita que asomen mientras carga la página). El menú propio de una app sí se muestra. */
+.q-side:not(.ds-app-side), .q-topbar .q-apps { display: none !important; }
+
+/* Sin menú lateral en el hub: el contenido usa todo el ancho. */
+html[data-chrome="launcher"] .q-main { padding-left: clamp(20px, 3vw, 44px); padding-right: clamp(20px, 3vw, 44px); }
+
+/* Botón de 9 puntos */
+.ds-launch-btn { display: grid; place-items: center; padding: 0 !important; }
+.ds-launch-btn svg { width: 20px; height: 20px; }
+.ds-launch-btn[aria-expanded="true"] { background: rgba(var(--ds-a-rgb), .22); color: #fff; }
+
+/* Panel: una tarjeta redondeada con la cuadrícula de secciones (3 columnas), como el de Google, sin «favoritos». */
+.ds-launch-bd { position: fixed; inset: 0; z-index: 95; }
+.ds-launch-bd[hidden] { display: none; }
+.ds-launch {
+  position: fixed; width: 376px; max-width: calc(100vw - 20px); max-height: calc(100vh - 84px); overflow-y: auto; box-sizing: border-box;
+  padding: 10px; border-radius: 28px; background: var(--ds-surface-2); border: 1px solid var(--ds-border);
+  box-shadow: 0 24px 60px -18px rgba(2, 6, 23, .55), 0 2px 6px rgba(2, 6, 23, .12);
+  opacity: 0; transform: translateY(-8px) scale(.97); transform-origin: top right; transition: opacity .16s ease, transform .18s ease;
+  scrollbar-width: thin;
+}
+.ds-launch-bd.open .ds-launch { opacity: 1; transform: none; }
+.ds-launch-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 8px; border-radius: 22px; background: var(--ds-surface); }
+.ds-launch-item {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding: 14px 4px 12px; border-radius: 18px;
+  text-decoration: none; color: var(--ds-text); font-size: 12.5px; font-weight: 500; text-align: center; line-height: 1.25;
+  outline: none; transition: background .15s ease;
+}
+.ds-launch-item:hover, .ds-launch-item:focus-visible { background: rgba(var(--ds-a-rgb), .10); }
+.ds-launch-item:focus-visible { box-shadow: inset 0 0 0 2px rgba(var(--ds-a-rgb), .55); }
+.ds-launch-item.on { background: rgba(var(--ds-a-rgb), .14); font-weight: 700; }
+.ds-launch-ico {
+  width: 46px; height: 46px; display: grid; place-items: center; flex: none; border-radius: 15px;
+  color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent);
+  transition: transform .15s ease;
+}
+.ds-launch-item:hover .ds-launch-ico { transform: translateY(-1px) scale(1.04); }
+.ds-launch-ico svg { width: 26px; height: 26px; }
+.ds-launch-lbl { max-width: 100%; overflow-wrap: break-word; hyphens: auto; }
+@media (prefers-reduced-motion: reduce) { .ds-launch, .ds-launch-ico { transition: none; } }

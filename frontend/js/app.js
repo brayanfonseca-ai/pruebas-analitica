@@ -6,7 +6,7 @@
 
 import { svg } from "./hub-nav.js";
 import { authService } from "./auth-service.js";
-import { getApp, setAppStage } from "./api.js";
+import { getApp, setAppStage, recordView } from "./api.js";
 import { mountSheetMenu } from "./sheet-menu.js";
 
 if (!authService.isAuthenticated()) location.replace("index.html");
@@ -231,6 +231,8 @@ async function boot() {
     document.title = `PROTHEO · ${app.name || "Aplicación"}`;
     ctx.app = app;
     mountStageChip(app);
+    // Uso de los tableros (Inicio): cuenta que se abrió la app. Sin await: no demora la vista.
+    recordView(APP_ID);
   } catch (err) {
     document.getElementById("appView").innerHTML =
       `<p style="color:#c0392b;padding:18px 26px;">No se pudo abrir la aplicación: ${err.message}</p>`;

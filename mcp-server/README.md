@@ -105,11 +105,12 @@ En `run_query` las medidas aceptan `agg` en `sum|count|avg|min|max` (default `su
 
 ### Tools de plataforma (`src/tools/platform-tools.ts`)
 
-Cubren el resto de la plataforma para que el agente pueda hacer **todo** lo que hace la UI (187 tools en total; medidas, dimensiones y script en SQL; `run_query`, `create_sheet` y `update_sheet` aceptan medidas `{expression}` simples o compuestas):
+Cubren el resto de la plataforma para que el agente pueda hacer **todo** lo que hace la UI (189 tools en total; medidas, dimensiones y script en SQL; `run_query`, `create_sheet` y `update_sheet` aceptan medidas `{expression}` simples o compuestas):
 
 | Grupo | Tools |
 |---|---|
 | Catalogos | `list_chart_types`, `list_ml_algorithms` |
+| Uso de los tableros (Inicio) | `get_usage` (contexto: visitas, personas, tendencia, visitas por día, hojas más vistas, tableros sin uso; `GET /api/v1/usage`), `record_app_view` (acción: cuenta una visita a una app u hoja; `POST /api/v1/usage/views`) |
 | Conexiones por usuario (privadas; se comparten) | `update_connection`, `get_connection_share_targets`, `share_connection` (más `create_connection`, `test_connection` y `delete_connection`, que ahora son del usuario) |
 | Permisos por rol | `set_role_permissions`, `reset_role_permissions` |
 | Versiones del script | `set_script` (con `message`), `list_script_versions`, `get_script_version`, `restore_script_version` |

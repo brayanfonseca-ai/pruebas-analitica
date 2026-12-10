@@ -69,6 +69,19 @@ async function resolveSheetMeasures(appId: string, objects: unknown[]): Promise<
  */
 export const actionTools: ContextTool[] = [
   {
+    name: "record_app_view",
+    title: "Registrar una visita a un tablero",
+    description:
+      "Cuenta que el usuario del MCP abrio una app (o una de sus hojas), igual que la pantalla al abrirla; alimenta el uso de Inicio (get_usage). " +
+      "{appId, sheetId? (hoja de esa app)}. Exige poder ver la app. Una persona suma como maximo una visita por app/hoja cada 10 minutos. " +
+      "Devuelve {ok, recorded (false si ya conto una hace poco)}. POST /api/v1/usage/views.",
+    inputShape: {
+      appId: z.string().min(1).describe("Id de la app."),
+      sheetId: z.string().optional().describe("Id de la hoja abierta (opcional)."),
+    },
+    handler: async (args) => toToolText(await post("/api/v1/usage/views", args.sheetId ? { app_id: args.appId, sheet_id: args.sheetId } : { app_id: args.appId })),
+  },
+  {
     name: "create_app",
     title: "Crear aplicacion",
     description:

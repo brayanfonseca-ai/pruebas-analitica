@@ -65,6 +65,12 @@ async function request(path, { method = "GET", body, isForm = false } = {}) {
 
 /* ----------------------- Apps ----------------------- */
 export const listApps = () => request("/apps");
+
+/* ----------------------- Uso de los tableros (Inicio) ----------------------- */
+export const usageDashboard = (days = 30) => request(`/usage?days=${encodeURIComponent(days)}`);
+/** Registra que se abrió la app o una de sus hojas. Nunca interrumpe la vista si falla. */
+export const recordView = (appId, sheetId) =>
+  request("/usage/views", { method: "POST", body: sheetId ? { app_id: appId, sheet_id: sheetId } : { app_id: appId } }).catch(() => null);
 export const createApp = (name) => request("/apps", { method: "POST", body: { name } });
 /** Cambia la etapa de una app: personal | desarrollo | produccion (ownerId solo lo aplica un admin). */
 export const setAppStage = (appId, stage, ownerId) =>

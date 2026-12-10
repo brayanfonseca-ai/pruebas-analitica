@@ -290,6 +290,9 @@ public final class Permissions {
         if (path.startsWith("/users")) return USERS;
         // La campana es de todos: cada uno ve sus alertas y recargas; el administrador, además, la actividad global.
         if (path.startsWith("/notifications")) return APPS_VIEW;
+        // Uso de los tableros (Inicio): ver el tablero y contar una visita es leer; el controlador comprueba que la
+        // persona pueda ver la app que registra.
+        if (path.startsWith("/usage")) return APPS_VIEW;
         if (path.startsWith("/connections")) return path.matches("/connections/[^/]+/shares") || path.equals("/connections/share-targets") ? CONN_SHARE : CONN_USE;
         if (path.startsWith("/embeds")) return EMBED;
         if (path.startsWith("/capsules")) {

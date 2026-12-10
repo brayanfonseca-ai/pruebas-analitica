@@ -133,9 +133,14 @@ aurora, tarjetas con miniaturas generativas y brillo que sigue al cursor.
 
 Detalle en [`docs/arquitectura.md`](./docs/arquitectura.md).
 
-## Barra superior: menú, ayuda y notificaciones
+## Barra superior: secciones, ayuda y notificaciones
 
-- **☰ (hamburguesa)**: pliega el menú lateral a una columna de iconos con tooltip; se recuerda.
+- **Logo de PROTHEO**: centrado en la barra; lleva a Inicio.
+- **⋮⋮⋮ (9 puntos, junto al avatar)**: lanzador de secciones al estilo de Google (Inicio, Crear, Colecciones,
+  Aplicaciones, Analizar, Experimentos de ML, Automatizaciones, Agentes, Cápsulas, Conexiones, Notas para agente,
+  Embedding, Temas y Configuración, según tus permisos). Reemplaza el menú lateral del hub: el contenido usa todo
+  el ancho. Se navega con las flechas; `Esc` lo cierra. Dentro de una app se conserva su menú propio.
+- **☰ (hamburguesa, solo dentro de una app)**: pliega el menú de la app a una columna de iconos; se recuerda.
 - **? (Ayuda, también F1)**: centro de ayuda con guía de primeros pasos, manual técnico, preguntas
   frecuentes y atajos, con buscador. Contenido editable en [`frontend/help/ayuda.json`](./frontend/help/ayuda.json).
 - **Campana (Notificaciones)**: actividad de la plataforma para el administrador (nuevas apps, datos

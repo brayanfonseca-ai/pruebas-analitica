@@ -6,6 +6,7 @@
  * segun .kiro/qa/mcp-plan.md.
  */
 
+import { z } from "zod";
 import { get, post, toToolText } from "../http-client.js";
 import { appIdShape, tableIdShape, fieldValuesShape } from "./schemas.js";
 
@@ -23,6 +24,18 @@ export interface ContextTool {
 }
 
 export const contextTools: ContextTool[] = [
+  {
+    name: "get_usage",
+    title: "Uso de los tableros (Inicio)",
+    description:
+      "Tablero de uso de las apps que el usuario del MCP puede ver, igual que la pantalla Inicio. {days? (7 a 365, por defecto 30)}. Devuelve " +
+      "{days, since, totals: {views, prev_views, views_trend_pct, users, prev_users, apps, apps_used, apps_idle}, daily: [{date, views}], " +
+      "apps: [{id, name, stage, owner_name, sheets, views, users, prev_views, trend_pct (null = sin visitas antes), last_viewed_at, last_viewed_by, daily[], " +
+      "top_sheets: [{id, title, views}]}] (ordenadas por visitas), mine: [{id, name, stage, last_viewed_at}] (lo que abrio el usuario), top_users? (solo administradores)}. " +
+      "Una visita = abrir la app (las de hojas cuentan aparte en top_sheets); una persona suma como maximo una por app/hoja cada 10 minutos. GET /api/v1/usage?days=N.",
+    inputShape: { days: z.number().int().min(7).max(365).optional().describe("Periodo en dias (7 a 365, por defecto 30).") },
+    handler: async (args) => toToolText(await get(`/api/v1/usage?days=${encodeURIComponent(String(args.days ?? 30))}`)),
+  },
   {
     name: "list_apps",
     title: "Listar aplicaciones",

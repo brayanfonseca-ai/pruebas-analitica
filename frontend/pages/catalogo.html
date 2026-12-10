@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="../css/editor.css" />
   <link rel="stylesheet" href="../css/model.css" />
   <link rel="stylesheet" href="../css/theme.css" />
+  <link rel="stylesheet" href="../css/chrome.css" />
   <script src="../js/theme.js"></script>
   <script type="module" src="../js/topbar.js"></script>
 </head>
@@ -45,6 +46,20 @@
           <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
           Crear aplicación
         </button>
+      </div>
+
+      <!-- Antes en Inicio: preguntar a los datos y lo abierto hace poco. -->
+      <section class="ah" id="askHome" aria-label="Pregúntale a tus datos"></section>
+
+      <section class="q-section" id="recentSec" hidden>
+        <div class="q-section-head">
+          <h2><span class="q-sec-ico charts"></span> Abiertas hace poco</h2>
+        </div>
+        <div class="q-home-grid" id="recentGrid"></div>
+      </section>
+
+      <div class="q-section-head cat-all-h">
+        <h2><span class="q-sec-ico charts"></span> Todas las aplicaciones</h2>
       </div>
 
       <div class="q-filterbar" id="catFilters">

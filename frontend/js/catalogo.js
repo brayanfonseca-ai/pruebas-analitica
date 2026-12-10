@@ -1,10 +1,11 @@
 // catalogo.js — lista/crea/abre aplicaciones. Las apps viven en el backend
 // (FEAT-002); aquí solo transportamos via js/api.js. Reutiliza el chrome del hub.
 
-import { renderNav, wireAppsButton, renderProfileMenu } from "./hub-nav.js";
+import { renderNav, wireAppsButton, renderProfileMenu, svg } from "./hub-nav.js";
 import { authService } from "./auth-service.js";
-import { listApps, createApp, deleteApp } from "./api.js";
+import { listApps, createApp, deleteApp, usageDashboard } from "./api.js";
 import { appMenuBtn, registerApps, onAppsChanged } from "./app-menu.js";
+import { mountAsk } from "./ask-home.js";
 
 // Guard de sesión.
 if (!authService.isAuthenticated()) {
@@ -86,9 +87,34 @@ async function load() {
     apps = await listApps();
     registerApps(apps);
     render();
+    renderRecent();
   } catch (err) {
     grid.innerHTML = `<p style="color:#c0392b;">Error al cargar aplicaciones: ${esc(err.message)}</p>`;
   }
+}
+
+/* ----------------------- Abiertas hace poco (por tus visitas reales) ----------------------- */
+function recentCard(a, when) {
+  return `
+    <a class="q-home-card" href="app.html?app=${encodeURIComponent(a.id)}">
+      ${appMenuBtn(a.id)}
+      <div class="q-home-thumb">${svg("analyze")}</div>
+      <div class="q-home-body">
+        <div class="q-home-name" title="${esc(a.name)}">${esc(a.name)}</div>
+        <div class="q-home-meta"><span class="ds-stage ${esc(a.stage)}"><span class="ds-stage-dot"></span>${esc(STAGE_LABEL[a.stage] || a.stage)}</span> · ${when}</div>
+      </div>
+    </a>`;
+}
+
+async function renderRecent() {
+  const sec = document.getElementById("recentSec"), box = document.getElementById("recentGrid");
+  if (!sec || !box) return;
+  let mine = [];
+  try { mine = (await usageDashboard(30)).mine || []; } catch { mine = []; }
+  const byId = new Map(apps.map((a) => [a.id, a]));
+  const recent = mine.map((m) => byId.get(m.id) && { app: byId.get(m.id), at: m.last_viewed_at }).filter(Boolean).slice(0, 4);
+  sec.hidden = !recent.length;
+  box.innerHTML = recent.map((r) => recentCard(r.app, `Abierta ${fmtDate(r.at)}`)).join("");
 }
 
 onAppsChanged(() => load());
@@ -159,3 +185,4 @@ renderNav("nav", { active: "catalogo" });
 wireAppsButton();
 renderProfileMenu(authService);
 load();
+mountAsk(document.getElementById("askHome"), { onAppsChanged: load });

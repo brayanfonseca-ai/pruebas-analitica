@@ -14,8 +14,8 @@ Un servidor **MCP en TypeScript** que expone PROTHEO como herramientas para agen
 
 | Grupo | Tools |
 |---|---|
-| Contexto (`context-tools.ts`) | `list_apps`, `get_app`, `list_tables`, `read_table`, `get_fields`, `get_field_values`, `get_model`, `get_script`, `list_sheets`, `list_connections`, `ai_health`, `ai_status` (credenciales de AWS de la IA, sin llamar al modelo) |
-| Acción (`action-tools.ts`) | `create_app`, `delete_app`, `run_query`, `set_script`, `run_script`, `create_sheet`, `update_sheet` (cualquier tipo de gráfico, incluidos los `ml-*`), `create_connection`, `test_connection`, `ai_modelar`, `ai_analizar`, `ai_disenar` |
+| Contexto (`context-tools.ts`) | `get_usage` (uso de los tableros de Inicio: visitas, personas, tendencia, hojas más vistas y tableros sin uso), `list_apps`, `get_app`, `list_tables`, `read_table`, `get_fields`, `get_field_values`, `get_model`, `get_script`, `list_sheets`, `list_connections`, `ai_health`, `ai_status` (credenciales de AWS de la IA, sin llamar al modelo) |
+| Acción (`action-tools.ts`) | `record_app_view` (cuenta una visita a una app u hoja), `create_app`, `delete_app`, `run_query`, `set_script`, `run_script`, `create_sheet`, `update_sheet` (cualquier tipo de gráfico, incluidos los `ml-*`), `create_connection`, `test_connection`, `ai_modelar`, `ai_analizar`, `ai_disenar` |
 | Catálogos | `list_chart_types` (datos + 19 gráficos de ML), `list_ml_algorithms` (24 algoritmos y sus params) |
 | Conexiones realizadas | `list_all_connections`, `browse_connection`, `preview_connection`, `transform_preview`, `parse_load_script`, `load_connection` (modo all/partial/sample + `transform`: quitar/renombrar columnas, tipos, nulos, calculadas, filtro, duplicados), `delete_connection` |
 | Datos | `upload_table` (CSV/Excel desde una ruta local), `delete_table`, `get_field_overrides`, `set_field_overrides` |

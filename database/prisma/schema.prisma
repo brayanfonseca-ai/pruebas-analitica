@@ -59,6 +59,7 @@ model App {
   action_lists   ActionList[]
   watchdog       Watchdog?
   capsules       Capsule[]
+  views          AppView[]
 
   @@map("apps")
 }
@@ -471,6 +472,23 @@ model Embed {
 
   @@index([app_id])
   @@map("embeds")
+}
+
+/// Uso de los tableros: una fila cada vez que alguien abre una app (sheet_id vacío) o una de sus hojas.
+/// Alimenta el tablero de uso de Inicio. Una misma persona solo suma una visita por app/hoja cada 10 minutos.
+model AppView {
+  id        String  @id
+  app_id    String
+  sheet_id  String?
+  user_id   String?
+  /// ISO-8601 UTC con milisegundos fijos (yyyy-MM-ddTHH:mm:ss.SSSZ): se ordena como texto.
+  viewed_at String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@index([app_id, viewed_at])
+  @@index([user_id, viewed_at])
+  @@map("app_views")
 }
 
 // ------------------------------------------------------------------ Análisis

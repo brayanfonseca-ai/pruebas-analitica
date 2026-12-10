@@ -9,75 +9,75 @@
   <link rel="stylesheet" href="../css/hub.css" />
   <link rel="stylesheet" href="../css/model.css" />
   <link rel="stylesheet" href="../css/theme.css" />
+  <link rel="stylesheet" href="../css/chrome.css" />
+  <link rel="stylesheet" href="../css/inicio.css" />
   <script src="../js/theme.js"></script>
   <script type="module" src="../js/topbar.js"></script>
 </head>
 <body>
   <!-- ===================== TOP BAR ===================== -->
   <header class="q-topbar">
-    <button class="q-apps" id="appsBtn" title="Ir al catálogo" aria-label="Aplicaciones">
-      <span></span><span></span><span></span>
-      <span></span><span></span><span></span>
-      <span></span><span></span><span></span>
-    </button>
     <div class="q-logo">
       <svg class="q-logo-mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="pthg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#6366f1"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs><path d="M16 3.2 27.1 9.6v12.8L16 28.8 4.9 22.4V9.6z" fill="#6366f1" fill-opacity=".16" stroke="url(#pthg)" stroke-width="2" stroke-linejoin="round"/><rect x="9.4" y="17.6" width="3.2" height="6.4" rx="1" fill="url(#pthg)" stroke="none"/><rect x="14.4" y="14.2" width="3.2" height="9.8" rx="1" fill="url(#pthg)" stroke="none"/><rect x="19.4" y="10.8" width="3.2" height="13.2" rx="1" fill="url(#pthg)" stroke="none"/><path d="M11 14.6 16 11.2l5-3.4" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/><circle cx="11" cy="14.6" r="1.5" fill="#fff" stroke="none"/><circle cx="16" cy="11.2" r="1.5" fill="#fff" stroke="none"/><circle class="q-logo-node" cx="21" cy="7.8" r="1.9" fill="#22d3ee" stroke="#fff" stroke-width="1"/></svg>
       <span class="q-logo-text">PROTHEO</span>
-      <span class="q-logo-sep">Analítica</span>
-    </div>
-
-    <div class="q-search">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
-      <input type="text" placeholder="Buscar contenido" aria-label="Buscar contenido" />
     </div>
 
     <div class="q-top-actions">
-      <button class="q-top-ico" title="Crear" aria-label="Crear">
+      <button class="q-top-ico" title="Crear" aria-label="Crear" id="topCreate">
         <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
       </button>
-      <button class="q-top-ico" title="Ayuda" aria-label="Ayuda">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.5 1.5c0 1.5-2 2-2 3"/><circle cx="12" cy="17" r="0.6" fill="currentColor"/></svg>
-      </button>
-      <button class="q-top-ico" title="Notificaciones" aria-label="Notificaciones">
-        <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
-        <span class="q-badge-dot">3</span>
-      </button>
+      <button class="q-top-ico" title="Ayuda" aria-label="Ayuda"></button>
+      <button class="q-top-ico" title="Notificaciones" aria-label="Notificaciones"></button>
       <div class="q-avatar" id="avatar">QD</div>
     </div>
   </header>
 
   <div class="q-body">
-    <!-- ===================== SIDEBAR ===================== -->
-    <aside class="q-side" id="side">
-      <nav class="q-nav" id="nav"></nav>
-    </aside>
-
-    <!-- ===================== MAIN ===================== -->
-    <main class="q-main">
-      <div class="q-greeting">
-        <h1 id="greeting">Buenos días.</h1>
+    <!-- ===================== MAIN: tablero de uso ===================== -->
+    <main class="q-main us">
+      <div class="q-greeting us-head">
+        <div>
+          <h1 id="greeting">Buenos días.</h1>
+          <p class="ds-page-sub" id="usSub">Así se están usando los tableros que puedes ver.</p>
+        </div>
+        <div class="cfg-tabs us-range" id="usRange" role="tablist" aria-label="Periodo">
+          <button type="button" class="cfg-tab" role="tab" data-days="7">7 días</button>
+          <button type="button" class="cfg-tab on" role="tab" data-days="30" aria-selected="true">30 días</button>
+          <button type="button" class="cfg-tab" role="tab" data-days="90">90 días</button>
+        </div>
       </div>
 
-      <section class="ah" id="askHome" aria-label="Pregúntale a tus datos"></section>
+      <section class="us-kpis" id="usKpis" aria-label="Resumen del periodo"></section>
 
-      <section class="q-section">
-        <div class="q-section-head">
-          <h2><span class="q-sec-ico charts"></span> Abiertas hace poco</h2>
-          <div class="q-section-nav">
-            <a href="catalogo.html" class="q-seeall">Ver todo</a>
+      <section class="us-row">
+        <article class="cfg-card us-panel us-chart-panel">
+          <header class="us-panel-h"><h2>Visitas por día</h2><small id="usChartSub"></small></header>
+          <div class="us-chart" id="usChart"></div>
+        </article>
+        <article class="cfg-card us-panel">
+          <header class="us-panel-h"><h2>Volver a lo tuyo</h2><small>Lo que abriste hace poco</small></header>
+          <div id="usMine" class="us-mine"></div>
+          <div id="usTopWrap" hidden>
+            <header class="us-panel-h us-panel-h2"><h2>Quién más los usa</h2><small>Solo lo ves como administrador</small></header>
+            <div id="usTop" class="us-top"></div>
           </div>
-        </div>
-        <div class="q-home-grid" id="recentGrid"></div>
+        </article>
       </section>
 
-      <section class="q-section">
-        <div class="q-section-head">
-          <h2><span class="q-sec-ico charts"></span> Más aplicaciones</h2>
-          <div class="q-section-nav">
-            <a href="catalogo.html" class="q-seeall">Ver todo</a>
+      <section class="us-section">
+        <div class="us-section-h">
+          <h2>Uso por tablero</h2>
+          <div class="cfg-search us-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="usQ" type="search" placeholder="Buscar tablero" aria-label="Buscar tablero" />
           </div>
         </div>
-        <div class="q-home-grid" id="exploreGrid"></div>
+        <div class="cn-cards us-apps" id="usApps"></div>
+      </section>
+
+      <section class="us-section" id="usIdleSec" hidden>
+        <div class="us-section-h"><h2>Sin uso en el periodo</h2><small id="usIdleSub"></small></div>
+        <div class="us-idle" id="usIdle"></div>
       </section>
     </main>
   </div>
