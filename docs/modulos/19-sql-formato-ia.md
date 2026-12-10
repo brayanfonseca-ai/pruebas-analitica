@@ -95,6 +95,8 @@ SELECT * FROM read_file('lib://DataFiles/archivo.csv');
 - **Editor**:
   - los comentarios usan `--` (Ctrl+/);
   - las secciones se marcan con `-- #pestaña Nombre`;
+  - el código anterior a la primera marca es la pestaña **Main**, que sigue visible al añadir otras; el botón **+** propone «Hoja N» y, si el script aún no tiene marcas, escribe `-- #pestaña Main` al inicio para conservar la primera;
+  - cada pestaña tiene una **×** (si hay más de una) que pide confirmación («¿Está seguro de que quiere eliminar la pestaña…?») y borra su marca y su código; el cambio se guarda con **Guardar script**;
   - el selector de datos de una conexión entrega el bloque en SQL;
   - la vista de flujo («Ver una vista previa de los datos») lee el SQL.
 - **No disponible todavía**: `COPY … TO` (exportar) y `JOIN` entre tablas del script. Las relaciones se siguen haciendo con el modelo asociativo y las asociaciones.

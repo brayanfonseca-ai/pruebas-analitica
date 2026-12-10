@@ -2210,12 +2210,15 @@ html[data-theme="dark"] .au-pill.ok { color: #6ee7b7; } html[data-theme="dark"] 
 .ed-center-head { justify-content: space-between !important; align-items: flex-end !important; gap: 12px; padding: 0 12px !important; min-height: 40px; }
 .ed-ch-right { display: flex; align-items: center; gap: 8px; padding: 6px 0; flex: none; }
 .ed-sections { display: flex !important; align-items: flex-end; gap: 4px; min-width: 0; border: 0 !important; background: none !important; overflow: visible !important; }
-.ed-sections .ed-section-list { display: flex; gap: 2px; padding: 0; overflow-x: auto; scrollbar-width: thin; }
+.ed-sections .ed-section-list { display: flex; gap: 2px; padding: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .ed-sections .ed-section { flex: none; gap: 7px; padding: 8px 14px 9px; border: 1px solid transparent; border-bottom: 0; border-left: 1px solid transparent !important; border-radius: 9px 9px 0 0; color: var(--ds-muted); font-weight: 600; white-space: nowrap; }
 .ed-sections .ed-section:hover { background: var(--ds-accent-soft); color: var(--ds-text); }
 .ed-sections .ed-section.active { color: var(--ds-text); background: var(--ds-surface-2, #fcfcfd); border-color: var(--ds-border) !important; box-shadow: inset 0 2px 0 var(--ds-a); margin-bottom: -1px; }
 .ed-sections .ed-section-dot { width: 7px; height: 7px; }
 .ed-sections .ed-addsec { flex: none; margin: 0 0 6px 4px; width: 26px; height: 26px; border-radius: 8px; }
+.ed-section-x { display: inline-grid; place-items: center; width: 18px; height: 18px; margin: 0 -6px 0 2px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--ds-muted, #8a94a3); font-size: 15px; line-height: 1; cursor: pointer; opacity: .55; }
+.ed-section:hover .ed-section-x, .ed-section.active .ed-section-x { opacity: 1; }
+.ed-section-x:hover { background: #fdecea; color: #c0392b; }
 .ed-statusbar { flex: none; padding: 0 14px; border-top: 1px solid var(--ds-border); background: var(--ds-surface); min-height: 26px; display: flex; align-items: center; }
 .ed-statusbar .ed-ad-status { margin: 0; font-size: 12px; color: var(--ds-muted); }
 .ed-statusbar .ed-ad-status:empty::before { content: "Listo."; opacity: .7; }

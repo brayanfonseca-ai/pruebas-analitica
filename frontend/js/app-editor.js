@@ -33,12 +33,15 @@ function logClass(line) {
 export const isSqlScript = (text) => !String(text || "").trim() || /^\s*CREATE\s+(OR\s+REPLACE\s+)?TABLE\b/im.test(text) || /^\s*--\s*#pesta/im.test(text);
 
 // Deriva las "Secciones" del texto del script: «-- #pestaña X» (SQL) o ///$tab X (sintaxis anterior).
+// El código anterior a la primera marca es la pestaña «Main» (implícita): no desaparece al añadir otras.
+// Cada sección va de `index` a `end` (inicio de la siguiente o fin del texto).
 function parseSections(text) {
   const out = [];
-  const re = /^\s*(?:\/\/\/\$tab|--\s*#pesta[ñn]a)\s*(.*)$/gim;
+  const re = /^[ \t]*(?:\/\/\/\$tab|--[ \t]*#pesta[ñn]a)[ \t]*(.*)$/gim;
   let m;
-  while ((m = re.exec(text)) !== null) out.push({ name: (m[1] || "Main").trim(), index: m.index });
-  if (!out.length) out.push({ name: "Main", index: 0 });
+  while ((m = re.exec(text)) !== null) out.push({ name: (m[1] || "Main").trim() || "Main", index: m.index, marked: true });
+  if (!out.length || text.slice(0, out[0].index).trim()) out.unshift({ name: "Main", index: 0, marked: false });
+  out.forEach((s, i) => { s.end = i + 1 < out.length ? out[i + 1].index : text.length; });
   return out;
 }
 
@@ -175,10 +178,17 @@ export async function render(mount, ctx) {
   function renderSectionList() {
     const secs = parseSections(getCode());
     const layerOf = (n) => /extract|1/i.test(n) ? "extract" : /transform|qvd|2/i.test(n) ? "transform" : /model|fact|3/i.test(n) ? "model" : "";
+    const canDel = canEdit && secs.length > 1;
     sectionList.innerHTML = secs.map((s, i) => `
-      <div class="ed-section layer-${layerOf(s.name)}" data-pos="${s.index}" data-i="${i}">
+      <div class="ed-section layer-${layerOf(s.name)}" data-pos="${s.index}" data-i="${i}" role="tab">
         <span class="ed-section-dot"></span><span class="ed-section-name">${esc(s.name)}</span>
+        ${canDel ? `<button type="button" class="ed-section-x" data-del="${i}" title="Eliminar la pestaña «${esc(s.name)}»" aria-label="Eliminar la pestaña ${esc(s.name)}">×</button>` : ""}
       </div>`).join("");
+    sectionList.querySelectorAll(".ed-section-x").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const sec = parseSections(getCode())[Number(b.dataset.del)];
+      if (sec) confirmDeleteSection(sec);
+    }));
     sectionList.querySelectorAll(".ed-section").forEach((el) => el.addEventListener("click", () => {
       if (!cm) return;
       const pos = Number(el.dataset.pos);
@@ -216,12 +226,43 @@ export async function render(mount, ctx) {
   let srcPref = null; try { srcPref = localStorage.getItem("ds.ed.fuentes"); } catch {}
   setFuentes(srcPref === null ? !String(getCode() || "").trim() : srcPref === "1");
 
+  /** Pide confirmación y borra la pestaña: su marca y el código hasta la pestaña siguiente. */
+  function confirmDeleteSection(sec) {
+    const body = getCode().slice(sec.index, sec.end).replace(/^.*\n?/, sec.marked ? "" : "$&");
+    const lines = body.trim() ? body.trim().split("\n").length : 0;
+    openModal(`<h3>Eliminar pestaña</h3>`,
+      `<p>¿Está seguro de que quiere eliminar la pestaña <strong>«${esc(sec.name)}»</strong>?</p>
+       <p class="ed-muted">${lines ? `Se borrarán también sus ${lines} línea${lines === 1 ? "" : "s"} de código.` : "La pestaña está vacía."} El cambio no se guarda hasta que pulse <strong>Guardar script</strong>.</p>`,
+      `<button class="ho-btn" data-close>Cancelar</button><button class="ho-btn danger" id="edDelSecOk">Eliminar</button>`);
+    modal.querySelector("#edDelSecOk").addEventListener("click", () => {
+      closeModal();
+      const text = getCode();
+      const next = text.slice(0, sec.index) + text.slice(sec.end);
+      if (cm) cm.replaceRange("", cm.posFromIndex(sec.index), cm.posFromIndex(sec.end));
+      else setCode(next);
+      markDirty(); renderSectionList(); updateActiveSection();
+      status.textContent = `Pestaña «${sec.name}» eliminada. Pulse Guardar script para conservar el cambio.`;
+      status.style.color = "";
+    });
+  }
+
   $("#edAddSec")?.addEventListener("click", () => {
-    const name = prompt("Nombre de la pestaña:");
+    const secs = parseSections(getCode());
+    const taken = new Set(secs.map((s) => s.name.toLowerCase()));
+    let n = secs.length + 1;
+    while (taken.has(`hoja ${n}`)) n++;
+    const name = prompt("Nombre de la pestaña:", `Hoja ${n}`);
     if (!name || !name.trim()) return;
+    // La primera pestaña queda con su propia marca para que no desaparezca aunque esté vacía.
+    const head = secs.some((s) => s.marked) ? "" : `${tabMarker("Main")}\n`;
     const insert = `\n${tabMarker(name.trim())}\n`;
-    if (cm) { cm.replaceRange(insert, { line: cm.lineCount(), ch: 0 }); } else setCode(getCode() + insert);
-    markDirty(); renderSectionList();
+    if (cm) {
+      cm.replaceRange(insert, { line: cm.lineCount(), ch: 0 });
+      if (head) cm.replaceRange(head, { line: 0, ch: 0 });
+      const last = cm.lineCount() - 1;
+      cm.setCursor({ line: last, ch: 0 }); cm.focus(); cm.scrollIntoView({ line: last, ch: 0 }, 60);
+    } else setCode(head + getCode() + insert);
+    markDirty(); renderSectionList(); updateActiveSection();
   });
 
   /* ---------------- Mini-toolbar ---------------- */

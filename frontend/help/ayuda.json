@@ -44,7 +44,7 @@
         },
         {
           "titulo": "Carga de datos y script",
-          "cuerpo": "El **Script de datos** guarda un script por app (`GET/PUT /api/v1/apps/{id}/script`) y lo ejecuta con `POST /script/run`.\n\n- Archivos: `LOAD campo1, campo2 AS alias FROM [lib://DataFiles/archivo.csv];`\n- Conexiones: `LIB CONNECT TO 'nombre';` seguido de `SQL SELECT ...;`\n- Los cambios del Tablas y campos (renombrar, cambiar tipo, ocultar) se reflejan como `AS` y campos omitidos.\n- El **selector de datos** (estilo Power Query) permite elegir columnas, limpiar nulos, cambiar tipos, renombrar, filtrar y crear columnas calculadas, con modos de extracción **Todo**, **Parcial** o **Muestra**. Los pasos aplicados se ven y editan como script (*Ver script* / *Editar script*)."
+          "cuerpo": "El **Script de datos** guarda un script por app (`GET/PUT /api/v1/apps/{id}/script`) y lo ejecuta con `POST /script/run`.\n\n- Archivos: `LOAD campo1, campo2 AS alias FROM [lib://DataFiles/archivo.csv];`\n- Conexiones: `LIB CONNECT TO 'nombre';` seguido de `SQL SELECT ...;`\n- **Pestañas**: el botón **+** añade una pestaña (`-- #pestaña Nombre`) sin quitar la primera (**Main**). La **×** de cada pestaña la elimina después de pedir confirmación; pulsa **Guardar script** para conservar el cambio.\n- Los cambios del Tablas y campos (renombrar, cambiar tipo, ocultar) se reflejan como `AS` y campos omitidos.\n- El **selector de datos** (estilo Power Query) permite elegir columnas, limpiar nulos, cambiar tipos, renombrar, filtrar y crear columnas calculadas, con modos de extracción **Todo**, **Parcial** o **Muestra**. Los pasos aplicados se ven y editan como script (*Ver script* / *Editar script*)."
         },
         {
           "titulo": "Modelo asociativo",
