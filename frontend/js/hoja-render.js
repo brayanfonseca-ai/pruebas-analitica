@@ -151,7 +151,7 @@ function refLinesPlugin(lines, horizontal) {
         if (!Number.isFinite(v)) return;
         const pos = scale.getPixelForValue(v);
         ctx.save();
-        ctx.strokeStyle = l.color || "#c0392b";
+        ctx.strokeStyle = l.color || "#b54848";
         ctx.setLineDash([6, 4]);
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -159,7 +159,7 @@ function refLinesPlugin(lines, horizontal) {
         else { ctx.moveTo(chartArea.left, pos); ctx.lineTo(chartArea.right, pos); }
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = l.color || "#c0392b";
+        ctx.fillStyle = l.color || "#b54848";
         ctx.font = "11px Segoe UI, sans-serif";
         const text = `${l.label ? l.label + ": " : ""}${fmt(v)}`;
         if (horizontal) ctx.fillText(text, pos + 4, chartArea.top + 12);
@@ -428,7 +428,7 @@ function valueLabelsPlugin(on, measures, fs = 11) {
         // El color se lee en cada pintado: al cambiar de tema, theme.js repinta y las etiquetas lo siguen.
         const dark = document.documentElement.getAttribute("data-theme") === "dark";
         ctx.font = `600 ${fs - 0.5}px Segoe UI, sans-serif`;
-        ctx.fillStyle = dark ? "#dbe7f7" : "#334155";
+        ctx.fillStyle = dark ? "#e2e8f0" : "#334155";
         // Halo del color del fondo para que el número se lea encima de líneas, rejilla y barras.
         ctx.strokeStyle = dark ? "rgba(11,16,34,.9)" : "rgba(255,255,255,.9)";
         ctx.lineWidth = 3;

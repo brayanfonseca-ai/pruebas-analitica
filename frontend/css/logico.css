@@ -9,13 +9,13 @@
   --lm-border: #e5e7ef;
   --lm-surface: #ffffff;
   --lm-dim: #0f2a52;
-  --lm-dim-bg: #dbe7f7;
+  --lm-dim-bg: #eef1fb;
   --lm-mea: #0f2a52;
-  --lm-mea-bg: #dbe7f7;
-  --lm-date: #0f2a52;
-  --lm-date-bg: #dbe7f7;
+  --lm-mea-bg: #e8f4ed;
+  --lm-date: #7a3d12;
+  --lm-date-bg: #fbf0e2;
   --lm-hier: #1f5fbf;
-  --lm-hier-bg: #dbe7f7;
+  --lm-hier-bg: #f0ebf8;
 }
 
 /* ---- Encabezado ---- */
@@ -57,7 +57,7 @@
 .lm-tab.active { color: var(--lm-brand-dark); border-bottom-color: var(--lm-brand); }
 
 .lm-wrap { padding: 22px 26px; max-width: 1060px; }
-.lm-err-box { color: #b4232a; }
+.lm-err-box { color: #b54848; }
 
 /* ---- Resumen: tarjetas ---- */
 .lm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
@@ -78,8 +78,8 @@
 .lm-status-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 .lm-status.on { background: #f3faf6; border-color: #dbe7f7; }
 .lm-status.on .lm-status-dot { background: #1f5fbf; box-shadow: 0 0 0 3px rgba(31, 95, 191,.15); }
-.lm-status.off { background: #dbe7f7; border-color: #dbe7f7; }
-.lm-status.off .lm-status-dot { background: #1f5fbf; box-shadow: 0 0 0 3px rgba(31, 95, 191,.15); }
+.lm-status.off { background: #fbfaf1; border-color: #f5eed6; }
+.lm-status.off .lm-status-dot { background: #b8902a; box-shadow: 0 0 0 3px rgba(184, 144, 42,.15); }
 .lm-note { margin-top: 12px; font-size: 12.5px; color: var(--lm-muted); }
 
 /* ---- Leyenda de tipos ---- */
@@ -127,7 +127,7 @@
 .lm-arrow { color: var(--lm-brand); font-weight: 600; }
 .lm-del { border: none; background: none; cursor: pointer; color: var(--lm-muted); padding: 7px; border-radius: 8px; display: grid; place-items: center; transition: background .12s ease, color .12s ease; }
 .lm-del svg { width: 17px; height: 17px; }
-.lm-del:hover { background: #dbe7f7; color: #b4232a; }
+.lm-del:hover { background: #fcebea; color: #b54848; }
 
 /* ---- Estado vacío sobrio ---- */
 .lm-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 48px 24px; border: 1px dashed #dbe7f7; border-radius: 12px; background: var(--ds-surface-2, #fafbfe); }

@@ -10,7 +10,7 @@
 import { num, pct, heat, keyMetrics, COLORS } from "./ml-render.js";
 
 // Paleta "Sense" (la misma de chart-types.js; copiada para no crear un import circular).
-const PALETTE = ["#1f5fbf", "#6b9ad8", "#1f5fbf", "#f43f5e", "#6b9ad8", "#1f5fbf", "#6b9ad8", "#1f5fbf", "#1f5fbf", "#64748b"];
+const PALETTE = ["#1f5fbf", "#6b9ad8", "#b8902a", "#d98a8a", "#6b9ad8", "#1f5fbf", "#d98a8a", "#1f5fbf", "#1f5fbf", "#64748b"];
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

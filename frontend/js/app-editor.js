@@ -166,7 +166,7 @@ export async function render(mount, ctx) {
         status.style.color = "";
       } catch (err) {
         b.disabled = false; b.textContent = "Convertir a SQL";
-        status.textContent = "No se pudo convertir: " + err.message; status.style.color = "#c0392b";
+        status.textContent = "No se pudo convertir: " + err.message; status.style.color = "#b54848";
       }
     });
   }
@@ -359,7 +359,7 @@ export async function render(mount, ctx) {
         closeModal();
       } catch (err) {
         m.querySelector("#edSaveOk").disabled = false;
-        status.textContent = "No se pudo guardar: " + err.message; status.style.color = "#c0392b";
+        status.textContent = "No se pudo guardar: " + err.message; status.style.color = "#b54848";
       }
     };
     m.querySelector("#edSaveOk").addEventListener("click", go);
@@ -496,7 +496,7 @@ export async function render(mount, ctx) {
   /* ---------------- Subida (Seleccionar datos) ---------------- */
   const fileInput = $("#edFileInput");
   function openSelectFile() {
-    if (!canImport) { status.textContent = "Tu rol no permite subir datos."; status.style.color = "#c0392b"; return; }
+    if (!canImport) { status.textContent = "Tu rol no permite subir datos."; status.style.color = "#b54848"; return; }
     openModal(`<h3>Seleccionar archivo</h3>`, `
       <div class="ed-sel-path">Ruta: <strong>📁 DataFiles</strong></div>
       <div class="ed-sel-row">
@@ -537,7 +537,7 @@ export async function render(mount, ctx) {
       }
     } catch (err) {
       (dstatus || status).textContent = "Error: " + err.message;
-      (dstatus || status).style.color = "#c0392b";
+      (dstatus || status).style.color = "#b54848";
     }
   }
 

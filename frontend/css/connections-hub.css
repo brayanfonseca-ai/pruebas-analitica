@@ -5,7 +5,7 @@
    No elimina ni pisa nada del editor: son clases compartidas por nombre. */
 
 :root { --q-muted: #6b7280; --q-border: #e3e6ea; --q-text: #1b1f24;
-  --q-green: #0f2a52; --q-green-dark: #0f2a52; --q-active-bg: #dbe7f7; --q-hover: #f1f3f5; }
+  --q-green: #0f2a52; --q-green-dark: #0f2a52; --q-active-bg: #e8ebf7; --q-hover: #f1f3f5; }
 
 /* ---- Modal genérico del hub ---- */
 .cnh-backdrop { position: fixed; inset: 0; z-index: 90; background: rgba(20,24,30,.42);
@@ -47,21 +47,21 @@
 .cn-col-title { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--q-muted); margin-bottom: 6px; }
 .cn-opt { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 1px solid var(--q-border);
   background: var(--ds-surface, #fff); border-radius: 8px; padding: 9px 11px; margin-bottom: 6px; cursor: pointer; font-size: 0.85rem; }
-.cn-opt:hover { border-color: var(--ds-accent, #0f2a52); background: var(--ds-accent-soft, #dbe7f7); }
+.cn-opt:hover { border-color: var(--ds-accent, #0f2a52); background: var(--ds-accent-soft, #e8ebf7); }
 .cn-ic { width: 20px; height: 20px; border-radius: 5px; flex: none; display: inline-block; background: var(--ds-accent, #0f2a52); opacity: .9; }
-.cn-ic-athena, .cn-ic-s3, .cn-ic-redshift, .cn-ic-azure { background: #1f5fbf; }
+.cn-ic-athena, .cn-ic-s3, .cn-ic-redshift, .cn-ic-azure { background: #b8902a; }
 .cn-ic-db, .cn-ic-odbc { background: #1f5fbf; }
 .cn-ic-rest { background: #1f5fbf; }
 .cn-ic-ai { background: var(--ds-accent, #0f2a52); }
 .cn-ic-cloud { background: #1f5fbf; }
-.cn-ic-mcp { background: #1f5fbf; }
+.cn-ic-mcp { background: #c46a2b; }
 .cn-form-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-size: 0.95rem; }
 .cn-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
 .cn-fields .ed-field { margin: 0; }
 .cn-check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; grid-column: 1 / -1; }
-.cn-req { color: #c0392b; margin-left: 2px; }
+.cn-req { color: #b54848; margin-left: 2px; }
 .cn-help { display: block; font-size: 0.72rem; color: var(--q-muted); margin-top: 3px; }
 .cn-back { border: none; background: none; color: var(--q-green-dark); cursor: pointer; font-size: 0.82rem; padding: 0; margin-bottom: 8px; }
 .cn-back:hover { text-decoration: underline; }
 .cn-status { min-height: 1.2em; margin-top: 10px; font-size: 0.85rem; }
-.cn-status.ok { color: var(--ds-accent, #0f2a52); } .cn-status.err { color: #c0392b; }
+.cn-status.ok { color: var(--ds-accent, #0f2a52); } .cn-status.err { color: #b54848; }

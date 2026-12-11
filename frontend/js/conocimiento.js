@@ -17,7 +17,7 @@ if (!authService.isAuthenticated()) location.replace("index.html");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const main = document.getElementById("main");
 const TYPE = {
-  app: { label: "Aplicación", color: "#1f5fbf" }, measure: { label: "Medida", color: "#6b9ad8" }, dimension: { label: "Dimensión", color: "#1f5fbf" },
+  app: { label: "Aplicación", color: "#b8902a" }, measure: { label: "Medida", color: "#6b9ad8" }, dimension: { label: "Dimensión", color: "#1f5fbf" },
   field: { label: "Campo", color: "#1f5fbf" }, value: { label: "Valor", color: "#1f5fbf" }, agent: { label: "Agente", color: "#6b9ad8" },
   concept: { label: "Concepto", color: "#6b9ad8" }, report: { label: "Informe", color: "#6b9ad8" }, doc: { label: "Documento", color: "#94a3b8" },
 };
@@ -224,7 +224,7 @@ function startSim(cv) {
         ctx.textAlign = "left"; ctx.textBaseline = "middle";
         const txt = String(n.label).length > 28 ? String(n.label).slice(0, 27) + "…" : String(n.label);
         ctx.lineWidth = 3; ctx.strokeStyle = dk ? "rgba(7,11,24,.85)" : "rgba(255,255,255,.9)"; ctx.strokeText(txt, n.x + n.r + 5, n.y);
-        ctx.fillStyle = dk ? "#dbe7f7" : "#1e293b"; ctx.fillText(txt, n.x + n.r + 5, n.y);
+        ctx.fillStyle = dk ? "#e2e8f0" : "#1e293b"; ctx.fillText(txt, n.x + n.r + 5, n.y);
       }
       ctx.globalAlpha = 1;
     });

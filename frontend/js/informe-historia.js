@@ -330,7 +330,7 @@ function chartConfig(ch, { animate = true, dark = false, print = false } = {}) {
     afterDatasetsDraw(c) {
       if (ch.ref == null || !c.scales.y) return;
       const y = c.scales.y.getPixelForValue(ch.ref), { left, right } = c.chartArea, x = c.ctx;
-      x.save(); x.setLineDash([6, 5]); x.strokeStyle = print ? "#64748b" : dark ? "#dbe7f7" : "#64748b"; x.lineWidth = 1.5;
+      x.save(); x.setLineDash([6, 5]); x.strokeStyle = print ? "#64748b" : dark ? "#e2e8f0" : "#64748b"; x.lineWidth = 1.5;
       x.beginPath(); x.moveTo(left, y); x.lineTo(right, y); x.stroke(); x.setLineDash([]);
       x.fillStyle = x.strokeStyle; x.font = `600 ${print ? 13 : 11}px Segoe UI, sans-serif`; x.textAlign = "right";
       x.fillText(`${ch.refLabel || "Ref."} ${f(ch.ref)}`, right, y - 6); x.restore();
@@ -344,19 +344,19 @@ function chartConfig(ch, { animate = true, dark = false, print = false } = {}) {
   if (ch.kind === "line") {
     const ctxGrad = (c) => { const { ctx, chartArea } = c.chart; if (!chartArea) return A + "33"; const g = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom); g.addColorStop(0, A + "55"); g.addColorStop(1, A + "00"); return g; };
     return { type: "line", data: { labels: ch.labels, datasets: [{ label: ch.series[0].label, data: ch.series[0].values, borderColor: A, backgroundColor: ctxGrad, fill: true, tension: .35, borderWidth: 3,
-      pointRadius: ch.labels.map((_, i) => (ch.mark?.includes(i) ? 6 : 0)), pointBackgroundColor: ch.labels.map((_, i) => (i === ch.mark?.[0] ? "#1f5fbf" : i === ch.mark?.[1] ? "#ef4444" : A)), pointBorderColor: "#fff", pointBorderWidth: 2 }] },
+      pointRadius: ch.labels.map((_, i) => (ch.mark?.includes(i) ? 6 : 0)), pointBackgroundColor: ch.labels.map((_, i) => (i === ch.mark?.[0] ? "#1f5fbf" : i === ch.mark?.[1] ? "#d98a8a" : A)), pointBorderColor: "#fff", pointBorderWidth: 2 }] },
       options: base, plugins: [refPlugin] };
   }
   if (ch.kind === "pareto") {
     return { type: "bar", data: { labels: ch.labels, datasets: [
       { type: "bar", label: ch.series[0].label, data: ch.series[0].values, backgroundColor: ch.labels.map((_, i) => (i < ch.highlight ? A : (dark ? "#334155" : "#cbd5e1"))), borderRadius: 6, yAxisID: "y", order: 2 },
-      { type: "line", label: "% acumulado", data: ch.cum, borderColor: "#1f5fbf", backgroundColor: "#1f5fbf", pointRadius: 0, borderWidth: 2.5, tension: .25, yAxisID: "y2", order: 1 },
+      { type: "line", label: "% acumulado", data: ch.cum, borderColor: "#b8902a", backgroundColor: "#b8902a", pointRadius: 0, borderWidth: 2.5, tension: .25, yAxisID: "y2", order: 1 },
     ] }, options: { ...base, scales: { ...base.scales, y2: { position: "right", min: 0, max: 100, grid: { display: false }, ticks: { color: ink, callback: (v) => `${v} %`, font: { size: print ? 12 : 11 } } } },
       plugins: { ...base.plugins, tooltip: { callbacks: { label: (c) => (c.dataset.yAxisID === "y2" ? ` Acumulado: ${pctTxt(c.parsed.y)}` : ` ${c.dataset.label}: ${f(c.parsed.y)}`) } } } } };
   }
   // barras con referencia (verde/rojo según si «alto es bueno»)
   const vals = ch.series[0].values;
-  const colors = vals.map((v) => (ch.ref == null ? A : (ch.goodHigh ? v >= ch.ref : v <= ch.ref) ? "#1f5fbf" : "#ef4444"));
+  const colors = vals.map((v) => (ch.ref == null ? A : (ch.goodHigh ? v >= ch.ref : v <= ch.ref) ? "#1f5fbf" : "#d98a8a"));
   return { type: "bar", data: { labels: ch.labels, datasets: [{ label: ch.series[0].label, data: vals, backgroundColor: colors.map((c) => c + "dd"), borderRadius: 8, maxBarThickness: 70 }] },
     // Barras siempre desde cero: un eje recortado exagera diferencias pequeñas (estándar de visualización honesta).
     options: base, plugins: [refPlugin] };

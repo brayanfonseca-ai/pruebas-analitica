@@ -11,22 +11,24 @@
 
 import { ML_TYPE_DEFS } from "./ml-views.js";
 
-// Paleta de PROTHEO: 4 tonos de azul (marca, cielo, marino, claro) y después grises para series extra.
-export const BLUES = ["#1f5fbf", "#6b9ad8", "#0f2a52", "#dbe7f7"];
-export const PALETTE = ["#1f5fbf", "#6b9ad8", "#0f2a52", "#a9c3ea", "#7d8ea3", "#3d4a5c", "#b8c2cf", "#5b6b85"];
-// Paletas de «Colores y leyenda» (varias series y colorear por dimensión), todas dentro de la gama azul y gris.
+// Paleta de PROTHEO: azul de la marca, dorado, naranja y rojo en tonos apagados; después variantes y gris.
+export const PALETTE = ["#1f5fbf", "#b8902a", "#c46a2b", "#b54848", "#6b9ad8", "#0f2a52", "#d9bf6f", "#7d8ea3"];
+// Paletas que el usuario elige en «Colores y leyenda» (series y colorear por dimensión).
 export const PALETTES = {
-  protheo: { label: "PROTHEO (azules)", colors: PALETTE },
-  marino: { label: "Marino (de oscuro a claro)", colors: ["#0f2a52", "#1f5fbf", "#6b9ad8", "#a9c3ea", "#dbe7f7", "#7d8ea3", "#3d4a5c", "#b8c2cf"] },
+  protheo: { label: "PROTHEO (azul, dorado, naranja, rojo)", colors: PALETTE },
+  azules: { label: "Azules (de oscuro a claro)", colors: ["#0f2a52", "#1f5fbf", "#6b9ad8", "#a9c3ea", "#dbe7f7", "#7d8ea3", "#3d4a5c", "#b8c2cf"] },
+  vivos: { label: "Vivos (índigo, cian, ámbar…)", colors: ["#6366f1", "#06b6d4", "#f59e0b", "#f43f5e", "#8b5cf6", "#10b981", "#ec4899", "#0ea5e9", "#84cc16", "#64748b"] },
+  calida: { label: "Cálida (rojos, naranjas, dorados)", colors: ["#e11d48", "#f97316", "#f59e0b", "#eab308", "#dc2626", "#fb7185", "#ea580c", "#ca8a04", "#be123c", "#fdba74"] },
+  fria: { label: "Fría (azules, verdes, turquesa)", colors: ["#2563eb", "#0891b2", "#059669", "#4f46e5", "#0d9488", "#38bdf8", "#16a34a", "#6366f1", "#14b8a6", "#1e40af"] },
+  pastel: { label: "Pastel", colors: ["#a5b4fc", "#67e8f9", "#fcd34d", "#fda4af", "#c4b5fd", "#6ee7b7", "#f9a8d4", "#7dd3fc", "#bef264", "#cbd5e1"] },
   sobria: { label: "Sobria (azul y grises)", colors: ["#1f5fbf", "#5b6b85", "#7d8ea3", "#0f2a52", "#b8c2cf", "#6b9ad8", "#3d4a5c", "#cbd5e1"] },
 };
-/** Colores de la paleta elegida (la de PROTHEO si no hay o no existe; las paletas antiguas caen aquí). */
+/** Colores de la paleta elegida (la de PROTHEO si no hay o no existe). */
 export const paletteOf = (name) => (PALETTES[name] || PALETTES.protheo).colors;
-// Colores de paletas anteriores guardados en objetos: se pintan con el tono azul equivalente.
+// Colores por defecto de versiones anteriores guardados en objetos: se pintan con el equivalente actual.
 const OLD_COLORS = ["#6366f1", "#06b6d4", "#f59e0b", "#f43f5e", "#8b5cf6", "#10b981", "#ec4899", "#0ea5e9", "#84cc16", "#64748b",
-  "#0a8f3c", "#1f6feb", "#f0a132", "#c0392b", "#8e44ad", "#16a085", "#d35400", "#2c3e50", "#7f8c8d", "#b8860b", "#172983",
-  "#d08c3c", "#3f8f85", "#8a74b8", "#c0605a", "#4f7a9e", "#a8a24e", "#2c3e64"];
-/** Color de un objeto: el elegido por el usuario o el primero de la paleta; los de paletas viejas se traducen. */
+  "#0a8f3c", "#1f6feb", "#f0a132", "#c0392b", "#8e44ad", "#16a085", "#d35400", "#2c3e50", "#7f8c8d", "#b8860b", "#172983"];
+/** Color de un objeto: el elegido por el usuario o el primero de la paleta; los colores por defecto antiguos se traducen. */
 export function themeColor(c) {
   if (!c) return PALETTE[0];
   const i = OLD_COLORS.indexOf(String(c).toLowerCase());

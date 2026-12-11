@@ -167,7 +167,7 @@ export const READY = new Set(["s3", "athena", "postgres", "mysql", "mariadb", "s
 export const isReady = (id) => READY.has(id);
 
 export const PROVIDERS = [
-  { id: "aws", label: "Amazon Web Services", hint: "Almacenamiento, bases de datos e IA de AWS", color: "#1f5fbf",
+  { id: "aws", label: "Amazon Web Services", hint: "Almacenamiento, bases de datos e IA de AWS", color: "#b8902a",
     items: ["s3", "athena", "redshift", "rds", "dynamodb", "bedrock", "sagemaker", "comprehend"] },
   { id: "microsoft", label: "Microsoft", hint: "SQL Server, OneDrive, SharePoint, Azure", color: "#1f5fbf",
     items: ["sqlserver", "onedrive", "sharepoint", "azureblob", "azureopenai"] },
@@ -177,7 +177,7 @@ export const PROVIDERS = [
     items: ["postgres", "mysql", "mariadb", "oracle", "snowflake", "databricks", "mongodb", "odbc"] },
   { id: "web", label: "APIs y archivos web", hint: "REST, GraphQL, OData, URL y Dropbox", color: "#1f5fbf",
     items: ["rest", "graphql", "odata", "webfile", "dropbox"] },
-  { id: "ai", label: "IA y agentes (MCP)", hint: "OpenAI y servidores MCP para agentes", color: "#1f5fbf",
+  { id: "ai", label: "IA y agentes (MCP)", hint: "OpenAI y servidores MCP para agentes", color: "#c46a2b",
     items: ["openai", "mcp-stdio", "mcp-http"] },
 ];
 

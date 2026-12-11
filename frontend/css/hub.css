@@ -9,14 +9,14 @@
   --q-text: #2a2f36;
   --q-muted: #6b7280;
   --q-hover: #f0f2f5;
-  --q-active-bg: #dbe7f7;
+  --q-active-bg: #e8ebf7;
   --q-topbar-h: 48px;
   --q-side-w: 210px;
   /* Tokens de color de las tarjetas KPI por "tier" (estilo tablero Qlik). */
   --tile-total:   #1f5fbf;
-  --tile-muyalto: #d64545;
-  --tile-alto:    #1f5fbf;
-  --tile-medio:   #0f2a52;
+  --tile-muyalto: #b54848;
+  --tile-alto:    #b8902a;
+  --tile-medio:   #6b5310;
   font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
 }
 
@@ -197,7 +197,7 @@ svg { width: 100%; height: 100%; }
 .q-section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .q-section-head h2 { font-size: 0.92rem; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; color: var(--ds-text, #37414d); }
 .q-sec-ico { width: 15px; height: 15px; border-radius: 3px; display: inline-block; }
-.q-sec-ico.recent { background: #1f5fbf; }
+.q-sec-ico.recent { background: #b8902a; }
 .q-sec-ico.explore { background: #1f5fbf; }
 .q-sec-ico.charts { background: var(--ds-accent, #0f2a52); }
 
@@ -326,7 +326,7 @@ svg { width: 100%; height: 100%; }
 /* ===================== PÁGINAS DEL MENÚ (hub.html) ===================== */
 .q-nav-preview {
   margin-left: auto; font-size: 0.6rem; font-weight: 600; color: var(--q-green-dark);
-  background: var(--ds-accent-soft, #dbe7f7); border: 1px solid var(--ds-border-2, #dbe7f7); border-radius: 10px; padding: 1px 7px; white-space: nowrap;
+  background: var(--ds-accent-soft, #e8ebf7); border: 1px solid var(--ds-border-2, #dbe7f7); border-radius: 10px; padding: 1px 7px; white-space: nowrap;
 }
 .q-nav-preview.inline { margin-left: 8px; vertical-align: middle; }
 .q-page-body { margin-top: 10px; }
@@ -345,7 +345,7 @@ svg { width: 100%; height: 100%; }
 .q-btn.primary:hover { background: var(--q-green-dark, var(--ds-accent-2, #0f2a52)); }
 
 /* Chip "Próximamente" en tarjetas */
-.q-chip { font-size: 0.6rem; font-weight: 700; color: #0f2a52; background: #dbe7f7; border: 1px solid #6b9ad8; border-radius: 10px; padding: 1px 7px; white-space: nowrap; }
+.q-chip { font-size: 0.6rem; font-weight: 700; color: #6b5310; background: #fff6d8; border: 1px solid #d9bf6f; border-radius: 10px; padding: 1px 7px; white-space: nowrap; }
 .q-create-card.soon { opacity: .82; cursor: default; }
 .q-create-card.soon:hover { box-shadow: none; border-color: var(--q-border); }
 .q-create-card[data-href] { cursor: pointer; }
@@ -425,7 +425,7 @@ svg { width: 100%; height: 100%; }
 .q-home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
 .q-home-card { display: flex; flex-direction: column; text-decoration: none; color: inherit; border: 1px solid var(--q-border); border-radius: 8px; overflow: hidden; background: var(--ds-surface, #fff); transition: box-shadow .15s, border-color .15s; }
 .q-home-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.08); border-color: var(--ds-border-2, #c9d2db); }
-.q-home-thumb { height: 120px; display: grid; place-items: center; background: var(--ds-surface-3, #dbe7f7); color: var(--q-green-dark); }
+.q-home-thumb { height: 120px; display: grid; place-items: center; background: var(--ds-surface-3, #eef2f6); color: var(--q-green-dark); }
 .q-home-thumb svg { width: 42px; height: 42px; }
 .q-home-body { padding: 10px 12px; }
 .q-home-name { font-weight: 600; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -437,11 +437,11 @@ svg { width: 100%; height: 100%; }
 .q-coll-top { display: flex; align-items: center; justify-content: space-between; color: var(--q-green-dark); }
 .q-coll-top svg { width: 28px; height: 28px; }
 .q-coll-del { border: 0; background: none; cursor: pointer; color: var(--q-muted); font-size: 13px; }
-.q-coll-del:hover { color: #c0392b; }
+.q-coll-del:hover { color: #b54848; }
 .q-coll-name { font-size: 0.92rem; font-weight: 600; margin: 10px 0 4px; }
 .q-coll-desc { font-size: 0.78rem; color: var(--q-muted); margin: 0 0 10px; min-height: 18px; }
 .q-coll-vis { font-size: 0.65rem; font-weight: 700; color: var(--q-muted); background: var(--ds-surface-3, #eef0f2); border-radius: 10px; padding: 2px 9px; }
-.q-coll-vis.pub { color: var(--q-green-dark); background: var(--ds-accent-soft, #dbe7f7); }
+.q-coll-vis.pub { color: var(--q-green-dark); background: var(--ds-accent-soft, #e8ebf7); }
 
 /* Entrada reutilizable para modales del hub */
 .q-input { width: 100%; box-sizing: border-box; border: 1px solid var(--q-border); border-radius: 6px; padding: 9px 11px; font-size: 0.9rem; outline: none; }
@@ -466,5 +466,5 @@ svg { width: 100%; height: 100%; }
 .q-prof-item { width: 100%; text-align: left; padding: 9px 10px; border: none; background: transparent;
   border-radius: 6px; cursor: pointer; font-size: 0.86rem; color: var(--q-text, #1f242b); }
 .q-prof-item:hover { background: var(--q-hover, var(--ds-surface-3, #f2f4f7)); }
-.q-prof-item.danger { color: #c0392b; font-weight: 600; }
-.q-prof-item.danger:hover { background: #dbe7f7; }
+.q-prof-item.danger { color: #b54848; font-weight: 600; }
+.q-prof-item.danger:hover { background: #fdecea; }

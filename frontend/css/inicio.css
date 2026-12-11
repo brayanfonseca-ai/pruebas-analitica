@@ -12,7 +12,7 @@
 @keyframes us-skel { to { background-position: -200% 0; } }
 .us-kpi-ico { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 13px; color: var(--ds-a); background: var(--ds-accent-soft); }
 .us-kpi-ico svg { width: 24px; height: 24px; }
-.us-kpi.warn .us-kpi-ico { color: #1f5fbf; background: rgba(31, 95, 191, .14); }
+.us-kpi.warn .us-kpi-ico { color: #c46a2b; background: rgba(184, 144, 42, .14); }
 .us-kpi.ok .us-kpi-ico { color: #0f2a52; background: rgba(31, 95, 191, .14); }
 .us-kpi-t { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
 .us-kpi-t small { font-size: 12px; font-weight: 600; color: var(--ds-muted); }
@@ -24,11 +24,11 @@
 /* Tendencia */
 .us-trend { display: inline-flex; align-items: center; flex: none; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .us-trend.up { color: #0f2a52; background: rgba(31, 95, 191, .14); }
-.us-trend.down { color: #b91c1c; background: rgba(239, 68, 68, .12); }
+.us-trend.down { color: #b54848; background: rgba(217, 138, 138, .12); }
 .us-trend.flat { color: var(--ds-muted); background: var(--ds-surface-2); }
 .us-trend.new { color: var(--ds-a); background: var(--ds-accent-soft); }
 html[data-theme="dark"] .us-trend.up { color: #6b9ad8; }
-html[data-theme="dark"] .us-trend.down { color: #dbe7f7; }
+html[data-theme="dark"] .us-trend.down { color: #f6e1e1; }
 
 /* Barra de proporción */
 .us-bar { position: relative; display: block; flex: 1; min-width: 60px; height: 6px; border-radius: 999px; background: var(--ds-surface-2); overflow: hidden; }

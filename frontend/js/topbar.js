@@ -111,9 +111,9 @@ function mountBurger() {
    ========================================================================= */
 // Color de cada sección en el lanzador (el icono duotono toma este color).
 const LAUNCH_COLOR = {
-  inicio: "#6b9ad8", crear: "#1f5fbf", colecciones: "#1f5fbf", catalogo: "#1f5fbf", espacios: "#0f2a52", analizar: "#6b9ad8",
-  prediccion: "#1f5fbf", automatizaciones: "#1f5fbf", agentes: "#6b9ad8", conocimiento: "#1f5fbf",
-  capsulas: "#1f5fbf", conexiones: "#1f5fbf", notas: "#1f5fbf", embedding: "#64748b", temas: "#6b9ad8", configuracion: "#94a3b8",
+  inicio: "#6b9ad8", crear: "#1f5fbf", colecciones: "#b8902a", catalogo: "#1f5fbf", espacios: "#0f2a52", analizar: "#6b9ad8",
+  prediccion: "#1f5fbf", automatizaciones: "#b8902a", agentes: "#d98a8a", conocimiento: "#1f5fbf",
+  capsulas: "#1f5fbf", conexiones: "#1f5fbf", notas: "#c46a2b", embedding: "#64748b", temas: "#6b9ad8", configuracion: "#94a3b8",
 };
 const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
   [5, 12, 19].map((y) => [5, 12, 19].map((x) => `<circle cx="${x}" cy="${y}" r="2.1" fill="currentColor" stroke="none"/>`).join("")).join("") + "</svg>";
@@ -379,19 +379,19 @@ const KIND = {
   app: { label: "Nueva aplicación", group: "apps", color: "#6b9ad8", icon: ICON.analyze },
   table: { label: "Datos cargados", group: "datos", color: "#1f5fbf", icon: ICON.database },
   sheet: { label: "Nueva hoja", group: "hojas", color: "#6b9ad8", icon: ICON.pages },
-  collection: { label: "Nueva colección", group: "apps", color: "#1f5fbf", icon: ICON.book },
-  master: { label: "Nuevo elemento maestro", group: "hojas", color: "#6b9ad8", icon: ICON.box },
+  collection: { label: "Nueva colección", group: "apps", color: "#b8902a", icon: ICON.book },
+  master: { label: "Nuevo elemento maestro", group: "hojas", color: "#d98a8a", icon: ICON.box },
   connection: { label: "Nueva conexión", group: "datos", color: "#1f5fbf", icon: `<rect ${DUO} x="4" y="3.5" width="6" height="7" rx="1.6" transform="rotate(45 7 7)"/><rect ${DUO} x="14" y="13.5" width="6" height="7" rx="1.6" transform="rotate(45 17 17)"/><path d="m9.5 14.5 5-5"/>` },
   experiment: { label: "Nuevo experimento de ML", group: "ml", color: "#1f5fbf", icon: BRAIN },
   run: { label: "Modelo entrenado", group: "ml", color: "#1f5fbf", icon: `<path ${DUO} stroke="none" d="M3 17c3-6 6-6 8-3s6 3 10-4v11H3z"/><path d="M3 17c3-6 6-6 8-3s6 3 10-4"/><circle cx="21" cy="10" r="1.4" fill="currentColor"/>` },
   // Automatización (eventos personales: alertas y recargas programadas)
-  alert: { label: "Alerta disparada", group: "alertas", color: "#e11d48", icon: `<path ${DUO} d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.6a2 2 0 0 0 4 0M12 8v4"/><circle cx="12" cy="14.6" r=".9" fill="currentColor"/>` },
+  alert: { label: "Alerta disparada", group: "alertas", color: "#b54848", icon: `<path ${DUO} d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.6a2 2 0 0 0 4 0M12 8v4"/><circle cx="12" cy="14.6" r=".9" fill="currentColor"/>` },
   alert_ok: { label: "Alerta resuelta", group: "alertas", color: "#1f5fbf", icon: `<circle ${DUO} cx="12" cy="12" r="9"/><path d="m8 12.3 2.6 2.6L16.2 9"/>` },
   reload: { label: "Recarga completada", group: "alertas", color: "#1f5fbf", icon: '<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5"/>' },
-  reload_fail: { label: "Recarga con problemas", group: "alertas", color: "#1f5fbf", icon: '<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5M12 9v4"/><circle cx="12" cy="16" r=".9" fill="currentColor"/>' },
+  reload_fail: { label: "Recarga con problemas", group: "alertas", color: "#b8902a", icon: '<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5M12 9v4"/><circle cx="12" cy="16" r=".9" fill="currentColor"/>' },
   flow: { label: "Automatización", group: "alertas", color: "#1f5fbf", icon: `<path ${DUO} d="M13.2 3 5 13.4h6L9.8 21 19 10.4h-6.2z"/>` },
   insight: { label: "Agente de guardia", group: "alertas", color: "#1f5fbf", icon: `<path ${DUO} d="M12 3 4.5 6v5.5c0 4.4 3 7.6 7.5 9.5 4.5-1.9 7.5-5.1 7.5-9.5V6z"/><path d="M8.5 13.5 11 11l2 2 3-3.5"/>` },
-  health: { label: "Salud de datos", group: "alertas", color: "#1f5fbf", icon: `<path ${DUO} d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/><path d="M8 12h2l1-2 2 4 1-2h2"/>` },
+  health: { label: "Salud de datos", group: "alertas", color: "#c46a2b", icon: `<path ${DUO} d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/><path d="M8 12h2l1-2 2 4 1-2h2"/>` },
 };
 const FILTERS = [
   { id: "all", label: "Todas" }, { id: "unread", label: "No leídas" }, { id: "alertas", label: "Alertas" }, { id: "apps", label: "Apps" },

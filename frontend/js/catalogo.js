@@ -118,7 +118,7 @@ async function load() {
     render();
     renderRecent();
   } catch (err) {
-    grid.innerHTML = `<p style="color:#c0392b;">Error al cargar aplicaciones: ${esc(err.message)}</p>`;
+    grid.innerHTML = `<p style="color:#b54848;">Error al cargar aplicaciones: ${esc(err.message)}</p>`;
   }
 }
 
@@ -190,7 +190,7 @@ document.getElementById("createCommit").addEventListener("click", commit);
 
 async function commit() {
   const name = modal.name.value.trim();
-  if (!name) { modal.status.textContent = "Ingresa un nombre."; modal.status.style.color = "#c0392b"; return; }
+  if (!name) { modal.status.textContent = "Ingresa un nombre."; modal.status.style.color = "#b54848"; return; }
   modal.status.textContent = "Creando…";
   modal.status.style.color = "";
   try {
@@ -198,7 +198,7 @@ async function commit() {
     location.href = `app.html?app=${encodeURIComponent(app.id)}`;
   } catch (err) {
     modal.status.textContent = "Error: " + err.message;
-    modal.status.style.color = "#c0392b";
+    modal.status.style.color = "#b54848";
   }
 }
 

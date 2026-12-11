@@ -297,7 +297,7 @@ async function loadCollections(main) {
     _collections = await api.listCollections();
     renderCollections(main);
   } catch (e) {
-    wrap.innerHTML = `<p style="color:#c0392b;padding:8px">No se pudieron cargar las colecciones: ${esc(e.message)}</p>`;
+    wrap.innerHTML = `<p style="color:#b54848;padding:8px">No se pudieron cargar las colecciones: ${esc(e.message)}</p>`;
   }
 }
 
@@ -478,7 +478,7 @@ function openCollectionModal(main, existing = null, onSaved = null) {
         <label class="q-p-label" for="colVis" style="margin-top:12px;display:block">Visibilidad</label>
         <select id="colVis" class="q-input"><option value="privada">Privada: solo tú la ves</option><option value="publica" ${existing?.visibility === "publica" ? "selected" : ""}>Pública: la ven todos</option></select>
         <p class="cfg-hint" style="margin:10px 0 0">${esc(COLL_NOTE)}</p>
-        <p class="q-upload-status" id="colStatus" style="color:#c0392b"></p>
+        <p class="q-upload-status" id="colStatus" style="color:#b54848"></p>
       </div>
       <div class="q-modal-foot"><button class="q-btn" data-x>Cancelar</button><button class="q-btn primary" data-commit ${editing ? "" : "disabled"}>${editing ? "Guardar" : "Crear"}</button></div>
     </div>`;

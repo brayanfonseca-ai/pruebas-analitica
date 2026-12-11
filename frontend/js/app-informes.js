@@ -1535,7 +1535,7 @@ export async function render(mount, ctx) {
 
 /* ---------------- Preview SVG por plantilla (decorativo) ---------------- */
 function previewSvg(id) {
-  const B = "#0f2a52", L = "#1f5fbf", F = "#dbe7f7";
+  const B = "#0f2a52", L = "#1f5fbf", F = "#e8ebf7";
   if (id === "exec" || id === "region" || id === "full")
     return `<svg viewBox="0 0 160 90" width="100%" height="100%"><rect width="160" height="90" fill="${F}"/>
       <rect x="10" y="10" width="40" height="14" rx="2" fill="${B}"/><rect x="56" y="10" width="40" height="14" rx="2" fill="${L}"/><rect x="102" y="10" width="40" height="14" rx="2" fill="${B}"/>

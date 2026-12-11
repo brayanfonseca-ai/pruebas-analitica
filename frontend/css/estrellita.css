@@ -109,7 +109,7 @@
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.16);
 }
-.star-head-star svg { width: 18px; height: 18px; fill: #6b9ad8; }
+.star-head-star svg { width: 18px; height: 18px; fill: #d9bf6f; }
 .star-head-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; flex: 1; }
 .star-title { font-weight: 700; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .1px; }
 .star-persona { font-size: 0.72rem; opacity: 0.88; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -134,7 +134,7 @@
 .star-expand:hover,
 .star-close:hover { background: rgba(255, 255, 255, 0.26); }
 .star-expand:focus-visible,
-.star-close:focus-visible { outline: 2px solid #6b9ad8; outline-offset: 2px; }
+.star-close:focus-visible { outline: 2px solid #d9bf6f; outline-offset: 2px; }
 
 /* ----- Cuerpo de mensajes ----- */
 .star-body {
@@ -185,8 +185,8 @@
   align-self: stretch;
   max-width: 100%;
   background: #fef2f2;
-  color: #991b1b;
-  border: 1px solid #dbe7f7;
+  color: #7a1f1f;
+  border: 1px solid #f6e1e1;
   white-space: pre-wrap;
 }
 
@@ -209,7 +209,7 @@
 .star-md .star-icode {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.82em;
-  background: var(--ds-surface-3, #dbe7f7);
+  background: var(--ds-surface-3, #eef1f6);
   color: #0f2a52;
   padding: 1px 5px;
   border-radius: 5px;
@@ -217,7 +217,7 @@
 .star-md .star-code {
   margin: 8px 0;
   background: #0f1b14;
-  color: #dbe7f7;
+  color: #d7f5e2;
   border-radius: 10px;
   padding: 12px 14px;
   overflow-x: auto;

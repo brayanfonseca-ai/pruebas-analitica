@@ -2,7 +2,7 @@
    cn-card, cn-empty, cfg-icon, cfg-modal) y aquí solo se añade lo propio de una cápsula: cifras, barra de columnas,
    panel de detalle y formularios. Todo usa los tokens del tema (--ds-*), así funciona en modo claro y oscuro. */
 
-:root { --cap-txt: #1f5fbf; --cap-num: #6b9ad8; --cap-date: #1f5fbf; --cap-ok: #1f5fbf; --cap-warn: #1f5fbf; --cap-old: #f43f5e; }
+:root { --cap-txt: #1f5fbf; --cap-num: #6b9ad8; --cap-date: #b8902a; --cap-ok: #1f5fbf; --cap-warn: #b8902a; --cap-old: #d98a8a; }
 
 /* Tamaño por defecto de todo icono dentro del panel y de los modales: así ninguno queda sin tamaño (las reglas
    más específicas de abajo lo ajustan donde hace falta). */
@@ -44,7 +44,7 @@
 .cap-fresh i { width: 8px; height: 8px; border-radius: 50%; background: var(--cap-ok); flex: none; }
 .cap-fresh.warn i { background: var(--cap-warn); }
 .cap-fresh.old i { background: var(--cap-old); }
-.cap-fresh.old { color: #e11d48; }
+.cap-fresh.old { color: #b54848; }
 
 /* Barra de columnas: un segmento por columna, coloreado por tipo */
 .cap-dna { display: flex; gap: 2px; height: 6px; border-radius: 4px; overflow: hidden; }
@@ -69,7 +69,7 @@
 .cap-dh-a .q-btn { display: inline-flex; align-items: center; gap: 6px; }
 .cap-dh-a .q-btn svg { width: 15px; height: 15px; }
 .cap-alert { margin: 0 22px 10px; padding: 9px 12px; border-radius: 10px; display: flex; align-items: center; gap: 8px; font-size: .84rem;
-  color: #be123c; background: rgba(244, 63, 94, .1); border: 1px solid rgba(244, 63, 94, .3); }
+  color: #b54848; background: rgba(217, 138, 138, .1); border: 1px solid rgba(217, 138, 138, .3); }
 .cap-alert svg { width: 16px; height: 16px; }
 .cap-dtabs { padding: 0 22px; }
 .cap-dtabs .cfg-tabs { margin-bottom: 0; }
@@ -117,7 +117,7 @@
 .cap-type { flex: none; font-size: .62rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; padding: 2px 7px; border-radius: 6px; color: #0b1020; }
 .cap-type.txt { background: var(--cap-txt); } .cap-type.num { background: var(--cap-num); } .cap-type.date { background: var(--cap-date); }
 .cap-col-s { display: flex; justify-content: space-between; gap: 8px; margin: 8px 0 6px; font-size: .72rem; color: var(--ds-muted); }
-.cap-nulls { height: 4px; border-radius: 4px; background: rgba(244, 63, 94, .25); overflow: hidden; }
+.cap-nulls { height: 4px; border-radius: 4px; background: rgba(217, 138, 138, .25); overflow: hidden; }
 .cap-nulls i { display: block; height: 100%; background: var(--cap-ok); }
 .cap-top { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .cap-top span { font-size: .7rem; padding: 2px 7px; border-radius: 6px; background: var(--ds-surface); border: 1px solid var(--ds-border); }
@@ -145,7 +145,7 @@
 .cap-tl-cur { font-size: .64rem; font-weight: 700; color: #fff; padding: 2px 7px; border-radius: 999px; background: var(--ds-grad); }
 .cap-timeline p { margin: 4px 0; font-size: .86rem; }
 .cap-tl-s { display: flex; flex-wrap: wrap; gap: 12px; font-size: .74rem; color: var(--ds-muted); }
-.cap-tl-s em { font-style: normal; font-weight: 700; } .cap-tl-s em.up { color: #0f2a52; } .cap-tl-s em.down { color: #e11d48; }
+.cap-tl-s em { font-style: normal; font-weight: 700; } .cap-tl-s em.up { color: #0f2a52; } .cap-tl-s em.down { color: #b54848; }
 .cap-tl-a { display: flex; gap: 6px; margin-top: 8px; }
 .mono { font-family: "Cascadia Code", Consolas, monospace; }
 
@@ -164,7 +164,7 @@
 .cap-p-n small { color: var(--ds-muted); font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cap-via, .cap-acc { font-size: .7rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--ds-surface); border: 1px solid var(--ds-border); white-space: nowrap; color: var(--ds-muted); }
 .cap-acc.manage { color: var(--ds-accent); background: var(--ds-accent-soft); border-color: transparent; }
-.cap-acc.edit { color: #0f2a52; background: rgba(31, 95, 191, .13); border-color: transparent; }
+.cap-acc.edit { color: #7a3d12; background: rgba(184, 144, 42, .13); border-color: transparent; }
 .cap-share select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--ds-border-2); background: var(--ds-surface); color: var(--ds-text); font: inherit; font-size: .8rem; }
 .cap-share-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .cap-share { max-height: 300px; overflow: auto; }
@@ -208,7 +208,7 @@
   background: var(--ds-surface); border: 1px solid var(--ds-border); box-shadow: 0 20px 40px -20px rgba(0, 0, 0, .45); animation: capFade .15s ease both; }
 .cap-menu button { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: .85rem; color: var(--ds-text); text-align: left; cursor: pointer; }
 .cap-menu button:hover { background: var(--ds-accent-soft); }
-.cap-menu button.danger { color: #e11d48; }
+.cap-menu button.danger { color: #b54848; }
 .cap-menu svg { width: 16px; height: 16px; }
 
 /* ============================ Formularios (dentro de cfg-modal) ============================ */

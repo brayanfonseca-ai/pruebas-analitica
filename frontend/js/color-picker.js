@@ -4,7 +4,7 @@
 // al cerrar el selector escribe el valor en el input original y dispara «input» y «change»,
 // así que los manejadores que ya escuchan esos inputs siguen funcionando sin cambios.
 
-const NEUTRALS = ["#ffffff", "#dbe7f7", "#94a3b8", "#475569", "#1e293b", "#000000"];
+const NEUTRALS = ["#ffffff", "#e2e8f0", "#94a3b8", "#475569", "#1e293b", "#000000"];
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 function hexToRgb(h) {

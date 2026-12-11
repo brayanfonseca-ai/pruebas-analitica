@@ -510,7 +510,7 @@ export async function render(mount, ctx) {
         status.textContent = `Cargada: ${uploaded.name} (${uploaded.rows} filas, ${uploaded.columns.length} columnas). Pulsa “Cerrar”.`;
       } catch (err) {
         status.textContent = "Error: " + err.message;
-        status.style.color = "#c0392b";
+        status.style.color = "#b54848";
         return;
       }
       try { await refresh(); }

@@ -9,8 +9,8 @@
   <style>
     /* El acceso siempre es oscuro: es la puerta de entrada de la marca. */
     :root {
-      --a: #1f5fbf; --v: #1f5fbf; --c: #6b9ad8; --pink: #6b9ad8;
-      --ink: #dbe7f7; --muted: #6b9ad8; --line: rgba(107, 154, 216, .18); --danger: #fb7185;
+      --a: #1f5fbf; --v: #1f5fbf; --c: #6b9ad8; --pink: #d98a8a;
+      --ink: #e8ecff; --muted: #6b9ad8; --line: rgba(107, 154, 216, .18); --danger: #d98a8a;
       color-scheme: dark;
     }
     * { box-sizing: border-box; }
@@ -49,7 +49,7 @@
     h1.claim .l1 { display: block; color: #fff; }
     /* min-height de 2 líneas: las frases tienen largos distintos y así el resto de la página no salta. */
     h1.claim .l2 { display: block; min-height: 2.04em;
-      background: linear-gradient(92deg, #dbe7f7 0%, var(--v) 35%, var(--c) 70%, #dbe7f7 100%); background-size: 200% 100%;
+      background: linear-gradient(92deg, #dbe7f7 0%, var(--v) 35%, var(--c) 70%, #d6e4f6 100%); background-size: 200% 100%;
       -webkit-background-clip: text; background-clip: text; color: transparent; animation: flow 6s linear infinite;
       transition: opacity .45s ease, transform .45s ease, filter .45s ease; will-change: opacity, transform, filter; }
     h1.claim .l2.out { opacity: 0; transform: translateY(.18em); filter: blur(6px); }
@@ -67,7 +67,7 @@
     .sig small { display: block; font-size: .64rem; color: var(--muted); text-transform: uppercase; }
     .sig b { display: block; margin-top: 4px; font-size: 1.28rem; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
     .sig em { font-style: normal; font-size: .72rem; color: #6b9ad8; }
-    .sig em.w { color: #dbe7f7; }
+    .sig em.w { color: #f6e1e1; }
     .sig svg { position: absolute; right: 12px; top: 12px; width: 54px; height: 20px; opacity: .9; }
 
     /* ---------- Tarjeta de acceso ---------- */
@@ -94,7 +94,7 @@
     input::placeholder { color: #55618a; }
     input:focus { border-color: var(--c); background: rgba(6, 12, 32, .85); box-shadow: 0 0 0 4px rgba(107, 154, 216, .12), 0 0 24px -6px rgba(107, 154, 216, .5); }
     .field:focus-within .ico { color: var(--c); }
-    input.bad { border-color: var(--danger); box-shadow: 0 0 0 4px rgba(251, 113, 133, .12); }
+    input.bad { border-color: var(--danger); box-shadow: 0 0 0 4px rgba(217, 138, 138, .12); }
     .toggle { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: none; cursor: pointer;
       color: var(--muted); font-size: .76rem; font-weight: 600; padding: 6px 9px; border-radius: 8px; }
     .toggle:hover { color: #fff; background: rgba(31, 95, 191, .2); }
@@ -127,7 +127,7 @@
       padding: 14px clamp(28px, 5vw, 86px) 22px; font-size: .68rem; color: #6b9ad8; text-transform: uppercase; }
     .bar .live { display: inline-flex; align-items: center; gap: 8px; }
     .bar .live i { width: 7px; height: 7px; border-radius: 50%; background: #1f5fbf; box-shadow: 0 0 10px #1f5fbf; }
-    .bar .live.off i { background: #fb7185; box-shadow: 0 0 10px #fb7185; }
+    .bar .live.off i { background: #d98a8a; box-shadow: 0 0 10px #d98a8a; }
     .bar .tick { flex: 1; overflow: hidden; white-space: nowrap; mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
     /* El contenido va duplicado (JS): moverlo -50 % deja la segunda copia donde empezó la primera, sin salto. */
     .bar .tick > span { display: inline-block; animation: tick 60s linear infinite; }
@@ -175,7 +175,7 @@
         <div class="sig" style="--d:1.2s"><small class="mono">Concentración</small><b>8 / 13</b><em>explican el 80 %</em>
           <svg viewBox="0 0 62 22"><g fill="#1f5fbf"><rect x="0" y="2" width="7" height="20" rx="1"/><rect x="9" y="7" width="7" height="15" rx="1"/><rect x="18" y="10" width="7" height="12" rx="1"/><rect x="27" y="13" width="7" height="9" rx="1"/><rect x="36" y="16" width="7" height="6" rx="1"/><rect x="45" y="18" width="7" height="4" rx="1"/><rect x="54" y="19" width="7" height="3" rx="1"/></g></svg></div>
         <div class="sig" style="--d:2.4s"><small class="mono">Alerta</small><b>11,8 %</b><em class="w">devoluciones en Yopal</em>
-          <svg viewBox="0 0 62 22"><polyline points="0,16 12,15 24,17 36,14 46,4 54,13 62,12" fill="none" stroke="#6b9ad8" stroke-width="2" stroke-linecap="round"/><circle cx="46" cy="4" r="2.6" fill="#6b9ad8"/></svg></div>
+          <svg viewBox="0 0 62 22"><polyline points="0,16 12,15 24,17 36,14 46,4 54,13 62,12" fill="none" stroke="#d98a8a" stroke-width="2" stroke-linecap="round"/><circle cx="46" cy="4" r="2.6" fill="#d98a8a"/></svg></div>
       </div>
     </section>
 
@@ -316,7 +316,7 @@
       // Órbita
       ctx.strokeStyle = "rgba(107, 154, 216,0.25)"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.ellipse(ox, oy, R * 1.18, R * 0.32, -0.32 + mx * 0.3, 0, Math.PI * 2); ctx.stroke();
-      var oa = t * 0.6; ctx.fillStyle = "#6b9ad8"; ctx.shadowColor = "#6b9ad8"; ctx.shadowBlur = 14;
+      var oa = t * 0.6; ctx.fillStyle = "#d98a8a"; ctx.shadowColor = "#d98a8a"; ctx.shadowBlur = 14;
       var ex = Math.cos(oa) * R * 1.18, ey = Math.sin(oa) * R * 0.32, rr = -0.32 + mx * 0.3;
       ctx.beginPath(); ctx.arc(ox + ex * Math.cos(rr) - ey * Math.sin(rr), oy + ex * Math.sin(rr) + ey * Math.cos(rr), 3, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
 

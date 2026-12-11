@@ -112,7 +112,7 @@ export async function render(mount, ctx) {
   try {
     model = await getModel(ctx.appId);
   } catch (err) {
-    mount.querySelector("#modelBox").innerHTML = `<p style="color:#c0392b;">No se pudo cargar el modelo: ${esc(err.message)}</p>`;
+    mount.querySelector("#modelBox").innerHTML = `<p style="color:#b54848;">No se pudo cargar el modelo: ${esc(err.message)}</p>`;
     return;
   }
 
