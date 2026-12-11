@@ -203,7 +203,8 @@ export function mountEstrellita(opts) {
   fab.className = "star-fab";
   fab.setAttribute("aria-label", `Abrir asistente: ${state.title}`);
   fab.setAttribute("title", state.title);
-  fab.innerHTML = `<span class="star-fab-ring" aria-hidden="true"></span><span class="star-fab-ico">${STAR_SVG}</span>`;
+  // Pestaña discreta abajo a la izquierda: no tapa el panel de propiedades (a la derecha) ni los gráficos.
+  fab.innerHTML = `<span class="star-fab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z"/></svg></span><span class="star-fab-label">Asistente</span>`;
 
   // ----- Panel -----
   const panel = document.createElement("div");

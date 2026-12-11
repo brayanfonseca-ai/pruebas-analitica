@@ -13,8 +13,9 @@
 import * as api from "./api.js";
 import { svg } from "./hub-nav.js";
 import {
-  CHART_TYPES as BASE_TYPES, GROUPS as BASE_GROUPS, getType as baseGetType, typeIcon, roleLabel, defaultProps, isComplete, PALETTE, PALETTES,
+  CHART_TYPES as BASE_TYPES, GROUPS as BASE_GROUPS, getType as baseGetType, typeIcon, roleLabel, defaultProps, isComplete, PALETTE, PALETTES, themeColor,
 } from "./chart-types.js";
+import { enhanceColorInputs, normHex } from "./color-picker.js";
 import {
   buildQuery, mergeSelections, renderChart, renderKpi, renderTable, renderFilterPane, renderText,
   renderTreemap, renderHeatmap, renderFunnel, renderWaterfall, renderBoxplot, renderHistogram,
@@ -2047,18 +2048,17 @@ export async function render(mount, ctx) {
         ${!def.noData && p.disclaimerOn ? `<div class="ho-p-field"><label class="ho-p-label" for="pDisclaimer">Texto de exención</label><textarea id="pDisclaimer" rows="2">${esc(p.disclaimer || "")}</textarea></div>` : ""}`) +
       (pres.length ? sub("presentacion", "Presentación", pres.join("")) : "") +
       (def.noData ? "" : sub("colores", "Colores y leyenda", `
-        <div class="ho-p-field"><label class="ho-p-label" for="pColor">Color</label>
-          <div class="ho-colors">${PALETTE.map((c) => `<button class="ho-swatch ${look.color === c ? "on" : ""}" data-color="${c}" style="background:${c}" title="${c}"></button>`).join("")}
-          <input type="color" id="pColor" value="${esc(look.color || PALETTE[0])}" title="Color personalizado" /></div></div>
-        ${def.palette || def.legend ? `<div class="ho-p-field"><label class="ho-p-label">Paleta (varias series y por dimensión)</label><select data-look-sel="palette">
+        ${def.palette ? `<div class="ho-p-field"><label class="ho-p-label" for="pColorBy">Colores</label><select id="pColorBy">
+          <option value="single" ${!look.byDimension ? "selected" : ""}>Un solo color</option>
+          <option value="dimension" ${look.byDimension ? "selected" : ""}>Por dimensión</option></select></div>` : ""}
+        ${!def.palette || !look.byDimension ? `<div class="ho-p-field"><label class="ho-p-label">Color</label>
+          <input type="color" id="pColor" value="${esc(normHex(themeColor(look.color)) || PALETTE[0])}" title="Color" /></div>` : ""}
+        ${def.palette || def.legend ? `<div class="ho-p-field"><label class="ho-p-label">${def.palette && look.byDimension ? "Paleta" : "Paleta (cuando hay varias medidas)"}</label><select data-look-sel="palette">
           ${Object.entries(PALETTES).map(([k, v]) => `<option value="${k}" ${(look.palette || "protheo") === k ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</select>
-          <div class="ho-colors">${PALETTES[look.palette || "protheo"]?.colors.slice(0, 8).map((c) => `<span class="ho-swatch" style="background:${c};cursor:default"></span>`).join("") || ""}</div></div>` : ""}
-        ${def.palette ? `<label class="ho-check"><input type="checkbox" data-look-chk="byDimension" ${look.byDimension ? "checked" : ""}/> Colorear por dimensión</label>` : ""}
+          <div class="ho-colors">${PALETTES[look.palette || "protheo"]?.colors.slice(0, 10).map((c) => `<span class="ho-swatch" style="background:${c};cursor:default" title="${c}"></span>`).join("") || ""}</div></div>` : ""}
         ${def.legend ? `${toggle("pLegend", "Mostrar leyenda", look.legend !== false)}
           <div class="ho-p-field"><label class="ho-p-label">Posición de la leyenda</label><select data-look-sel="legendPos">
-            <option value="auto" ${look.legendPos === "auto" ? "selected" : ""}>Automático</option>
-            <option value="bottom" ${look.legendPos === "bottom" ? "selected" : ""}>Abajo</option>
-            <option value="right" ${look.legendPos === "right" ? "selected" : ""}>Derecha</option></select></div>` : ""}`)) +
+            ${[["auto", "Automático"], ["right", "Derecha"], ["bottom", "Abajo"], ["left", "Izquierda"], ["top", "Arriba"]].map(([v, l]) => `<option value="${v}" ${(look.legendPos || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}`)) +
       (def.axes ? sub("ejex", "Eje X", `
           <label class="ho-check"><input type="checkbox" data-look-chk="xLabels" ${look.xLabels !== false ? "checked" : ""}/> Mostrar etiquetas</label>
           <div class="ho-p-field"><label class="ho-p-label">Título del eje</label><input data-look-txt="xTitle" value="${esc(look.xTitle || "")}" /></div>`) +
@@ -2338,6 +2338,9 @@ export async function render(mount, ctx) {
     pane.querySelectorAll("[data-look-txt]").forEach((c) => c.addEventListener("change", () => updateObjProps(obj, () => { p.look[c.dataset.lookTxt] = c.value; })));
     pane.querySelectorAll("[data-color]").forEach((b) => b.addEventListener("click", () => { updateObjProps(obj, () => { p.look.color = b.dataset.color; }); rerenderPane(); }));
     pane.querySelector("#pColor")?.addEventListener("change", (e) => { updateObjProps(obj, () => { p.look.color = e.target.value; }); rerenderPane(); });
+    pane.querySelector("#pColorBy")?.addEventListener("change", (e) => { updateObjProps(obj, () => { p.look.byDimension = e.target.value === "dimension"; }); rerenderPane(); });
+    // Todos los colores del panel (color del objeto, líneas de referencia, formas) usan el selector con paleta, tono y hex.
+    enhanceColorInputs(pane, PALETTE);
   }
 
   /* ======================================================================

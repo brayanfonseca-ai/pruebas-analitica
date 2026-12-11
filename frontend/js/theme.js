@@ -6,9 +6,11 @@
 // las tarjetas. Las preferencias son por navegador (localStorage), no datos del servidor.
 (function () {
   var root = document.documentElement;
-  var K = { theme: "ds.theme", accent: "ds.accent", bg: "ds.bg", motion: "ds.motion" };
+  // v2: el aspecto por defecto pasó a azul sobrio y fondo liso; las claves nuevas aplican ese cambio a todos.
+  var K = { theme: "ds.theme", accent: "ds.accent.v2", bg: "ds.bg.v2", motion: "ds.motion" };
 
   var ACCENTS = [
+    { id: "azul", label: "Azul", color: "#1f5fbf", second: "#3b7dc4" },
     { id: "indigo", label: "Índigo", color: "#6366f1", second: "#06b6d4" },
     { id: "oceano", label: "Océano", color: "#0284c7", second: "#14b8a6" },
     { id: "esmeralda", label: "Esmeralda", color: "#059669", second: "#06b6d4" },
@@ -29,10 +31,10 @@
   function prefs() {
     var t = read(K.theme, "system");
     if (t !== "light" && t !== "dark") t = "system";
-    var a = read(K.accent, "indigo");
-    if (!ACCENTS.some(function (x) { return x.id === a; })) a = "indigo";
-    var b = read(K.bg, "grid");
-    if (!BGS.some(function (x) { return x.id === b; })) b = "grid";
+    var a = read(K.accent, "azul");
+    if (!ACCENTS.some(function (x) { return x.id === a; })) a = "azul";
+    var b = read(K.bg, "plain");
+    if (!BGS.some(function (x) { return x.id === b; })) b = "plain";
     var m = read(K.motion, rmq && rmq.matches ? "off" : "on") === "off" ? "off" : "on";
     return { theme: t, accent: a, bg: b, motion: m };
   }

@@ -324,7 +324,7 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
       cutout: def.type === "pie" && look.donut ? "55%" : undefined,
       scales: axisScales,
       plugins: {
-        legend: { display: !!showLegend, position: look.legendPos === "bottom" ? "bottom" : look.legendPos === "right" ? "right" : "top", labels: { boxWidth: 10, font: { size: fs } } },
+        legend: { display: !!showLegend, position: ["bottom", "right", "left", "top"].includes(look.legendPos) ? look.legendPos : "top", labels: { boxWidth: 10, font: { size: fs } } },
         tooltip: {
           enabled: look.tooltip !== false,
           ...(def.type === "line" || def.type === "combo" ? { mode: "index", intersect: false } : {}),
