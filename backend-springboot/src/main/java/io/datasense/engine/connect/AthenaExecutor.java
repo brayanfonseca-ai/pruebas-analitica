@@ -186,58 +186,124 @@ public class AthenaExecutor implements ConnectionExecutor {
             }
             if (!base.startsWith("s3://")) throw new IllegalStateException("La conexión Athena no tiene bucket de resultados (s3Output).");
             if (!base.endsWith("/")) base += "/";
-            String target = base + "protheo-unload/" + jobId + "/";
-            URI tu = URI.create(target);
-            String bucket = tu.getHost(), prefix = tu.getPath().replaceFirst("^/", "");
 
-            progress.step("Athena está exportando la tabla en segmentos Parquet…");
-            String execId = startQuery(athena, config, "UNLOAD (" + sql + ") TO '" + target + "' WITH (format = 'PARQUET', compression = 'SNAPPY')");
-            QueryExecutionState state;
-            long deadline = System.currentTimeMillis() + 3 * 3600_000L;
-            while (true) {
-                state = athena.getQueryExecution(GetQueryExecutionRequest.builder().queryExecutionId(execId).build()).queryExecution().status().state();
-                if (state == QueryExecutionState.SUCCEEDED || state == QueryExecutionState.FAILED || state == QueryExecutionState.CANCELLED) break;
-                if (progress.cancelled()) {
-                    athena.stopQueryExecution(b -> b.queryExecutionId(execId));
-                    throw new java.util.concurrent.CancellationException("Carga cancelada.");
-                }
-                if (System.currentTimeMillis() > deadline) throw new IllegalStateException("Athena tardó más de 3 horas exportando la tabla.");
-                Thread.sleep(2000L);
-            }
-            if (state != QueryExecutionState.SUCCEEDED) {
-                String reason = athena.getQueryExecution(GetQueryExecutionRequest.builder().queryExecutionId(execId).build()).queryExecution().status().stateChangeReason();
-                throw new IllegalStateException("Athena " + state + (reason == null ? "" : ": " + reason));
-            }
-
-            // Segmentos escritos: se listan en la carpeta del trabajo.
-            List<String> keys = new ArrayList<>();
-            String token = null;
-            do {
-                var resp = s3.listObjectsV2(software.amazon.awssdk.services.s3.model.ListObjectsV2Request.builder()
-                        .bucket(bucket).prefix(prefix).continuationToken(token).build());
-                for (var o : resp.contents()) if (o.size() > 0) keys.add(o.key());
-                token = resp.isTruncated() ? resp.nextContinuationToken() : null;
-            } while (token != null);
-            if (keys.isEmpty()) throw new IllegalStateException("La consulta no devolvió filas.");
-
+            // Segmentación por particiones: el workgroup puede limitar los bytes escaneados por consulta, así que una
+            // tabla particionada se exporta partición a partición (cada consulta lee solo la suya).
+            List<String> filters = partitionFilters(athena, config, p, progress);
+            if (filters.isEmpty()) filters = List.of("");
             List<java.nio.file.Path> files = new ArrayList<>();
-            long bytes = 0;
-            progress.segments(0, keys.size(), 0);
-            for (int i = 0; i < keys.size(); i++) {
+            long[] bytes = {0};
+            int seg = 0;
+            for (int i = 0; i < filters.size(); i++) {
                 if (progress.cancelled()) throw new java.util.concurrent.CancellationException("Carga cancelada.");
-                java.nio.file.Path f = destDir.resolve(String.format("segmento-%05d.parquet", i + 1));
-                java.nio.file.Files.deleteIfExists(f);
-                s3.getObject(GetObjectRequest.builder().bucket(bucket).key(keys.get(i)).build(), f);
-                bytes += java.nio.file.Files.size(f);
-                files.add(f);
-                progress.segments(i + 1, keys.size(), bytes);
+                String where = filters.get(i);
+                String part = filters.size() > 1 ? " (bloque " + (i + 1) + " de " + filters.size() + ")" : "";
+                String q = where.isEmpty() ? sql : "SELECT * FROM (" + sql + ") t WHERE " + where;
+                String target = base + "protheo-unload/" + jobId + "/b" + (i + 1) + "/";
+                progress.step("Athena está exportando la tabla en segmentos Parquet" + part + "…");
+                String execId = startQuery(athena, config, "UNLOAD (" + q + ") TO '" + target + "' WITH (format = 'PARQUET', compression = 'SNAPPY')");
+                waitUnload(athena, execId, progress, where);
+                URI tu = URI.create(target);
+                String bucket = tu.getHost(), prefix = tu.getPath().replaceFirst("^/", "");
+                List<String> keys = new ArrayList<>();
+                String token = null;
+                do {
+                    var resp = s3.listObjectsV2(software.amazon.awssdk.services.s3.model.ListObjectsV2Request.builder()
+                            .bucket(bucket).prefix(prefix).continuationToken(token).build());
+                    for (var o : resp.contents()) if (o.size() > 0) keys.add(o.key());
+                    token = resp.isTruncated() ? resp.nextContinuationToken() : null;
+                } while (token != null);
+                for (String key : keys) {
+                    if (progress.cancelled()) throw new java.util.concurrent.CancellationException("Carga cancelada.");
+                    java.nio.file.Path f = destDir.resolve(String.format("segmento-%05d.parquet", ++seg));
+                    java.nio.file.Files.deleteIfExists(f);
+                    s3.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build(), f);
+                    bytes[0] += java.nio.file.Files.size(f);
+                    files.add(f);
+                    progress.segments(seg, Math.max(seg, keys.size()), bytes[0]);
+                    progress.step("Descargando segmentos: " + seg + part);
+                    try { s3.deleteObject(b -> b.bucket(bucket).key(key)); } catch (Exception ignored) {}
+                }
             }
-            // Limpieza en S3 (si la credencial no puede borrar, el ciclo de vida del bucket lo hará).
-            try {
-                for (String k : keys) s3.deleteObject(b -> b.bucket(bucket).key(k));
-            } catch (Exception ignored) {}
+            if (files.isEmpty()) throw new IllegalStateException("La consulta no devolvió filas.");
+            progress.segments(files.size(), files.size(), bytes[0]);
             return files;
         }
+    }
+
+    /** Espera un UNLOAD; traduce el límite de bytes del workgroup a un mensaje que diga qué hacer. */
+    private void waitUnload(AthenaClient athena, String execId, UnloadProgress progress, String where) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 3 * 3600_000L;
+        while (true) {
+            var st = athena.getQueryExecution(GetQueryExecutionRequest.builder().queryExecutionId(execId).build()).queryExecution().status();
+            QueryExecutionState state = st.state();
+            if (state == QueryExecutionState.SUCCEEDED) return;
+            if (state == QueryExecutionState.FAILED || state == QueryExecutionState.CANCELLED) {
+                String reason = AwsSupport.str(st.stateChangeReason());
+                if (reason.toLowerCase().contains("bytes scanned limit"))
+                    throw new IllegalStateException("El workgroup de Athena limita los datos que puede leer una consulta y "
+                            + (where.isEmpty() ? "la tabla no está particionada (o se usó una consulta propia), así que no se puede dividir sola. "
+                                    + "Usa una consulta SQL propia que traiga un periodo, o pide al administrador de AWS que suba el límite «Bytes scanned per query» del workgroup."
+                                    : "un solo bloque (" + where + ") ya supera ese límite. Pide al administrador de AWS que suba el límite «Bytes scanned per query» del workgroup."));
+                throw new IllegalStateException("Athena " + state + (reason.isEmpty() ? "" : ": " + reason));
+            }
+            if (progress.cancelled()) {
+                athena.stopQueryExecution(b -> b.queryExecutionId(execId));
+                throw new java.util.concurrent.CancellationException("Carga cancelada.");
+            }
+            if (System.currentTimeMillis() > deadline) throw new IllegalStateException("Athena tardó más de 3 horas exportando un bloque.");
+            Thread.sleep(2000L);
+        }
+    }
+
+    /**
+     * Filtros WHERE para exportar una tabla particionada por bloques (p. ej. {@code "year" = '2024' AND "month" = '05'}).
+     * Agrupa por las dos primeras claves de partición. Vacío si es una consulta propia o la tabla no está particionada.
+     */
+    private List<String> partitionFilters(AthenaClient athena, Map<String, Object> config, Map<String, Object> p, UnloadProgress progress) {
+        String table = AwsSupport.str(p.get("table"));
+        if (!AwsSupport.str(p.get("query")).isBlank() || table.isBlank()) return List.of();
+        String db = AwsSupport.str(p.get("database"));
+        if (db.isBlank()) db = AwsSupport.str(config.get("database"));
+        String catalog = AwsSupport.str(config.get("dataSource"));
+        if (catalog.isBlank()) catalog = "AwsDataCatalog";
+        List<software.amazon.awssdk.services.athena.model.Column> keys;
+        try {
+            String tb = table.replace("\"", "");
+            if (tb.contains(".")) { db = tb.substring(0, tb.indexOf('.')); tb = tb.substring(tb.indexOf('.') + 1); }
+            final String fdb = db, ftb = tb, fcat = catalog;
+            keys = athena.getTableMetadata(b -> b.catalogName(fcat).databaseName(fdb).tableName(ftb)).tableMetadata().partitionKeys();
+        } catch (Exception e) { return List.of(); }
+        if (keys == null || keys.isEmpty()) return List.of();
+        int use = Math.min(2, keys.size());
+        progress.step("La tabla está particionada por " + keys.stream().map(software.amazon.awssdk.services.athena.model.Column::name).toList()
+                + ": se exporta por bloques…");
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        try {
+            String execId = startQuery(athena, config, "SHOW PARTITIONS " + quote(db) + "." + quote(table.replace("\"", "").replaceFirst("^[^.]+\\.", "")));
+            if (waitFor(athena, execId, timeoutMs(config)) != QueryExecutionState.SUCCEEDED) return List.of();
+            String token = null;
+            do {
+                var r = athena.getQueryResults(GetQueryResultsRequest.builder().queryExecutionId(execId).nextToken(token).maxResults(1000).build());
+                for (Row row : r.resultSet().rows()) {
+                    String spec = row.data().isEmpty() ? "" : AwsSupport.str(row.data().get(0).varCharValue());
+                    String[] parts = spec.split("/");
+                    if (parts.length < use) continue;
+                    List<String> conds = new ArrayList<>();
+                    for (int k = 0; k < use; k++) {
+                        String[] kv = parts[k].split("=", 2);
+                        if (kv.length < 2) { conds.clear(); break; }
+                        String type = AwsSupport.str(keys.get(k).type()).toLowerCase();
+                        String val = kv[1];
+                        boolean numeric = type.matches("(tinyint|smallint|int|integer|bigint|double|float|decimal.*)") && val.matches("-?\\d+(\\.\\d+)?");
+                        conds.add("\"" + kv[0].replace("\"", "") + "\" = " + (numeric ? val : "'" + val.replace("'", "''") + "'"));
+                    }
+                    if (!conds.isEmpty()) out.add(String.join(" AND ", conds));
+                }
+                token = r.nextToken();
+            } while (token != null);
+        } catch (Exception e) { return List.of(); }
+        return new ArrayList<>(out);
     }
 
     /** {@code SELECT count(*) FROM (consulta de la extracción) t} en Athena: tarda segundos y no descarga filas. */
