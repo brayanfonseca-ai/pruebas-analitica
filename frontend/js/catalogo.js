@@ -30,29 +30,38 @@ function fmtDate(iso) {
   return d.toLocaleDateString("es", { year: "numeric", month: "short", day: "numeric" });
 }
 
-function appCardHtml(a) {
+/** Entorno de una app para el indicador de la tarjeta: Producción (espacio gestionado), Desarrollo (compartido) o Personal. */
+function envOf(a) {
+  if (a.space_type === "managed" || a.stage === "produccion") return { key: "prod", label: "Producción", title: "Versión publicada en un espacio gestionado: es la que ven los usuarios finales" };
+  if (a.space_type === "shared" || a.stage === "desarrollo") return { key: "dev", label: "Desarrollo", title: "Copia de trabajo en un espacio compartido: aquí se edita y se prueba antes de publicar" };
+  return { key: "personal", label: "Personal", title: "Solo la ves tú" };
+}
+/** Tarjeta de aplicación (mismo estilo para «Abiertas hace poco» y «Todas las aplicaciones»). */
+function appCardHtml(a, when = "") {
+  const env = envOf(a);
+  const copy = isPublishedCopy(a);
+  const hasProd = !copy && hasPublishedCopy(a.id);
+  const sheets = a.sheets ? `${a.published}/${a.sheets} hojas publicadas` : "Sin hojas";
   return `
-    <article class="q-create-card" data-id="${esc(a.id)}">
-      <div class="q-create-card-head">
-        <span class="q-create-ico">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-            stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="3" fill="currentColor" fill-opacity=".15"/><path d="M3 9h18M9 9v12"/>
-          </svg>
-        </span>
-        <span class="ds-head-btns">${appMenuBtn(a.id)}</span>
-        ${authService.can("apps:delete") ? `<button class="q-create-add" title="Eliminar" data-del="${esc(a.id)}">✕</button>` : ""}
-      </div>
-      <h3 class="q-create-card-title" title="${esc(a.name)}">${esc(a.name)}</h3>
-      <p class="q-create-card-desc"><span class="ds-stage ${esc(a.stage)}" title="${a.space_type === "managed" ? "Espacio gestionado (producción)" : a.space_type === "shared" ? "Espacio compartido (desarrollo)" : "Solo la ves tú"}"><span class="ds-stage-dot"></span>${esc(spaceLabel(a))}</span>
-        ${isPublishedCopy(a) ? `<span class="ds-stage produccion" title="Copia publicada de solo lectura"><span class="ds-stage-dot"></span>Publicada · v${esc(a.publish_version ?? 1)}</span>` : ""}
-        ${!isPublishedCopy(a) && hasPublishedCopy(a.id) ? `<span class="ds-stage produccion" title="Hay una copia publicada en un espacio gestionado"><span class="ds-stage-dot"></span>Tiene versión publicada</span>` : ""}
-        ${a.sheets ? ` ${a.published}/${a.sheets} hojas publicadas` : " Sin hojas"}</p>
-      <p class="q-create-card-desc">${a.owner_name ? `${esc(a.owner_name)} · ` : ""}Creada: ${fmtDate(a.created_at)}</p>
-      <a href="app.html?app=${encodeURIComponent(a.id)}" class="q-create-more">Abrir aplicación →</a>
+    <article class="q-home-card ds-app-tile env-${env.key}" data-id="${esc(a.id)}">
+      ${appMenuBtn(a.id)}
+      ${authService.can("apps:delete") ? `<button type="button" class="ds-tile-del" title="Eliminar" aria-label="Eliminar ${esc(a.name)}" data-del="${esc(a.id)}">✕</button>` : ""}
+      <a class="ds-tile-link" href="app.html?app=${encodeURIComponent(a.id)}">
+        <div class="q-home-thumb">
+          <span class="ds-env-badge env-${env.key}" title="${esc(env.title)}"><span class="ds-env-dot"></span>${esc(env.label)}${copy ? ` · v${esc(a.publish_version ?? 1)}` : ""}</span>
+          ${svg("analyze")}
+        </div>
+        <div class="q-home-body">
+          <div class="q-home-name" title="${esc(a.name)}">${esc(a.name)}</div>
+          <div class="q-home-meta"><span class="ds-stage ${esc(a.stage)}"><span class="ds-stage-dot"></span>${esc(spaceLabel(a))}</span>
+            ${hasProd ? `<span class="ds-env-link" title="Esta app de desarrollo tiene una versión publicada en producción">↗ Publicada en producción</span>` : ""}
+            ${copy ? `<span class="ds-env-link" title="Copia de solo lectura: se cambia editando la app de desarrollo y volviendo a publicar">Solo lectura</span>` : ""}</div>
+          <div class="q-home-meta">${when ? `${when} · ` : ""}${sheets}</div>
+          <div class="q-home-meta">${a.owner_name ? `${esc(a.owner_name)} · ` : ""}Creada: ${fmtDate(a.created_at)}</div>
+        </div>
+      </a>
     </article>`;
 }
-
 // Filtros reales: espacio (Todas · Personal · cada espacio compartido y gestionado) y «solo mías».
 const catFilter = { space: "", mine: false };
 let spaces = [];
@@ -114,18 +123,7 @@ async function load() {
 }
 
 /* ----------------------- Abiertas hace poco (por tus visitas reales) ----------------------- */
-function recentCard(a, when) {
-  return `
-    <a class="q-home-card" href="app.html?app=${encodeURIComponent(a.id)}">
-      ${appMenuBtn(a.id)}
-      <div class="q-home-thumb">${svg("analyze")}</div>
-      <div class="q-home-body">
-        <div class="q-home-name" title="${esc(a.name)}">${esc(a.name)}</div>
-        <div class="q-home-meta"><span class="ds-stage ${esc(a.stage)}"><span class="ds-stage-dot"></span>${esc(spaceLabel(a))}</span>${isPublishedCopy(a) ? ` · v${esc(a.publish_version ?? 1)}` : ""} · ${when}</div>
-      </div>
-    </a>`;
-}
-
+function recentCard(a, when) { return appCardHtml(a, when); }
 async function renderRecent() {
   const sec = document.getElementById("recentSec"), box = document.getElementById("recentGrid");
   if (!sec || !box) return;
@@ -162,7 +160,7 @@ grid.addEventListener("click", async (e) => {
     }
     return;
   }
-  const card = e.target.closest(".q-create-card");
+  const card = e.target.closest(".ds-app-tile");
   if (card && !e.target.closest("a")) {
     location.href = `app.html?app=${encodeURIComponent(card.dataset.id)}`;
   }

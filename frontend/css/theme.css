@@ -3063,3 +3063,24 @@ html[data-theme="dark"] .lp-log li.warn { color: #fcd34d; } html[data-theme="dar
 .ho-as-empty p { margin: 0 0 8px; }
 .ho-chart-item .ho-chart-ico svg { width: 18px; height: 18px; }
 .ds-ext-host { container-type: size; }
+
+/* Tarjetas de aplicación con miniatura e indicador de entorno (Producción · Desarrollo · Personal) */
+.ds-app-tile { position: relative; }
+.ds-app-tile .ds-tile-link { display: flex; flex-direction: column; flex: 1; text-decoration: none; color: inherit; }
+.ds-app-tile .q-home-thumb { position: relative; }
+.ds-app-tile .q-home-body { display: flex; flex-direction: column; gap: 4px; }
+.ds-app-tile .q-home-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ds-tile-del { position: absolute; top: 8px; right: 42px; z-index: 3; width: 26px; height: 26px; border-radius: 8px; border: 1px solid rgba(255,255,255,.25);
+  background: rgba(15, 23, 42, .45); color: #fff; font-size: 12px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.ds-app-tile:hover .ds-tile-del, .ds-tile-del:focus-visible { opacity: 1; }
+.ds-tile-del:hover { background: #c0392b; border-color: #c0392b; }
+.ds-env-badge { position: absolute; top: 10px; left: 10px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.ds-env-badge .ds-env-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px rgba(255,255,255,.25); }
+.ds-env-badge.env-prod { background: #12805c; }
+.ds-env-badge.env-dev { background: #c46a0a; }
+.ds-env-badge.env-personal { background: #5b6472; }
+.ds-app-tile.env-prod { box-shadow: inset 0 3px 0 #12805c; }
+.ds-app-tile.env-dev { box-shadow: inset 0 3px 0 #c46a0a; }
+.ds-env-link { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: #e7f7ee; color: #12805c; }
+.ds-app-tile.env-prod .ds-env-link { background: #eef2f7; color: #475569; }
