@@ -293,6 +293,8 @@ public final class Permissions {
         // Uso de los tableros (Inicio): ver el tablero y contar una visita es leer; el controlador comprueba que la
         // persona pueda ver la app que registra.
         if (path.startsWith("/usage")) return APPS_VIEW;
+        // Extensiones (gráficas personalizadas): todos las usan en las hojas; instalarlas o quitarlas es de administración.
+        if (path.startsWith("/extensions")) return read ? APPS_VIEW : USERS;
         if (path.startsWith("/connections")) return path.matches("/connections/[^/]+/shares") || path.equals("/connections/share-targets") ? CONN_SHARE : CONN_USE;
         if (path.startsWith("/embeds")) return EMBED;
         if (path.startsWith("/capsules")) {

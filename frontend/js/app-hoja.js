@@ -30,7 +30,8 @@ import { renderMlView, ML_FAMILIES, ML_VIEWS, ML_TYPE_DEFS, getMlView, isMlType,
 const CHART_TYPES = [...BASE_TYPES.filter((t) => t.group !== "ml"), ...ML_TYPE_DEFS];
 const GROUPS = BASE_GROUPS.some((g) => g.key === "ml") ? BASE_GROUPS
   : [BASE_GROUPS[0], { key: "ml", label: "Machine Learning" }, ...BASE_GROUPS.slice(1)];
-const getType = (type) => baseGetType(type) || ML_TYPE_DEFS.find((d) => d.type === type) || null;
+const getType = (type) => baseGetType(type) || ML_TYPE_DEFS.find((d) => d.type === type) || EXT_TYPES.find((d) => d.type === type) || null;
+import { EXT_TYPES, loadExtensionTypes, renderExtension } from "./extension-runtime.js";
 import { mountEstrellita } from "./estrellita.js";
 import { openExprStudio } from "./expr-studio.js";
 import { mountFormatPanel, describeFormat } from "./num-format.js";
@@ -59,6 +60,8 @@ const SOON = "Próximamente";
 // Solo lo que funciona de verdad (Marcadores, Disparadores, Análisis y Variables eran maquetas sin función).
 const RAIL = [
   { key: "graficos", label: "Gráficos", icon: "analyze" },
+  { key: "personalizadas", label: "Gráficas personalizadas", icon: "puzzle" },
+
   { key: "campos", label: "Campos", icon: "database" },
   { key: "maestros", label: "Medidas y dimensiones", icon: "box" },
   { key: "objetos", label: "Modelos de ML", icon: "predict" },
@@ -71,6 +74,8 @@ const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h
 
 export async function render(mount, ctx) {
   const canEdit = ctx.can("charts:edit");
+  // Gráficas personalizadas (extensiones instaladas en Configuración → Extensiones).
+  await loadExtensionTypes().catch(() => []);
   const LS = (k) => `ds.hoja.${k}.${ctx.appId}`;
 
   /* ======================================================================
@@ -839,6 +844,18 @@ export async function render(mount, ctx) {
     }
 
     if (!isComplete(def, p)) { renderEmptyState(body, o, def); return; }
+    // Gráfica personalizada (extensión de Qlik Sense): el runtime arma el hipercubo y llama a su paint().
+    if (r === "extension") {
+      body.innerHTML = `<div class="ho-obj-loading">Cargando la gráfica personalizada…</div>`;
+      const destroy = await renderExtension(body, def, {
+        appId: ctx.appId, objId: o.id, props: p,
+        dims: p.dims.map(resolveItem).filter(Boolean), measures: p.measures.map(resolveItem).filter(Boolean),
+        measureSpec, selections: mergeSelections(st.selections, p.filters), interactive: !st.edit,
+        onSelect: (field, value) => toggleSelection(field, value), isStale: () => tokens.get(o.id) !== token,
+      });
+      if (destroy) cleanups.set(o.id, destroy);
+      return;
+    }
     body.innerHTML = `<div class="ho-obj-loading">Calculando…</div>`;
 
     try {
@@ -1553,6 +1570,21 @@ export async function render(mount, ctx) {
       html = head("Medidas y dimensiones") + search() + `
         <details open class="ho-as-sec"><summary>Dimensiones ${canEdit ? `<button class="ho-mini" data-master-new="dimension" title="Crear dimensión">+</button>` : ""}</summary>${list(dims)}</details>
         <details open class="ho-as-sec"><summary>Medidas ${canEdit ? `<button class="ho-mini" data-master-new="measure" title="Crear medida">+</button>` : ""}</summary>${list(meas)}</details>`;
+    } else if (key === "personalizadas") {
+      html = head("Gráficas personalizadas") + search() + (EXT_TYPES.length ? `
+        <div class="ho-as-group">Extensiones instaladas (${EXT_TYPES.length})</div>
+        ${EXT_TYPES.map((t) => `
+          <div class="ho-chart-item" draggable="true" data-add-type="${esc(t.type)}" data-type="${esc(t.type)}"
+               data-filter="${esc((t.label + " " + (t.desc || "")).toLowerCase())}"
+               title="${esc((t.desc ? t.desc + " · " : "") + (t.loadError ? "Error: " + t.loadError : "Haz clic para añadirla o arrástrala a la hoja"))}">
+            <span class="ho-chart-ico">${svg("puzzle")}</span>
+            <span>${esc(t.label)}${t.ext.version ? ` <small class="ho-ext-ver">v${esc(t.ext.version)}</small>` : ""}</span>
+            <span class="ho-grip">⋮⋮</span>
+          </div>`).join("")}` : `
+        <div class="ho-as-empty">
+          <p>Aún no hay gráficas personalizadas.</p>
+          <p class="ho-p-hint">Un administrador las instala en <strong>Configuración → Extensiones</strong> subiendo el .zip de una extensión de Qlik Sense.</p>
+        </div>`);
     } else if (key === "graficos") {
       const item = (t, extra = "") => !t.available ? "" : `
             <div class="ho-chart-item ${t.available ? "" : "soon"}" ${t.available ? `draggable="true" data-add-type="${t.type}"` : ""} data-type="${t.type}" data-filter="${esc((t.label + " " + extra + " " + (t.desc || "")).toLowerCase())}"

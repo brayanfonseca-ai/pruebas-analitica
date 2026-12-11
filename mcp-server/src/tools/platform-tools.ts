@@ -443,6 +443,41 @@ export const platformTools: ContextTool[] = [
     handler: async (a) => toToolText(await del(`/api/v1/embeds/${E(a.embedId)}`)),
   },
 
+  /* ============================ Extensiones (Gráficas personalizadas) ============================ */
+  {
+    name: "list_extensions",
+    title: "Listar extensiones (gráficas personalizadas)",
+    description: "Extensiones de visualización instaladas (compatibles con las de Qlik Sense: .qext + módulo AMD). Cada una: {id, name, title, description, version, author, enabled, entry, base_url, created_at, updated_at}. Las personas no administradoras solo ven las activas. En una hoja se usan como objeto de tipo 'ext:<name>' con dims y measures. GET /api/v1/extensions.",
+    inputShape: {},
+    handler: async () => toToolText(await get("/api/v1/extensions")),
+  },
+  {
+    name: "upload_extension",
+    title: "Instalar extensión desde un .zip",
+    description: "Instala (o reemplaza, si ya existe una con el mismo nombre) una extensión de visualización desde un .zip local con su manifiesto .qext y el módulo .js del mismo nombre (máx. 10 MB). Solo administradores. Devuelve la extensión {id, name, title, version, enabled, replaced}. Aparece en Diseño → Gráficas personalizadas. POST multipart /api/v1/extensions.",
+    inputShape: { filePath: id("Ruta absoluta del .zip en el equipo donde corre el MCP.") },
+    handler: async (a) => {
+      const path = String(a.filePath);
+      const buf = await readFile(path);
+      const form = new FormData();
+      form.append("file", new Blob([buf]), basename(path));
+      return toToolText(await postForm("/api/v1/extensions", form));
+    },
+  },
+  {
+    name: "set_extension_enabled",
+    title: "Activar o desactivar una extensión",
+    description: "Activa (enabled=true) o desactiva una extensión: desactivada no aparece en Gráficas personalizadas y sus objetos no se dibujan. Solo administradores. Devuelve la extensión. PUT /api/v1/extensions/{id}.",
+    inputShape: { id: id("Id de la extensión."), enabled: z.boolean().describe("true = disponible en las hojas.") },
+    handler: async (a) => toToolText(await put(`/api/v1/extensions/${E(a.id)}`, { enabled: a.enabled })),
+  },
+  {
+    name: "delete_extension",
+    title: "Eliminar una extensión",
+    description: "ACCION DESTRUCTIVA: desinstala una extensión y borra sus archivos; los objetos de las hojas que la usan dejan de dibujarse. Solo administradores. Devuelve {ok:true}. DELETE /api/v1/extensions/{id}.",
+    inputShape: { id: id("Id de la extensión.") },
+    handler: async (a) => toToolText(await del(`/api/v1/extensions/${E(a.id)}`)),
+  },
   /* ============================ Datos ============================ */
   {
     name: "upload_table",

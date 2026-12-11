@@ -50,6 +50,7 @@ export const BRAIN =
   '<path d="M7.6 9.6H10M7.2 13.2h3.2M16.4 9.6H14M16.8 13.2h-3.2"/><circle cx="7.6" cy="9.6" r=".7" fill="currentColor"/><circle cx="16.4" cy="9.6" r=".7" fill="currentColor"/>';
 
 export const ICON = {
+  puzzle: '<path d="M10 3.5a2 2 0 1 1 4 0V5h3a1 1 0 0 1 1 1v3h-1.5a2 2 0 1 0 0 4H18v4a1 1 0 0 1-1 1h-4v-1.5a2 2 0 1 0-4 0V18H6a1 1 0 0 1-1-1v-4h1.5a2 2 0 1 0 0-4H5V6a1 1 0 0 1 1-1h4z"/>',
   home: `<path ${D} d="M4 11 12 4l8 7v8.5a.5.5 0 0 1-.5.5h-15a.5.5 0 0 1-.5-.5z"/><path d="M10 20v-5.5h4V20"/>`,
   pages: `<rect ${D} x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18M8.5 9v11"/>`,
   plus: `<circle ${D} cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>`,

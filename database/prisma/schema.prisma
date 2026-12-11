@@ -995,3 +995,23 @@ model KnowledgeEdge {
   @@id([user_id, a, b])
   @@map("knowledge_edges")
 }
+
+/// Extensión de visualización (gráfica personalizada) subida como .zip, compatible con las de Qlik Sense.
+model Extension {
+  id          String  @id
+  name        String  @unique
+  title       String
+  description String?
+  version     String?
+  author      String?
+  icon        String?
+  type        String  @default("visualization")
+  /// Módulo principal (ruta relativa dentro de la extensión).
+  entry       String
+  enabled     Boolean @default(true)
+  created_by  String?
+  created_at  String
+  updated_at  String
+
+  @@map("extensions")
+}

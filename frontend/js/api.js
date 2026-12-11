@@ -539,3 +539,14 @@ export const deleteExperimentRun = (id, runId) => request(`/ml/experiments/${enc
 // "Asociar a": { appId?, sheetTitle? } -> { ok, appId, table:{id,name,rows,fields}, key, sheet:{id,title,objects}, message }
 export const associateExperimentRun = (id, runId, body = {}) =>
   request(`/ml/experiments/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/associate`, { method: "POST", body });
+
+/* ----------------------- Extensiones («Gráficas personalizadas») ----------------------- */
+// Extensiones de visualización de Qlik Sense (.zip con .qext + módulo AMD). Instalar y quitar es de administración.
+export const listExtensions = () => request("/extensions");
+export function uploadExtension(file) {
+  const fd = new FormData();
+  fd.append("file", file, file.name);
+  return request("/extensions", { method: "POST", body: fd, isForm: true });
+}
+export const setExtensionEnabled = (id, enabled) => request(`/extensions/${encodeURIComponent(id)}`, { method: "PUT", body: { enabled } });
+export const deleteExtension = (id) => request(`/extensions/${encodeURIComponent(id)}`, { method: "DELETE" });

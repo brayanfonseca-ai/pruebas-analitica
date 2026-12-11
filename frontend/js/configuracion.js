@@ -102,7 +102,7 @@ const permLabel = (id) => st.catalog?.permissions.find((p) => p.id === id)?.labe
 /* ----------------------- Estructura ----------------------- */
 function tabs() {
   const list = isAdmin()
-    ? [["usuarios", "Usuarios", "users"], ["grupos", "Grupos", "users"], ["roles", "Roles", "lock"], ["matriz", "Matriz de permisos", "analyze"],
+    ? [["usuarios", "Usuarios", "users"], ["grupos", "Grupos", "users"], ["extensiones", "Extensiones", "puzzle"], ["roles", "Roles", "lock"], ["matriz", "Matriz de permisos", "analyze"],
        ...(canAudit() ? [["auditoria", "Auditoría", "check"]] : []), ["etapas", "Etapas y publicación", "rocket"], ["cuenta", "Mi cuenta", "assist"]]
     : [["cuenta", "Mi cuenta", "assist"]];
   return `<div class="cfg-tabs" role="tablist">${list.map(([id, label, ic]) =>
@@ -110,7 +110,7 @@ function tabs() {
 }
 
 function render() {
-  const body = { usuarios: usersView, grupos: groupsView, roles: rolesView, matriz: matrixView, auditoria: auditView, etapas: stagesView, cuenta: accountView }[st.tab]();
+  const body = { usuarios: usersView, grupos: groupsView, extensiones: extensionsView, roles: rolesView, matriz: matrixView, auditoria: auditView, etapas: stagesView, cuenta: accountView }[st.tab]();
   main.innerHTML = `
     <div class="q-greeting"><h1>Configuración</h1></div>
     <p class="cfg-sub">${isAdmin() ? "Administra quién entra a PROTHEO, qué puede hacer y qué aplicaciones y hojas ven los visualizadores." : "Tu cuenta y tus permisos."}</p>
@@ -787,8 +787,98 @@ function accountView() {
     </div>`;
 }
 
+/* =======================  EXTENSIONES  ======================= */
+// Gráficas personalizadas: extensiones de visualización de Qlik Sense (.zip con .qext + módulo .js). Se instalan
+// aquí y aparecen en el editor de hojas, en «Gráficas personalizadas».
+function extensionsView() {
+  if (!st.extensions) {
+    if (!st.extLoading) {
+      st.extLoading = true;
+      api.listExtensions().then((l) => { st.extensions = l; }).catch((e) => { st.extensions = []; toast(e.message, "err"); })
+        .finally(() => { st.extLoading = false; if (st.tab === "extensiones") render(); });
+    }
+    return `<div class="cfg-card"><p class="cfg-empty">Cargando extensiones…</p></div>`;
+  }
+  const q = norm(st.extQ || "");
+  const list = st.extensions.filter((x) => !q || norm(`${x.title} ${x.name} ${x.description || ""} ${x.author || ""}`).includes(q));
+  const cards = list.map((x) => `
+    <article class="cn-card ext-card ${x.enabled ? "" : "off"}" data-ext="${esc(x.id)}">
+      <div class="ext-head">
+        <span class="ext-ico">${svg("puzzle")}</span>
+        <div class="ext-title"><strong>${esc(x.title)}</strong><span class="cfg-muted">${esc(x.name)}${x.version ? ` · v${esc(x.version)}` : ""}</span></div>
+        <span class="ext-state ${x.enabled ? "on" : ""}">${x.enabled ? "Activa" : "Desactivada"}</span>
+      </div>
+      <p class="ext-desc">${esc(x.description || "Sin descripción.")}</p>
+      <div class="ext-meta cfg-muted">${x.author ? `${esc(x.author)} · ` : ""}Instalada ${esc(fmt(x.updated_at || x.created_at))}</div>
+      <div class="ext-actions">
+        <label class="ext-toggle"><input type="checkbox" data-extact="toggle" ${x.enabled ? "checked" : ""} /> Disponible en las hojas</label>
+        <button type="button" class="cfg-icon danger" data-extact="del" title="Eliminar extensión" aria-label="Eliminar ${esc(x.title)}">${svg("trash")}</button>
+      </div>
+    </article>`).join("");
+  const empty = st.extensions.length ? "Ninguna extensión coincide con la búsqueda."
+    : "Aún no hay extensiones. Sube el .zip de una extensión de visualización de Qlik Sense (con su archivo .qext) y aparecerá en el editor de hojas, en «Gráficas personalizadas».";
+  return `
+    <div class="cfg-bar">
+      <div class="cfg-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="extQ" type="search" placeholder="Buscar extensión" value="${esc(st.extQ || "")}" aria-label="Buscar extensiones" /></div>
+      <span class="cfg-count">${list.length} de ${st.extensions.length}</span>
+      <input type="file" id="extFile" accept=".zip,application/zip" hidden />
+      <button type="button" class="q-btn primary" id="extUpload" ${st.extUploading ? "disabled" : ""}>${st.extUploading ? "Subiendo…" : "+ Subir extensión (.zip)"}</button>
+    </div>
+    ${cards ? `<div class="cn-cards">${cards}</div>` : `<div class="cfg-card"><p class="cfg-empty">${empty}</p></div>`}
+    <p class="cfg-hint">Una extensión agrega un tipo de gráfico nuevo. Se usa en <strong>Diseño → Gráficas personalizadas</strong> como cualquier otro gráfico: eliges dimensiones y medidas y responde a las selecciones. Si subes otra vez una extensión con el mismo nombre, se reemplaza por la versión nueva. Solo instala extensiones de confianza: su código se ejecuta en el navegador de quien abre la hoja.</p>`;
+}
+async function uploadExtensionFile(file) {
+  if (!file) return;
+  if (!/\.zip$/i.test(file.name)) { toast("Elige un archivo .zip.", "err"); return; }
+  st.extUploading = true; render();
+  try {
+    const x = await api.uploadExtension(file);
+    toast(x.replaced ? `Extensión «${x.title}» actualizada.` : `Extensión «${x.title}» instalada. Ya aparece en Gráficas personalizadas.`);
+    st.extensions = await api.listExtensions();
+  } catch (e) { toast(e.message, "err"); }
+  st.extUploading = false; render();
+}
+function extensionDeleteModal(x) {
+  const m = modal({
+    title: "Eliminar extensión",
+    body: `<p>¿Eliminar la extensión <strong>${esc(x.title)}</strong>? Los objetos de las hojas que la usan dejarán de dibujarse hasta que la vuelvas a instalar. No se puede deshacer.</p>
+      <p class="cfg-err" id="edErr" hidden></p>`,
+    actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn danger" id="edGo">Eliminar</button>`,
+  });
+  m.el.querySelector("#edGo").addEventListener("click", async () => {
+    const btn = m.el.querySelector("#edGo"); btn.disabled = true;
+    try {
+      await api.deleteExtension(x.id);
+      toast("Extensión eliminada.");
+      m.close();
+      st.extensions = await api.listExtensions();
+      render();
+    } catch (e) { const er = m.el.querySelector("#edErr"); er.textContent = e.message; er.hidden = false; btn.disabled = false; }
+  });
+}
+function wireExtensions() {
+  main.querySelector("#extUpload")?.addEventListener("click", () => main.querySelector("#extFile")?.click());
+  main.querySelector("#extFile")?.addEventListener("change", (e) => uploadExtensionFile(e.target.files?.[0]));
+  main.querySelector("#extQ")?.addEventListener("input", (e) => {
+    st.extQ = e.target.value; const pos = e.target.selectionStart; render();
+    const i = main.querySelector("#extQ"); i.focus(); i.setSelectionRange(pos, pos);
+  });
+  main.querySelectorAll("[data-ext] [data-extact]").forEach((b) => b.addEventListener(b.dataset.extact === "toggle" ? "change" : "click", async () => {
+    const x = st.extensions.find((y) => y.id === b.closest("[data-ext]").dataset.ext);
+    if (!x) return;
+    if (b.dataset.extact === "del") { extensionDeleteModal(x); return; }
+    try {
+      await api.setExtensionEnabled(x.id, b.checked);
+      x.enabled = b.checked;
+      toast(b.checked ? `«${x.title}» está disponible en las hojas.` : `«${x.title}» quedó desactivada.`);
+      render();
+    } catch (e) { toast(e.message, "err"); b.checked = !b.checked; }
+  }));
+}
 /* ----------------------- Eventos ----------------------- */
 function wire() {
+  wireExtensions();
   main.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { st.tab = b.dataset.tab; history.replaceState(null, "", `?tab=${st.tab}`); render(); }));
 
   main.querySelector("#cfgNewUser")?.addEventListener("click", () => userModal(null));
@@ -926,7 +1016,7 @@ renderProfileMenu(authService);
     return;
   }
   const want = new URLSearchParams(location.search).get("tab");
-  const allowed = ["usuarios", "grupos", "roles", "matriz", "etapas", "cuenta", ...(canAudit() ? ["auditoria"] : [])];
+  const allowed = ["usuarios", "grupos", "extensiones", "roles", "matriz", "etapas", "cuenta", ...(canAudit() ? ["auditoria"] : [])];
   st.tab = isAdmin() ? (allowed.includes(want) ? want : "usuarios") : "cuenta";
   render();
 })();

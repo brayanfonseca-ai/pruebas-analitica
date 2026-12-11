@@ -3043,3 +3043,23 @@ html[data-theme="dark"] .lp-log li.warn { color: #fcd34d; } html[data-theme="dar
 /* Iconos y estado deshabilitado de botones (base común; las reglas más específicas mandan). */
 .q-btn > svg, .q-ed-btn > svg { width: 16px; height: 16px; flex: none; }
 .q-btn:disabled, .ho-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Extensiones (Configuración → Extensiones) y Gráficas personalizadas (editor de hojas) */
+.ext-card.off { opacity: .7; }
+.ext-head { display: flex; align-items: center; gap: 10px; }
+.ext-ico { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: rgba(var(--ds-a-rgb), .1); color: var(--ds-a); }
+.ext-ico svg { width: 20px; height: 20px; }
+.ext-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.ext-title strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ext-title .cfg-muted { font-size: 12px; }
+.ext-state { flex: none; font-size: 11.5px; padding: 2px 9px; border-radius: 999px; background: var(--ds-surface-2, #f1f3f7); color: var(--ds-muted, #6b7280); }
+.ext-state.on { background: #e7f7ee; color: #157347; }
+.ext-desc { margin: 0; font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ext-meta { font-size: 12px; }
+.ext-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+.ext-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.ho-ext-ver { color: var(--ds-muted, #8a94a3); font-weight: 400; margin-left: 4px; }
+.ho-as-empty { padding: 14px 12px; font-size: 13px; line-height: 1.45; }
+.ho-as-empty p { margin: 0 0 8px; }
+.ho-chart-item .ho-chart-ico svg { width: 18px; height: 18px; }
+.ds-ext-host { container-type: size; }
