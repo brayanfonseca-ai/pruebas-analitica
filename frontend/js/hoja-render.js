@@ -48,6 +48,13 @@ export function fmtShort(v, mode) {
   return NF.format(v);
 }
 
+const NF_COMPACT2 = new Intl.NumberFormat("es-CO", { notation: "compact", maximumFractionDigits: 2 });
+/** KPI: como fmtShort, pero con dos decimales al abreviar (2,23 M): es la cifra principal del tablero. */
+function fmtKpi(v, mode) {
+  if (typeof v === "number" && (!mode || mode === "auto") && Math.abs(v) >= 10000) return NF_COMPACT2.format(v);
+  return fmtShort(v, mode);
+}
+
 /** Etiqueta de una dimensión con su formato (fechas, números sin decimales, MAYÚSCULAS…). */
 export function fmtDim(v, f) {
   if (!f || f === "auto") return fmt(v);
@@ -518,7 +525,7 @@ export function renderKpi(host, props, result) {
   host.innerHTML = `
     <div class="ho-kpi" style="text-align:${esc(look.kpiAlign || "center")};">
       ${repeated ? "" : `<div class="ho-kpi-label">${esc(label)}</div>`}
-      <div class="ho-kpi-value" style="color:${esc(themeColor(look.color))};--kpi-c:${esc(themeColor(look.color))};" title="${esc(fmtAs(result.value, mode))}">${esc(fmtShort(result.value, mode))}</div>
+      <div class="ho-kpi-value" style="color:${esc(themeColor(look.color))};--kpi-c:${esc(themeColor(look.color))};" title="${esc(fmtAs(result.value, mode))}">${esc(fmtKpi(result.value, mode))}</div>
       ${cmp}
     </div>`;
   return null;
