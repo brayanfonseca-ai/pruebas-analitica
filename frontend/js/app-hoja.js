@@ -1975,7 +1975,7 @@ export async function render(mount, ctx) {
           <button class="ho-add-btn" data-ref-add>Añadir línea de referencia</button>
           <div class="ho-role-sublabel">Líneas de referencia por dimensión</div>
           ${(p.addons?.dimRefLines || []).map((r, i) => `
-            <div class="ho-ref"><input type="color" value="${esc(r.color || "#1f6feb")}" data-dimref-color="${i}" title="Color" />
+            <div class="ho-ref"><input type="color" value="${esc(r.color || "#1f5fbf")}" data-dimref-color="${i}" title="Color" />
               <input data-dimref-label="${i}" value="${esc(r.label || "")}" placeholder="Etiqueta" />
               <input data-dimref-value="${i}" value="${esc(r.value || "")}" placeholder="Valor de dimensión" />
               <button class="ho-mini" data-dimref-del="${i}" title="Quitar">✕</button></div>`).join("")}
@@ -1985,7 +1985,7 @@ export async function render(mount, ctx) {
             <div class="ho-ref"><select data-shape-kind="${i}">
                 <option value="rect" ${s.kind === "rect" ? "selected" : ""}>Rectángulo</option>
                 <option value="band" ${s.kind === "band" ? "selected" : ""}>Banda</option></select>
-              <input type="color" value="${esc(s.color || "#f0ad4e")}" data-shape-color="${i}" title="Color" />
+              <input type="color" value="${esc(s.color || "#6b9ad8")}" data-shape-color="${i}" title="Color" />
               <input data-shape-from="${i}" type="number" value="${esc(s.from ?? "")}" placeholder="Desde" />
               <input data-shape-to="${i}" type="number" value="${esc(s.to ?? "")}" placeholder="Hasta" />
               <button class="ho-mini" data-shape-del="${i}" title="Quitar">✕</button></div>`).join("")}
@@ -2284,7 +2284,7 @@ export async function render(mount, ctx) {
 
     // Líneas de referencia por dimensión.
     pane.querySelector("[data-dimref-add]")?.addEventListener("click", () => {
-      updateObjProps(obj, () => { ensureAddons(); (p.addons.dimRefLines = p.addons.dimRefLines || []).push({ label: "", value: "", color: "#1f6feb" }); });
+      updateObjProps(obj, () => { ensureAddons(); (p.addons.dimRefLines = p.addons.dimRefLines || []).push({ label: "", value: "", color: "#1f5fbf" }); });
       rerenderPane();
     });
     pane.querySelectorAll("[data-dimref-del]").forEach((b) => b.addEventListener("click", () => {
@@ -2299,7 +2299,7 @@ export async function render(mount, ctx) {
 
     // Formas (bandas/rectángulos de color).
     pane.querySelector("[data-shape-add]")?.addEventListener("click", () => {
-      updateObjProps(obj, () => { ensureAddons(); (p.addons.shapes = p.addons.shapes || []).push({ kind: "band", color: "#f0ad4e", from: 0, to: 0 }); });
+      updateObjProps(obj, () => { ensureAddons(); (p.addons.shapes = p.addons.shapes || []).push({ kind: "band", color: "#6b9ad8", from: 0, to: 0 }); });
       rerenderPane();
     });
     pane.querySelectorAll("[data-shape-del]").forEach((b) => b.addEventListener("click", () => {

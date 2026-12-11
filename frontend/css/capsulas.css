@@ -2,7 +2,7 @@
    cn-card, cn-empty, cfg-icon, cfg-modal) y aquí solo se añade lo propio de una cápsula: cifras, barra de columnas,
    panel de detalle y formularios. Todo usa los tokens del tema (--ds-*), así funciona en modo claro y oscuro. */
 
-:root { --cap-txt: #22d3ee; --cap-num: #a78bfa; --cap-date: #f59e0b; --cap-ok: #10b981; --cap-warn: #f59e0b; --cap-old: #f43f5e; }
+:root { --cap-txt: #1f5fbf; --cap-num: #6b9ad8; --cap-date: #1f5fbf; --cap-ok: #1f5fbf; --cap-warn: #1f5fbf; --cap-old: #f43f5e; }
 
 /* Tamaño por defecto de todo icono dentro del panel y de los modales: así ninguno queda sin tamaño (las reglas
    más específicas de abajo lo ajustan donde hace falta). */
@@ -145,7 +145,7 @@
 .cap-tl-cur { font-size: .64rem; font-weight: 700; color: #fff; padding: 2px 7px; border-radius: 999px; background: var(--ds-grad); }
 .cap-timeline p { margin: 4px 0; font-size: .86rem; }
 .cap-tl-s { display: flex; flex-wrap: wrap; gap: 12px; font-size: .74rem; color: var(--ds-muted); }
-.cap-tl-s em { font-style: normal; font-weight: 700; } .cap-tl-s em.up { color: #059669; } .cap-tl-s em.down { color: #e11d48; }
+.cap-tl-s em { font-style: normal; font-weight: 700; } .cap-tl-s em.up { color: #0f2a52; } .cap-tl-s em.down { color: #e11d48; }
 .cap-tl-a { display: flex; gap: 6px; margin-top: 8px; }
 .mono { font-family: "Cascadia Code", Consolas, monospace; }
 
@@ -156,7 +156,7 @@
 .cap-aud-v { display: flex; align-items: center; gap: 10px; }
 .cap-aud-v svg { width: 22px; height: 22px; color: var(--ds-muted); }
 .cap-aud-v b { display: block; font-size: .88rem; } .cap-aud-v span { font-size: .78rem; color: var(--ds-muted); }
-.cap-aud-v.org svg { color: #059669; }
+.cap-aud-v.org svg { color: #0f2a52; }
 .cap-people, .cap-share { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 6px; }
 .cap-people li, .cap-share li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 11px; border: 1px solid var(--ds-border); background: var(--ds-surface-2); }
 .cap-share li[hidden] { display: none; }
@@ -164,7 +164,7 @@
 .cap-p-n small { color: var(--ds-muted); font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cap-via, .cap-acc { font-size: .7rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--ds-surface); border: 1px solid var(--ds-border); white-space: nowrap; color: var(--ds-muted); }
 .cap-acc.manage { color: var(--ds-accent); background: var(--ds-accent-soft); border-color: transparent; }
-.cap-acc.edit { color: #b45309; background: rgba(245, 158, 11, .13); border-color: transparent; }
+.cap-acc.edit { color: #0f2a52; background: rgba(31, 95, 191, .13); border-color: transparent; }
 .cap-share select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--ds-border-2); background: var(--ds-surface); color: var(--ds-text); font: inherit; font-size: .8rem; }
 .cap-share-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .cap-share { max-height: 300px; overflow: auto; }

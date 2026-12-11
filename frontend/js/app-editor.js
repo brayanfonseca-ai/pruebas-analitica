@@ -684,7 +684,7 @@ export async function render(mount, ctx) {
         prog.tables([{ table: j.table_name, rows: j.rows, fields: j.columns, source: conn.name }]);
         prog.done(`${j.message} Los gráficos se calculan sobre todas las filas.`);
         status.textContent = j.message;
-        status.style.color = "var(--q-green-dark, #101d5e)";
+        status.style.color = "var(--q-green-dark, #0f2a52)";
         renderConnections(filter);
         return;
       }
@@ -726,7 +726,7 @@ export async function render(mount, ctx) {
       }
       prog.done(`${r.message}. Ya puedes modelar en Mapa de relaciones y Capa de negocio.`);
       status.textContent = r.message || `Tabla ${t.name || ""} cargada.`;
-      status.style.color = "var(--q-green-dark, #101d5e)";
+      status.style.color = "var(--q-green-dark, #0f2a52)";
       renderConnections(filter);
     } catch (err) {
       prog.fail(err.message);
@@ -802,7 +802,7 @@ export async function render(mount, ctx) {
 
   /* ---------------- Modal de progreso de carga (FEAT-002) ----------------
      Modal emergente "Cargando…" con pasos/log en vivo, estética de marca
-     (azul empresarial #172983). Devuelve un controlador {step, done, fail}. */
+     (azul empresarial #0f2a52). Devuelve un controlador {step, done, fail}. */
   function openLoadProgress(title) {
     // Pipeline visual: Preparar → Conectar → Traer datos → Modelo listo. Las tablas aparecen como tarjetas
     // con sus filas contando; el registro técnico queda plegado en «Ver detalle».
@@ -944,7 +944,7 @@ export async function render(mount, ctx) {
     get space() { return $("#edSpaceName")?.textContent || ctx.app?.space_name || "Personal"; },
     openModal: (title, body, foot) => openModal(`<h3>${esc(title)}</h3>`, body, foot),
     closeModal,
-    toast: (msg) => { status.textContent = msg; status.style.color = "var(--q-green-dark, #101d5e)"; },
+    toast: (msg) => { status.textContent = msg; status.style.color = "var(--q-green-dark, #0f2a52)"; },
   };
 
   document.addEventListener("click", (e) => {

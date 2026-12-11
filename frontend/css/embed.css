@@ -6,13 +6,13 @@ body.ds-embed { overflow: hidden; background: var(--q-bg, #0b1022); }
 
 /* Pestañas de hojas (embed con varias hojas). */
 .ds-embed-tabs { height: 42px; box-sizing: border-box; display: flex; align-items: flex-end; gap: 2px; padding: 0 10px; overflow-x: auto; scrollbar-width: thin;
-  background: var(--ds-surface, #fff); border-bottom: 1px solid var(--ds-border, #e2e8f0); font: 600 13px/1 "Segoe UI", system-ui, sans-serif; }
+  background: var(--ds-surface, #fff); border-bottom: 1px solid var(--ds-border, #dbe7f7); font: 600 13px/1 "Segoe UI", system-ui, sans-serif; }
 .ds-embed-tabs button { flex: none; height: 34px; padding: 0 16px; border: 1px solid transparent; border-bottom: 0; border-radius: 10px 10px 0 0;
   background: none; color: var(--ds-muted, #64748b); font: inherit; cursor: pointer; white-space: nowrap; }
-.ds-embed-tabs button:hover { color: var(--ds-text, #0f172a); background: var(--ds-accent-soft, rgba(99, 102, 241, .08)); }
-.ds-embed-tabs button.on { color: var(--ds-text, #0f172a); background: var(--ds-surface-2, #f8fafc); border-color: var(--ds-border, #e2e8f0);
-  box-shadow: inset 0 2px 0 var(--ds-a, #6366f1); margin-bottom: -1px; }
-.ds-embed-tabs button:focus-visible { outline: 2px solid var(--ds-a, #6366f1); outline-offset: -2px; }
+.ds-embed-tabs button:hover { color: var(--ds-text, #0f172a); background: var(--ds-accent-soft, rgba(107, 154, 216, .08)); }
+.ds-embed-tabs button.on { color: var(--ds-text, #0f172a); background: var(--ds-surface-2, #f8fafc); border-color: var(--ds-border, #dbe7f7);
+  box-shadow: inset 0 2px 0 var(--ds-a, #6b9ad8); margin-bottom: -1px; }
+.ds-embed-tabs button:focus-visible { outline: 2px solid var(--ds-a, #6b9ad8); outline-offset: -2px; }
 .ds-embed-view > .ho { flex: 1; min-height: 0; height: 100%; }
 .ds-embed-loading { color: var(--q-muted, #94a3b8); padding: 22px; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
 
@@ -28,7 +28,7 @@ body.ds-embed { overflow: hidden; background: var(--q-bg, #0b1022); }
 .ds-embed-no-sel .ho-selbar { display: none !important; }
 
 .ds-embed-msg { margin: 12vh auto 0; max-width: 420px; text-align: center; padding: 26px; border-radius: 16px;
-  border: 1px solid var(--q-line, #222e4d); background: var(--q-panel, #10182c); color: var(--q-text, #e6ebf5);
+  border: 1px solid var(--q-line, #0f2a52); background: var(--q-panel, #10182c); color: var(--q-text, #dbe7f7);
   font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
 .ds-embed-msg b { display: block; font-size: 1.05rem; margin-bottom: 8px; }
 .ds-embed-msg p { margin: 0; color: var(--q-muted, #94a3b8); }

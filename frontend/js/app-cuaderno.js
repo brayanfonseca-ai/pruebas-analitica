@@ -34,7 +34,7 @@ const KINDS = {
 const PARETO_AGGS = [["count", "Contar registros"], ["sum", "Suma de"], ["avg", "Promedio de"], ["distinct", "Valores distintos de"]];
 const paretoMeasure = (agg, f) => (agg === "count" || !f ? "COUNT(*)" : agg === "avg" ? `AVG(${ident(f)})` : agg === "distinct" ? `COUNT(DISTINCT ${ident(f)})` : `SUM(${ident(f)})`);
 const isVisual = (c) => c.kind === "sql" && c.builder && !c.builder.manual;
-const PAL = ["#6366f1", "#06b6d4", "#f59e0b", "#10b981", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6"];
+const PAL = ["#6b9ad8", "#1f5fbf", "#1f5fbf", "#1f5fbf", "#ef4444", "#6b9ad8", "#6b9ad8", "#1f5fbf"];
 
 export async function render(mount, ctx) {
   const me = authService.current() || {};
@@ -589,7 +589,7 @@ export async function render(mount, ctx) {
     const color = (v) => {
       if (v == null) return "transparent";
       const a = Math.min(1, Math.abs(v));
-      return v >= 0 ? `rgba(99,102,241,${(a * 0.85).toFixed(2)})` : `rgba(239,68,68,${(a * 0.85).toFixed(2)})`;
+      return v >= 0 ? `rgba(107, 154, 216,${(a * 0.85).toFixed(2)})` : `rgba(239,68,68,${(a * 0.85).toFixed(2)})`;
     };
     return `<p class="nb-summary"><span>${esc(r.summary)}</span></p>
       <div class="nb-heat-w"><table class="nb-heat"><thead><tr><th></th>${r.fields.map((f) => `<th title="${esc(f)}"><span>${esc(f)}</span></th>`).join("")}</tr></thead>
@@ -656,10 +656,10 @@ export async function render(mount, ctx) {
       else cfg = { type: "bar", data: { labels: r.rows.slice(0, 15).map((x) => String(x[0])), datasets: [{ label: "Filas", data: r.rows.slice(0, 15).map((x) => x[1]), backgroundColor: PAL[0] + "cc", borderRadius: 4 }] }, options: { ...base, indexAxis: "y", plugins: { legend: { display: false } } } };
     } else if (r.kind === "pareto") {
       const rows = r.rows.slice(0, 60);
-      const clsColor = { A: "#6366f1", B: "#06b6d4", C: "#94a3b8" };
+      const clsColor = { A: "#6b9ad8", B: "#1f5fbf", C: "#94a3b8" };
       cfg = { type: "bar", data: { labels: rows.map((x) => String(x[0])), datasets: [
         { type: "bar", label: r.measure, data: rows.map((x) => x[1]), backgroundColor: rows.map((x) => clsColor[x[4]] + "dd"), borderRadius: 3, yAxisID: "y", order: 2 },
-        { type: "line", label: "% acumulado", data: rows.map((x) => x[3]), borderColor: "#f59e0b", backgroundColor: "#f59e0b", pointRadius: 0, tension: .2, yAxisID: "y2", order: 1 },
+        { type: "line", label: "% acumulado", data: rows.map((x) => x[3]), borderColor: "#1f5fbf", backgroundColor: "#1f5fbf", pointRadius: 0, tension: .2, yAxisID: "y2", order: 1 },
       ] }, options: { ...base, scales: { x: { ...base.scales.x, ticks: { ...base.scales.x.ticks, autoSkip: true, maxTicksLimit: 30 } }, y: base.scales.y,
         y2: { position: "right", min: 0, max: 100, ticks: { color: ink, callback: (v) => v + " %" }, grid: { display: false } } } } };
     }

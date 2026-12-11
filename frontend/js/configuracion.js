@@ -38,7 +38,7 @@ const st = {
 /* ----------------------- Catálogo detallado ----------------------- */
 const ACTION_LABEL = { ver: "Ver", crear: "Crear", editar: "Editar", eliminar: "Eliminar", publicar: "Publicar", ejecutar: "Ejecutar", exportar: "Exportar", administrar: "Administrar" };
 const RISK_LABEL = { bajo: "Bajo", medio: "Medio", alto: "Alto" };
-const MOD_COLOR = ["#6366f1", "#06b6d4", "#f59e0b", "#8b5cf6", "#10b981", "#ec4899", "#0ea5e9", "#a855f7", "#f43f5e", "#14b8a6", "#eab308", "#64748b", "#22c55e", "#ef4444"];
+const MOD_COLOR = ["#6b9ad8", "#1f5fbf", "#1f5fbf", "#6b9ad8", "#1f5fbf", "#6b9ad8", "#1f5fbf", "#6b9ad8", "#f43f5e", "#1f5fbf", "#1f5fbf", "#64748b", "#1f5fbf", "#ef4444"];
 const perms = () => st.catalog?.permissions || [];
 const modules = () => st.catalog?.modules || [];
 const modColor = (id) => MOD_COLOR[Math.max(0, modules().findIndex((m) => m.id === id)) % MOD_COLOR.length];

@@ -105,7 +105,7 @@ function galleryView() {
 }
 
 function agentCard(a) {
-  return `<button type="button" class="ag-card" data-open="${esc(a.id)}" style="--c:${esc(a.color || "#6366f1")}">
+  return `<button type="button" class="ag-card" data-open="${esc(a.id)}" style="--c:${esc(a.color || "#6b9ad8")}">
     <header><span class="ag-ico">${esc(a.icon || "◆")}</span><span class="ag-status ${a.status === "published" ? "on" : ""}">${a.status === "published" ? "Publicado" : "Borrador"}</span></header>
     <b>${esc(a.name)}</b><p>${esc(a.description || "")}</p>
     <footer><span>${esc(a.app_name || "Sin aplicación")}</span><span>${a.tools.length} herramienta(s) · ${a.uses || 0} uso(s) · ${esc(fmtAgo(a.last_used_at))}</span></footer>
@@ -351,7 +351,7 @@ function sideConfig() {
       <code>${esc(toolInfo.usage)}</code>${a.editable ? `<button type="button" class="q-btn sm danger" data-rm="${esc(toolInfo.id)}">Quitar del agente</button>` : ""}</div></div>` : ""}
     <label>Descripción<input id="cDesc" value="${esc(a.description || "")}" maxlength="240" ${ro}/></label>
     <div class="ag-row"><label>Ícono<input id="cIcon" value="${esc(a.icon || "")}" maxlength="2" ${ro}/></label>
-      <label>Color<input id="cColor" type="color" value="${esc(a.color || "#6366f1")}" ${ro}/></label></div>
+      <label>Color<input id="cColor" type="color" value="${esc(a.color || "#6b9ad8")}" ${ro}/></label></div>
     <label>Aplicación (datos)<select id="cApp" ${ro}><option value="">Sin aplicación</option>${st.apps.map((x) => `<option value="${esc(x.id)}" ${x.id === a.app_id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
       <small>El agente consulta esta app con los permisos de quien conversa.</small></label>
     <label>Rol base<input value="${esc(T?.label || a.template)}" disabled/><small>${esc(T?.role || "")}</small></label>

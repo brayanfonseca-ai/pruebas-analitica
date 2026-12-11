@@ -17,9 +17,9 @@ if (!authService.isAuthenticated()) location.replace("index.html");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const main = document.getElementById("main");
 const TYPE = {
-  app: { label: "Aplicación", color: "#f59e0b" }, measure: { label: "Medida", color: "#6366f1" }, dimension: { label: "Dimensión", color: "#22d3ee" },
-  field: { label: "Campo", color: "#0ea5e9" }, value: { label: "Valor", color: "#10b981" }, agent: { label: "Agente", color: "#f472b6" },
-  concept: { label: "Concepto", color: "#a855f7" }, report: { label: "Informe", color: "#8b5cf6" }, doc: { label: "Documento", color: "#94a3b8" },
+  app: { label: "Aplicación", color: "#1f5fbf" }, measure: { label: "Medida", color: "#6b9ad8" }, dimension: { label: "Dimensión", color: "#1f5fbf" },
+  field: { label: "Campo", color: "#1f5fbf" }, value: { label: "Valor", color: "#1f5fbf" }, agent: { label: "Agente", color: "#6b9ad8" },
+  concept: { label: "Concepto", color: "#6b9ad8" }, report: { label: "Informe", color: "#6b9ad8" }, doc: { label: "Documento", color: "#94a3b8" },
 };
 const KIND = { ask: "Pregunta", ai: "Asistente", insight: "Qué cambió", report: "Informe", agent: "Agente", sheet: "Hoja", master: "Capa de negocio", notebook: "Cuaderno", note: "Nota" };
 const tcolor = (t) => (TYPE[String(t).startsWith("doc:") ? "doc" : t] || TYPE.concept).color;
@@ -64,8 +64,8 @@ function orbAnim(cv) {
     if (!document.body.contains(cv)) return;
     ctx.clearRect(0, 0, 360, 360);
     const P = pts.map((p) => { const a = p.a + t / 4000; const x = Math.cos(a) * Math.sin(p.b) * p.r, z = Math.sin(a) * Math.sin(p.b) * p.r, y = Math.cos(p.b) * p.r; const f = 300 / (300 + z); return [180 + x * f, 180 + y * f, f]; });
-    for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) { const dx = P[i][0] - P[j][0], dy = P[i][1] - P[j][1], d = dx * dx + dy * dy; if (d < 3600) { ctx.strokeStyle = `rgba(129,140,248,${(1 - d / 3600) * 0.35})`; ctx.beginPath(); ctx.moveTo(P[i][0], P[i][1]); ctx.lineTo(P[j][0], P[j][1]); ctx.stroke(); } }
-    P.forEach((p, i) => { ctx.fillStyle = i % 5 ? `rgba(165,180,252,${0.35 + p[2] * 0.4})` : "#22d3ee"; ctx.beginPath(); ctx.arc(p[0], p[1], 2 + p[2] * 2.2, 0, 6.28); ctx.fill(); });
+    for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) { const dx = P[i][0] - P[j][0], dy = P[i][1] - P[j][1], d = dx * dx + dy * dy; if (d < 3600) { ctx.strokeStyle = `rgba(107, 154, 216,${(1 - d / 3600) * 0.35})`; ctx.beginPath(); ctx.moveTo(P[i][0], P[i][1]); ctx.lineTo(P[j][0], P[j][1]); ctx.stroke(); } }
+    P.forEach((p, i) => { ctx.fillStyle = i % 5 ? `rgba(219, 231, 247,${0.35 + p[2] * 0.4})` : "#1f5fbf"; ctx.beginPath(); ctx.arc(p[0], p[1], 2 + p[2] * 2.2, 0, 6.28); ctx.fill(); });
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
@@ -198,7 +198,7 @@ function startSim(cv) {
     // aristas
     for (const e of edges) {
       const A = nodes[e.a], B = nodes[e.b]; const on = lit(e.a) && lit(e.b);
-      ctx.strokeStyle = on ? (dk ? `rgba(148,163,255,${Math.min(0.55, 0.12 + e.w * 0.06)})` : `rgba(79,70,229,${Math.min(0.45, 0.1 + e.w * 0.05)})`) : dk ? "rgba(148,163,184,.05)" : "rgba(100,116,139,.06)";
+      ctx.strokeStyle = on ? (dk ? `rgba(107, 154, 216,${Math.min(0.55, 0.12 + e.w * 0.06)})` : `rgba(31, 95, 191,${Math.min(0.45, 0.1 + e.w * 0.05)})`) : dk ? "rgba(148,163,184,.05)" : "rgba(100,116,139,.06)";
       ctx.lineWidth = Math.min(3, 0.6 + Math.log(1 + e.w)) / sim.view.k ** 0.3;
       ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
     }
@@ -208,7 +208,7 @@ function startSim(cv) {
     for (const p of sim.pulses) {
       const A = nodes[p.e.a], B = nodes[p.e.b]; if (!(lit(p.e.a) && lit(p.e.b))) continue;
       const x = A.x + (B.x - A.x) * p.t, y = A.y + (B.y - A.y) * p.t;
-      ctx.fillStyle = dk ? "rgba(34,211,238,.9)" : "rgba(6,182,212,.85)"; ctx.beginPath(); ctx.arc(x, y, 2.2, 0, 6.28); ctx.fill();
+      ctx.fillStyle = dk ? "rgba(31, 95, 191,.9)" : "rgba(31, 95, 191,.85)"; ctx.beginPath(); ctx.arc(x, y, 2.2, 0, 6.28); ctx.fill();
     }
     // nodos
     nodes.forEach((n, i) => {
@@ -224,7 +224,7 @@ function startSim(cv) {
         ctx.textAlign = "left"; ctx.textBaseline = "middle";
         const txt = String(n.label).length > 28 ? String(n.label).slice(0, 27) + "…" : String(n.label);
         ctx.lineWidth = 3; ctx.strokeStyle = dk ? "rgba(7,11,24,.85)" : "rgba(255,255,255,.9)"; ctx.strokeText(txt, n.x + n.r + 5, n.y);
-        ctx.fillStyle = dk ? "#e2e8f0" : "#1e293b"; ctx.fillText(txt, n.x + n.r + 5, n.y);
+        ctx.fillStyle = dk ? "#dbe7f7" : "#1e293b"; ctx.fillText(txt, n.x + n.r + 5, n.y);
       }
       ctx.globalAlpha = 1;
     });

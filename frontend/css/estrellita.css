@@ -1,20 +1,20 @@
 /* estrellita.css — widget flotante del asistente de IA de PROTHEO (FEAT-002).
    Rediseño moderno estilo Copilot/Gemini/ChatGPT con identidad PROTHEO
-   (azul empresarial #172983). SOLO AÑADE: todas las clases van prefijadas con star- para no
+   (azul empresarial #0f2a52). SOLO AÑADE: todas las clases van prefijadas con star- para no
    colisionar con las clases existentes (ed-, ho-, q-). Usa los tokens
    --q-green / --q-green-dark de css/hub.css, con fallback por si el widget se
    monta sin hub.css. Posicionamiento fixed; no interfiere con el layout. */
 
 .star-panel {
   /* Tokens locales del widget (acento de marca + superficies del chat). */
-  --star-green: var(--q-green, #172983);
-  --star-green-dark: var(--q-green-dark, #101d5e);
+  --star-green: var(--q-green, #0f2a52);
+  --star-green-dark: var(--q-green-dark, #0f2a52);
   --star-ink: #0f172a;
   --star-muted: #64748b;
   --star-line: #e6e9ef;
   --star-surface: #ffffff;
   --star-bg: #f6f8fb;
-  --star-user: linear-gradient(135deg, #172983 0%, #2f44b0 100%);
+  --star-user: linear-gradient(135deg, #0f2a52 0%, #1f5fbf 100%);
   --star-radius: 18px;
   --star-shadow: 0 24px 60px -12px rgba(12, 16, 50, 0.35), 0 8px 24px rgba(0, 0, 0, 0.12);
 }
@@ -32,7 +32,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  border: 1px solid var(--ds-border-2, #c9d1e4);
+  border: 1px solid var(--ds-border-2, #dbe7f7);
   border-radius: 999px;
   background: var(--ds-surface, #fff);
   color: var(--ds-text, #0f172a);
@@ -43,10 +43,10 @@
   box-shadow: 0 4px 14px -6px rgba(15, 23, 42, .25);
   transition: opacity .15s ease, border-color .15s ease, box-shadow .15s ease;
 }
-.star-fab:hover { opacity: 1; border-color: var(--ds-accent, #2563eb); box-shadow: 0 6px 18px -6px rgba(15, 23, 42, .3); }
-.star-fab:focus-visible { outline: 2px solid var(--ds-accent, #2563eb); outline-offset: 2px; }
+.star-fab:hover { opacity: 1; border-color: var(--ds-accent, #1f5fbf); box-shadow: 0 6px 18px -6px rgba(15, 23, 42, .3); }
+.star-fab:focus-visible { outline: 2px solid var(--ds-accent, #1f5fbf); outline-offset: 2px; }
 .star-fab-ico { display: grid; place-items: center; }
-.star-fab svg { width: 16px; height: 16px; fill: none; stroke: var(--ds-accent, #2563eb); stroke-width: 1.8; stroke-linejoin: round; }
+.star-fab svg { width: 16px; height: 16px; fill: none; stroke: var(--ds-accent, #1f5fbf); stroke-width: 1.8; stroke-linejoin: round; }
 .star-fab.star-hidden { display: none; }
 /* Solo el icono (cabe en la barra lateral oscura); el nombre aparece al pasar el cursor o con el foco. */
 .star-fab { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 10px; overflow: hidden; white-space: nowrap; transition: width .18s ease, opacity .15s ease, border-color .15s ease, box-shadow .15s ease; }
@@ -95,7 +95,7 @@
   align-items: center;
   gap: 10px;
   padding: 13px 14px;
-  background: linear-gradient(135deg, var(--ds-accent, #172983) 0%, #2f44b0 55%, var(--ds-accent, #172983) 100%);
+  background: linear-gradient(135deg, var(--ds-accent, #0f2a52) 0%, #1f5fbf 55%, var(--ds-accent, #0f2a52) 100%);
   color: #fff;
   flex: none;
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.06);
@@ -109,7 +109,7 @@
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.16);
 }
-.star-head-star svg { width: 18px; height: 18px; fill: #ffe27a; }
+.star-head-star svg { width: 18px; height: 18px; fill: #6b9ad8; }
 .star-head-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; flex: 1; }
 .star-title { font-weight: 700; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .1px; }
 .star-persona { font-size: 0.72rem; opacity: 0.88; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -134,7 +134,7 @@
 .star-expand:hover,
 .star-close:hover { background: rgba(255, 255, 255, 0.26); }
 .star-expand:focus-visible,
-.star-close:focus-visible { outline: 2px solid #ffe27a; outline-offset: 2px; }
+.star-close:focus-visible { outline: 2px solid #6b9ad8; outline-offset: 2px; }
 
 /* ----- Cuerpo de mensajes ----- */
 .star-body {
@@ -171,7 +171,7 @@
   color: #fff;
   border-bottom-right-radius: 5px;
   white-space: pre-wrap;
-  box-shadow: 0 4px 12px -4px rgba(23, 41, 131, 0.5);
+  box-shadow: 0 4px 12px -4px rgba(15, 42, 82, 0.5);
 }
 .star-msg.star-assistant {
   align-self: flex-start;
@@ -186,7 +186,7 @@
   max-width: 100%;
   background: #fef2f2;
   color: #991b1b;
-  border: 1px solid #fecaca;
+  border: 1px solid #dbe7f7;
   white-space: pre-wrap;
 }
 
@@ -209,15 +209,15 @@
 .star-md .star-icode {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.82em;
-  background: var(--ds-surface-3, #eef1f6);
-  color: #0b5e2b;
+  background: var(--ds-surface-3, #dbe7f7);
+  color: #0f2a52;
   padding: 1px 5px;
   border-radius: 5px;
 }
 .star-md .star-code {
   margin: 8px 0;
   background: #0f1b14;
-  color: #d7f5e2;
+  color: #dbe7f7;
   border-radius: 10px;
   padding: 12px 14px;
   overflow-x: auto;
@@ -242,14 +242,14 @@
   font-size: 13px;
   font-weight: 600;
   color: #fff;
-  background: var(--star-green, var(--ds-accent, #172983));
-  box-shadow: 0 4px 12px -4px rgba(23, 41, 131, 0.5);
+  background: var(--star-green, var(--ds-accent, #0f2a52));
+  box-shadow: 0 4px 12px -4px rgba(15, 42, 82, 0.5);
   transition: background .15s ease, transform .1s ease, opacity .15s ease;
 }
-.star-action-btn:hover:not(:disabled) { background: var(--star-green-dark, var(--ds-accent-2, #101d5e)); transform: translateY(-1px); }
+.star-action-btn:hover:not(:disabled) { background: var(--star-green-dark, var(--ds-accent-2, #0f2a52)); transform: translateY(-1px); }
 .star-action-btn:active:not(:disabled) { transform: translateY(0); }
 .star-action-btn:disabled { opacity: 0.55; cursor: default; }
-.star-action-btn:focus-visible { outline: 2px solid #9fb0e8; outline-offset: 2px; }
+.star-action-btn:focus-visible { outline: 2px solid #6b9ad8; outline-offset: 2px; }
 
 /* ----- "Pensando…" ----- */
 .star-msg.star-thinking { padding: 12px 16px; }
@@ -296,7 +296,7 @@
 .star-textarea::placeholder { color: var(--star-muted); }
 .star-textarea:focus {
   border-color: var(--star-green);
-  box-shadow: 0 0 0 3px rgba(23, 41, 131, 0.14);
+  box-shadow: 0 0 0 3px rgba(15, 42, 82, 0.14);
 }
 .star-send {
   flex: none;
@@ -315,7 +315,7 @@
 .star-send:hover:not(:disabled) { background: var(--star-green-dark); transform: translateY(-1px); }
 .star-send:active:not(:disabled) { transform: translateY(0); }
 .star-send:disabled { opacity: 0.5; cursor: default; }
-.star-send:focus-visible { outline: 2px solid #9fb0e8; outline-offset: 2px; }
+.star-send:focus-visible { outline: 2px solid #6b9ad8; outline-offset: 2px; }
 
 /* ===================== Pantalla completa ===================== */
 .star-panel.star-full {
@@ -366,8 +366,8 @@ body.star-fullscreen-lock { overflow: hidden; }
   transition: background .15s ease, border-color .15s ease;
 }
 .star-new svg { width: 17px; height: 17px; }
-.star-new:hover { background: rgba(47, 68, 200, 0.2); border-color: rgba(47, 68, 200, 0.5); }
-.star-new:focus-visible { outline: 2px solid #9fb0e8; outline-offset: 2px; }
+.star-new:hover { background: rgba(31, 95, 191, 0.2); border-color: rgba(31, 95, 191, 0.5); }
+.star-new:focus-visible { outline: 2px solid #6b9ad8; outline-offset: 2px; }
 
 .star-chats {
   flex: 1;
@@ -391,7 +391,7 @@ body.star-fullscreen-lock { overflow: hidden; }
   transition: background .13s ease;
 }
 .star-chat:hover { background: rgba(255, 255, 255, 0.07); }
-.star-chat.active { background: rgba(47, 68, 200, 0.22); }
+.star-chat.active { background: rgba(31, 95, 191, 0.22); }
 .star-chat-open {
   flex: 1;
   min-width: 0;
@@ -429,7 +429,7 @@ body.star-fullscreen-lock { overflow: hidden; }
 }
 .star-chat-ico svg { width: 15px; height: 15px; }
 .star-chat-ico:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
-.star-chat-ico:focus-visible { outline: 2px solid #9fb0e8; outline-offset: 1px; }
+.star-chat-ico:focus-visible { outline: 2px solid #6b9ad8; outline-offset: 1px; }
 
 /* En pantalla completa, el hilo y los mensajes respiran: contenido centrado. */
 .star-full .star-body {

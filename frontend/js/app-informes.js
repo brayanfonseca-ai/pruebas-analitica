@@ -10,7 +10,7 @@
 // Pensado para que alguien sin conocimiento solo elija plantilla y obtenga un PDF.
 //
 // Dependencias globales (CDN en app.html): window.Chart, window.jspdf, autotable.
-// Aditivo; datos reales vía js/api.js. Paleta de marca azul #172983.
+// Aditivo; datos reales vía js/api.js. Paleta de marca azul #0f2a52.
 
 import * as api from "./api.js";
 import { PALETTE } from "./chart-types.js";
@@ -20,8 +20,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const NF = new Intl.NumberFormat("es-CO");
 const isNumericType = (t) => /num|int|float|double|decimal|money|number/i.test(String(t || ""));
-const BRAND = [23, 41, 131];       // #172983
-const BRAND_DARK = [16, 29, 94];   // #101d5e
+const BRAND = [23, 41, 131];       // #0f2a52
+const BRAND_DARK = [16, 29, 94];   // #0f2a52
 const INK = [27, 31, 36];
 const MUTED = [107, 114, 128];
 // Colores de ESTADO para informe nivel consultoría (semáforo).
@@ -373,10 +373,10 @@ export async function render(mount, ctx) {
           labels,
           datasets: [{
             label: title, data: values,
-            backgroundColor: type === "pie" ? colors : (type === "line" ? "rgba(23,41,131,0.12)" : "#172983"),
-            borderColor: type === "line" ? "#172983" : colors,
+            backgroundColor: type === "pie" ? colors : (type === "line" ? "rgba(15, 42, 82,0.12)" : "#0f2a52"),
+            borderColor: type === "line" ? "#0f2a52" : colors,
             borderWidth: type === "line" ? 3 : 1, fill: type === "line",
-            tension: 0.3, pointBackgroundColor: "#172983", pointRadius: 4,
+            tension: 0.3, pointBackgroundColor: "#0f2a52", pointRadius: 4,
           }],
         },
         options: {
@@ -1427,7 +1427,7 @@ export async function render(mount, ctx) {
     const colors = labels.map((_, i) => PALETTE[i % PALETTE.length]);
     new window.Chart(canvas, {
       type: type === "line" ? "line" : type,
-      data: { labels, datasets: [{ label: title, data: values, backgroundColor: type === "pie" ? colors : "#172983", borderColor: "#172983", borderWidth: type === "line" ? 2 : 1, fill: type === "line", tension: 0.3 }] },
+      data: { labels, datasets: [{ label: title, data: values, backgroundColor: type === "pie" ? colors : "#0f2a52", borderColor: "#0f2a52", borderWidth: type === "line" ? 2 : 1, fill: type === "line", tension: 0.3 }] },
       options: { responsive: false, animation: false, plugins: { legend: { display: type === "pie", position: "right" } }, scales: type === "pie" ? {} : { y: { beginAtZero: true } } },
     });
   }
@@ -1535,7 +1535,7 @@ export async function render(mount, ctx) {
 
 /* ---------------- Preview SVG por plantilla (decorativo) ---------------- */
 function previewSvg(id) {
-  const B = "#172983", L = "#4a5bc4", F = "#e8ebf7";
+  const B = "#0f2a52", L = "#1f5fbf", F = "#dbe7f7";
   if (id === "exec" || id === "region" || id === "full")
     return `<svg viewBox="0 0 160 90" width="100%" height="100%"><rect width="160" height="90" fill="${F}"/>
       <rect x="10" y="10" width="40" height="14" rx="2" fill="${B}"/><rect x="56" y="10" width="40" height="14" rx="2" fill="${L}"/><rect x="102" y="10" width="40" height="14" rx="2" fill="${B}"/>

@@ -10,12 +10,7 @@
   var K = { theme: "ds.theme", accent: "ds.accent.v2", bg: "ds.bg.v2", motion: "ds.motion" };
 
   var ACCENTS = [
-    { id: "azul", label: "Azul", color: "#1f5fbf", second: "#3b7dc4" },
-    { id: "indigo", label: "Índigo", color: "#6366f1", second: "#06b6d4" },
-    { id: "oceano", label: "Océano", color: "#0284c7", second: "#14b8a6" },
-    { id: "esmeralda", label: "Esmeralda", color: "#059669", second: "#06b6d4" },
-    { id: "atardecer", label: "Atardecer", color: "#ea580c", second: "#e11d48" },
-    { id: "magenta", label: "Magenta", color: "#c026d3", second: "#6366f1" },
+    { id: "azul", label: "Azul", color: "#1f5fbf", second: "#6b9ad8" },
   ];
   var BGS = [
     { id: "grid", label: "Rejilla + aurora" },

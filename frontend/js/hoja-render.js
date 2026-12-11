@@ -428,7 +428,7 @@ function valueLabelsPlugin(on, measures, fs = 11) {
         // El color se lee en cada pintado: al cambiar de tema, theme.js repinta y las etiquetas lo siguen.
         const dark = document.documentElement.getAttribute("data-theme") === "dark";
         ctx.font = `600 ${fs - 0.5}px Segoe UI, sans-serif`;
-        ctx.fillStyle = dark ? "#e2e8f0" : "#334155";
+        ctx.fillStyle = dark ? "#dbe7f7" : "#334155";
         // Halo del color del fondo para que el número se lea encima de líneas, rejilla y barras.
         ctx.strokeStyle = dark ? "rgba(11,16,34,.9)" : "rgba(255,255,255,.9)";
         ctx.lineWidth = 3;
@@ -677,7 +677,7 @@ export function renderHeatmap(host, matrix) {
     <tbody>${ys.map((y) => `<tr><th>${esc(y)}</th>${xs.map((x) => {
       const v = grid[`${y}|${x}`];
       const a = v == null ? 0 : 0.15 + 0.85 * (v / (max || 1));
-      return `<td style="background:rgba(10,143,60,${v == null ? 0 : a})" title="${esc(y)} · ${esc(x)}: ${fmt(v)}">${v == null ? "" : fmt(v)}</td>`;
+      return `<td style="background:rgba(15, 42, 82,${v == null ? 0 : a})" title="${esc(y)} · ${esc(x)}: ${fmt(v)}">${v == null ? "" : fmt(v)}</td>`;
     }).join("")}</tr>`).join("")}</tbody></table></div>`;
   return null;
 }

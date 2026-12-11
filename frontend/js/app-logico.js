@@ -4,7 +4,7 @@
 // se comunica por el diseño, sin cajas de texto explicativo ni emojis.
 //
 // Backend: LogicalModelController (GET genera la lógica por defecto desde los
-// datos reales + mezcla lo guardado; PUT/sub-recursos persisten). Azul #172983.
+// datos reales + mezcla lo guardado; PUT/sub-recursos persisten). Azul #0f2a52.
 
 import * as api from "./api.js";
 

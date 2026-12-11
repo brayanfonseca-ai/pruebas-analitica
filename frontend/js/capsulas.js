@@ -17,7 +17,7 @@ const canCertify = authService.can("business:certify");
 const canConn = authService.can("connections:use");
 const st = { caps: [], apps: [], filter: "all", q: "", tag: "", sort: "recent", loading: true, error: "", open: null, tab: "resumen" };
 
-const ACCENTS = ["#22d3ee", "#8b5cf6", "#6366f1", "#10b981", "#f59e0b", "#f43f5e", "#ec4899", "#0ea5e9"];
+const ACCENTS = ["#1f5fbf", "#6b9ad8", "#6b9ad8", "#1f5fbf", "#1f5fbf", "#f43f5e", "#6b9ad8", "#1f5fbf"];
 const TYPE = { number: ["Número", "num"], date: ["Fecha", "date"], text: ["Texto", "txt"] };
 
 /* =========================== utilidades =========================== */
