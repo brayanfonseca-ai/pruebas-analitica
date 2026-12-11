@@ -2781,7 +2781,7 @@ export async function render(mount, ctx) {
       <span class="ho-sel-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/></svg>Filtros</span>
       <div class="ho-sel-chips">
         ${entries.length ? entries.map(([f, v]) => `
-          <span class="ho-sel-chip" title="${esc(f)}: ${esc(v.map(fmt).join(", "))}"><span class="ho-sel-field">${esc(f)}</span><span class="ho-sel-vals">${esc(v.length > 2 ? `${v.length} valores` : v.map(fmt).join(", "))}</span>
+          <span class="ho-sel-chip" data-sel-open="${esc(f)}" role="button" tabindex="0" aria-haspopup="listbox" title="${esc(f)}: ${esc(v.map(fmt).join(", "))} · clic para cambiar la selección"><span class="ho-sel-field">${esc(f)}</span><span class="ho-sel-vals">${esc(v.length > 2 ? `${v.length} valores` : v.map(fmt).join(", "))}</span>
             <button data-sel-clear="${esc(f)}" title="Quitar este filtro" aria-label="Quitar filtro ${esc(f)}">✕</button></span>`).join("") : `<span class="ho-sel-none">Sin filtros: haz clic en un gráfico o en un filtro para explorar.</span>`}
       </div>
       <div class="ho-sel-hist">
@@ -2800,11 +2800,82 @@ export async function render(mount, ctx) {
       setSelections(JSON.parse(st.selFwd.pop()), { record: false });
     });
     bar.querySelector("[data-sel='clear']").addEventListener("click", () => setSelections({}));
-    bar.querySelectorAll("[data-sel-clear]").forEach((b) => b.addEventListener("click", () => {
+    bar.querySelectorAll("[data-sel-clear]").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
       const next = clone(st.selections);
       delete next[b.dataset.selClear];
       setSelections(next);
     }));
+    bar.querySelectorAll("[data-sel-open]").forEach((chip) => {
+      const open = () => openSelPopover(chip.dataset.selOpen, chip);
+      chip.addEventListener("click", open);
+      chip.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+    });
+    if (selPop) refreshSelPopover();
+  }
+
+  /* Desplegable de un filtro activo (como en Qlik): al hacer clic en la píldora
+     se listan los valores del campo con su estado; un clic selecciona o quita. */
+  let selPop = null;
+  function closeSelPopover() {
+    if (!selPop) return;
+    selPop.el.remove();
+    document.removeEventListener("mousedown", selPop.outside, true);
+    document.removeEventListener("keydown", selPop.esc, true);
+    selPop = null;
+  }
+  async function openSelPopover(field, anchor) {
+    if (selPop && selPop.field === field) { closeSelPopover(); return; }
+    closeSelPopover();
+    const el = document.createElement("div");
+    el.className = "ho-selpop";
+    el.setAttribute("role", "listbox");
+    el.innerHTML = `
+      <div class="ho-selpop-head"><span class="ho-selpop-title">${esc(field)}</span>
+        <button class="ho-selpop-x" data-pop="clear" title="Quitar este filtro">Quitar</button></div>
+      <input class="ho-selpop-search" placeholder="Buscar" aria-label="Buscar en ${esc(field)}" />
+      <div class="ho-selpop-list"><div class="ho-selpop-empty">Cargando…</div></div>`;
+    document.body.appendChild(el);
+    const r = anchor.getBoundingClientRect();
+    el.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 268))}px`;
+    el.style.top = `${r.bottom + 6}px`;
+    const outside = (e) => { if (!el.contains(e.target) && !e.target.closest?.("[data-sel-open]")) closeSelPopover(); };
+    const escKey = (e) => { if (e.key === "Escape") closeSelPopover(); };
+    document.addEventListener("mousedown", outside, true);
+    document.addEventListener("keydown", escKey, true);
+    selPop = { field, el, outside, esc: escKey };
+    el.querySelector("[data-pop=clear]").addEventListener("click", () => {
+      const next = clone(st.selections); delete next[field]; setSelections(next); closeSelPopover();
+    });
+    const search = el.querySelector(".ho-selpop-search");
+    search.addEventListener("input", () => filterSelPopover());
+    search.focus();
+    await refreshSelPopover();
+  }
+  function filterSelPopover() {
+    if (!selPop) return;
+    const q = selPop.el.querySelector(".ho-selpop-search").value.toLowerCase();
+    selPop.el.querySelectorAll(".ho-selpop-val").forEach((v) => { v.hidden = !!q && !v.textContent.toLowerCase().includes(q); });
+  }
+  async function refreshSelPopover() {
+    if (!selPop) return;
+    const { field, el } = selPop;
+    const list = el.querySelector(".ho-selpop-list");
+    let values;
+    try { values = (await api.getFieldValues(ctx.appId, field, st.selections)).values || []; }
+    catch (e) { if (selPop?.el === el) list.innerHTML = `<div class="ho-selpop-empty">${esc(e.message)}</div>`; return; }
+    if (selPop?.el !== el) return;
+    const chosen = new Set(st.selections[field] || []);
+    // Primero lo seleccionado, después lo posible y al final lo excluido.
+    const rank = (v) => (chosen.has(v.value) ? 0 : v.state === "possible" || v.state === "optional" ? 1 : v.state === "alternative" ? 2 : 3);
+    values = [...values].sort((a, b) => rank(a) - rank(b));
+    list.innerHTML = values.length ? values.map((v, i) => {
+      const on = chosen.has(v.value);
+      return `<div class="ho-selpop-val st-${on ? "selected" : esc(v.state || "possible")}" data-i="${i}" role="option" aria-selected="${on}" title="${esc(fmt(v.value))}">
+        <span class="ho-selpop-check">${on ? "✓" : ""}</span><span>${esc(fmt(v.value))}</span></div>`;
+    }).join("") : `<div class="ho-selpop-empty">Sin valores.</div>`;
+    list.querySelectorAll(".ho-selpop-val").forEach((row) => row.addEventListener("click", () => toggleSelection(field, values[Number(row.dataset.i)].value)));
+    filterSelPopover();
   }
 
   /* ======================================================================
