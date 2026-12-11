@@ -151,7 +151,7 @@ function refLinesPlugin(lines, horizontal) {
         if (!Number.isFinite(v)) return;
         const pos = scale.getPixelForValue(v);
         ctx.save();
-        ctx.strokeStyle = l.color || "#b54848";
+        ctx.strokeStyle = l.color || "#c0392b";
         ctx.setLineDash([6, 4]);
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -159,7 +159,7 @@ function refLinesPlugin(lines, horizontal) {
         else { ctx.moveTo(chartArea.left, pos); ctx.lineTo(chartArea.right, pos); }
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = l.color || "#b54848";
+        ctx.fillStyle = l.color || "#c0392b";
         ctx.font = "11px Segoe UI, sans-serif";
         const text = `${l.label ? l.label + ": " : ""}${fmt(v)}`;
         if (horizontal) ctx.fillText(text, pos + 4, chartArea.top + 12);
@@ -187,6 +187,12 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
   const pal = paletteOf(look.palette);
   const dimColor = (i) => pal[i % pal.length];
   const fs = { small: 10, normal: 11, large: 13 }[look.fontSize] || 11;   // «Tamaño de letra»
+  // Estilos de texto (Aspecto → Estilos): cada uno sobrescribe el tamaño general si está definido.
+  const ff = look.fontFamily && look.fontFamily !== "auto" ? look.fontFamily : undefined;
+  const fnt = (size) => ({ size, ...(ff ? { family: ff } : {}) });
+  const axFs = Number(look.axisLabelSize) || fs, axTitleFs = Number(look.axisTitleSize) || fs + 1, legFs = Number(look.legendSize) || fs;
+  const tx = { ax: look.axisLabelColor || undefined, axTitle: look.axisTitleColor || undefined, leg: look.legendColor || undefined };
+  const vl = { size: Number(look.valueLabelSize) || fs, color: look.valueLabelColor || "", family: ff };
   // «Barra de desplazamiento»: con muchas categorías el lienzo crece y el objeto se desplaza.
   if (look.scrollbar && def.axes && def.type !== "pie") {
     const n = (rawResult.labels || []).length;
@@ -283,29 +289,29 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
   if (def.type === "radar") {
     return _finishChart(canvas, { type: "radar", data: { labels: viewLabels, datasets },
       options: { responsive: true, maintainAspectRatio: false,
-        plugins: { legend: { display: showLegend, labels: { boxWidth: 10, font: { size: fs } } } },
-        scales: { r: { ticks: { font: { size: fs - 1 } } } } } });
+        plugins: { legend: { display: showLegend, labels: { boxWidth: 10, font: fnt(legFs), color: tx.leg } } },
+        scales: { r: { ticks: { font: fnt(axFs - 1), color: tx.ax }, pointLabels: { font: fnt(axFs), color: tx.ax } } } } });
   }
   const axisScales = def.axes
     ? {
         x: {
           stacked: look.barMode === "stacked",
-          ticks: { display: look.xLabels !== false, font: { size: fs }, ...(horizontal ? { callback: valTick, maxTicksLimit: 6 } : catTicks) },
-          title: { display: !!look.xTitle, text: look.xTitle },
+          ticks: { display: look.xLabels !== false, font: fnt(axFs), color: tx.ax, ...(horizontal ? { callback: valTick, maxTicksLimit: 6 } : catTicks) },
+          title: { display: !!look.xTitle, text: look.xTitle, font: fnt(axTitleFs), color: tx.axTitle },
           grid: { display: false },
         },
         y: {
           stacked: look.barMode === "stacked",
           beginAtZero: true,
-          ticks: { display: look.yLabels !== false, font: { size: fs }, ...(!horizontal ? { callback: valTick, maxTicksLimit: 6 } : { autoSkip: true }) },
-          title: { display: !!look.yTitle, text: look.yTitle },
+          ticks: { display: look.yLabels !== false, font: fnt(axFs), color: tx.ax, ...(!horizontal ? { callback: valTick, maxTicksLimit: 6 } : { autoSkip: true }) },
+          title: { display: !!look.yTitle, text: look.yTitle, font: fnt(axTitleFs), color: tx.axTitle },
         },
         ...(def.type === "combo" && data.series.length > 1 ? {
           y2: {
             position: "right",
             beginAtZero: true,
             grid: { drawOnChartArea: false },
-            ticks: { display: look.yLabels !== false, font: { size: fs }, maxTicksLimit: 6, callback: (v) => (typeof v === "number" ? fmtShort(v, mF(1)) : v) },
+            ticks: { display: look.yLabels !== false, font: fnt(axFs), color: tx.ax, maxTicksLimit: 6, callback: (v) => (typeof v === "number" ? fmtShort(v, mF(1)) : v) },
           },
         } : {}),
       }
@@ -324,7 +330,7 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
       cutout: def.type === "pie" && look.donut ? "55%" : undefined,
       scales: axisScales,
       plugins: {
-        legend: { display: !!showLegend, position: ["bottom", "right", "left", "top"].includes(look.legendPos) ? look.legendPos : "top", labels: { boxWidth: 10, font: { size: fs } } },
+        legend: { display: !!showLegend, position: ["bottom", "right", "left", "top"].includes(look.legendPos) ? look.legendPos : "top", labels: { boxWidth: 10, font: fnt(legFs), color: tx.leg } },
         tooltip: {
           enabled: look.tooltip !== false,
           ...(def.type === "line" || def.type === "combo" ? { mode: "index", intersect: false } : {}),
@@ -349,7 +355,7 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
     plugins: [
       refLinesPlugin(props.addons?.refLines, horizontal),
       trendPlugin(props.measures, horizontal),
-      valueLabelsPlugin(look.valueLabels && !isLineArea(def, look), props.measures, fs),
+      valueLabelsPlugin(look.valueLabels && !isLineArea(def, look), props.measures, vl),
     ],
   });
   return () => chart.destroy();
@@ -409,7 +415,8 @@ function trendPlugin(measures, horizontal) {
 }
 
 /** Dibuja etiquetas de valores sobre cada punto de dato (barras/líneas). */
-function valueLabelsPlugin(on, measures, fs = 11) {
+function valueLabelsPlugin(on, measures, vl = {}) {
+  const fs = vl.size || 11, fam = vl.family ? `"${vl.family}", Segoe UI, sans-serif` : "Segoe UI, sans-serif";
   return {
     id: "dsValueLabels",
     afterDatasetsDraw(chart) {
@@ -427,8 +434,8 @@ function valueLabelsPlugin(on, measures, fs = 11) {
         ctx.save();
         // El color se lee en cada pintado: al cambiar de tema, theme.js repinta y las etiquetas lo siguen.
         const dark = document.documentElement.getAttribute("data-theme") === "dark";
-        ctx.font = `600 ${fs - 0.5}px Segoe UI, sans-serif`;
-        ctx.fillStyle = dark ? "#e2e8f0" : "#334155";
+        ctx.font = `600 ${fs - 0.5}px ${fam}`;
+        ctx.fillStyle = vl.color || (dark ? "#e2e8f0" : "#334155");
         // Halo del color del fondo para que el número se lea encima de líneas, rejilla y barras.
         ctx.strokeStyle = dark ? "rgba(11,16,34,.9)" : "rgba(255,255,255,.9)";
         ctx.lineWidth = 3;
@@ -437,7 +444,7 @@ function valueLabelsPlugin(on, measures, fs = 11) {
         // Torta: x/y del sector es el centro del círculo; tooltipPosition() da el punto medio de cada sector.
         const isArc = meta.type === "pie" || meta.type === "doughnut";
         const total = isArc ? ds.data.reduce((a, b) => a + (Number(b) || 0), 0) || 1 : 0;
-        if (isArc) { ctx.font = `600 ${fs}px Segoe UI, sans-serif`; ctx.fillStyle = "#fff"; ctx.textBaseline = "middle"; }
+        if (isArc) { ctx.font = `600 ${fs}px ${fam}`; ctx.fillStyle = vl.color || "#fff"; ctx.textBaseline = "middle"; }
         // Con poco espacio por punto, solo máximo, mínimo y último: las etiquetas no se pisan en pantallas pequeñas.
         let keep = null;
         if (!isArc && meta.data.length > 1) {
@@ -524,8 +531,8 @@ export function renderKpi(host, props, result) {
   const repeated = props.showTitles !== false && norm(props.title) && norm(props.title) === norm(label);
   host.innerHTML = `
     <div class="ho-kpi" style="text-align:${esc(look.kpiAlign || "center")};">
-      ${repeated ? "" : `<div class="ho-kpi-label">${esc(label)}</div>`}
-      <div class="ho-kpi-value" style="color:${esc(themeColor(look.color))};--kpi-c:${esc(themeColor(look.color))};" title="${esc(fmtAs(result.value, mode))}">${esc(fmtKpi(result.value, mode))}</div>
+      ${repeated ? "" : `<div class="ho-kpi-label" style="${look.axisLabelSize ? `font-size:${Number(look.axisLabelSize)}px;` : ""}${look.axisLabelColor ? `color:${esc(look.axisLabelColor)};` : ""}">${esc(label)}</div>`}
+      <div class="ho-kpi-value" style="${look.kpiSize ? `font-size:${Number(look.kpiSize)}px;` : ""}color:${esc(themeColor(look.color))};--kpi-c:${esc(themeColor(look.color))};" title="${esc(fmtAs(result.value, mode))}">${esc(fmtKpi(result.value, mode))}</div>
       ${cmp}
     </div>`;
   return null;
@@ -544,8 +551,8 @@ export function renderTable(host, props, result, totals, { onSelect, selectedVal
   const showTotals = props.look?.totals !== false && totals;
   host.innerHTML = `
     <div class="ho-table-wrap">
-      <table class="ho-table">
-        <thead><tr><th>${esc(dimLabel)}</th>${heads.map((h) => `<th class="num">${esc(h)}</th>`).join("")}</tr></thead>
+      <table class="ho-table" style="${props.look?.axisLabelSize ? `font-size:${Number(props.look.axisLabelSize)}px;` : ""}${props.look?.axisLabelColor ? `color:${esc(props.look.axisLabelColor)};` : ""}">
+        <thead style="${props.look?.axisTitleColor ? `color:${esc(props.look.axisTitleColor)};` : ""}${props.look?.axisTitleSize ? `font-size:${Number(props.look.axisTitleSize)}px;` : ""}"><tr><th>${esc(dimLabel)}</th>${heads.map((h) => `<th class="num">${esc(h)}</th>`).join("")}</tr></thead>
         <tbody>
           ${showTotals ? `<tr class="ho-total"><td>Totales</td>${totals.map((t, mi) => `<td class="num">${esc(cell(t, mFmt[mi]))}</td>`).join("")}</tr>` : ""}
           ${data.labels.map((l, i) => `
@@ -677,7 +684,7 @@ export function renderHeatmap(host, matrix) {
     <tbody>${ys.map((y) => `<tr><th>${esc(y)}</th>${xs.map((x) => {
       const v = grid[`${y}|${x}`];
       const a = v == null ? 0 : 0.15 + 0.85 * (v / (max || 1));
-      return `<td style="background:rgba(15, 42, 82,${v == null ? 0 : a})" title="${esc(y)} · ${esc(x)}: ${fmt(v)}">${v == null ? "" : fmt(v)}</td>`;
+      return `<td style="background:rgba(10,143,60,${v == null ? 0 : a})" title="${esc(y)} · ${esc(x)}: ${fmt(v)}">${v == null ? "" : fmt(v)}</td>`;
     }).join("")}</tr>`).join("")}</tbody></table></div>`;
   return null;
 }

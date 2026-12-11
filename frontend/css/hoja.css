@@ -691,3 +691,13 @@
 .cp-hex { width: 100%; min-width: 0; height: 28px; box-sizing: border-box; border: 1px solid var(--ds-border-2, #dbe7f7); border-radius: 6px; padding: 0 8px;
   font: 12px ui-monospace, Consolas, monospace; text-transform: uppercase; background: var(--ds-surface, #fff); color: var(--q-text); }
 .cp-ok { height: 28px; padding: 0 12px; border: none; border-radius: 6px; background: var(--ds-accent); color: #fff; font-weight: 600; font-size: 12px; cursor: pointer; }
+
+/* ---------- Aspecto → Estilos ---------- */
+.ho-st-group { margin: 10px 0 4px; padding-top: 8px; border-top: 1px solid var(--ds-border, #e2e6ee); }
+.ho-st-title { font-size: 12px; font-weight: 600; color: var(--q-text); margin-bottom: 6px; }
+.ho-st-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ho-st-cell { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ho-st-cell select { width: 100%; }
+.ho-st-color { display: flex; gap: 4px; align-items: center; }
+.ho-st-color .cp-btn { flex: 1; min-width: 0; }
+.ho-st-color .cp-btn-hex { overflow: hidden; text-overflow: ellipsis; }

@@ -25,14 +25,9 @@ export const PALETTES = {
 };
 /** Colores de la paleta elegida (la de PROTHEO si no hay o no existe). */
 export const paletteOf = (name) => (PALETTES[name] || PALETTES.protheo).colors;
-// Colores por defecto de versiones anteriores guardados en objetos: se pintan con el equivalente actual.
-const OLD_COLORS = ["#6366f1", "#06b6d4", "#f59e0b", "#f43f5e", "#8b5cf6", "#10b981", "#ec4899", "#0ea5e9", "#84cc16", "#64748b",
-  "#0a8f3c", "#1f6feb", "#f0a132", "#c0392b", "#8e44ad", "#16a085", "#d35400", "#2c3e50", "#7f8c8d", "#b8860b", "#172983"];
-/** Color de un objeto: el elegido por el usuario o el primero de la paleta; los colores por defecto antiguos se traducen. */
+/** Color de un objeto: el que eligió el usuario se respeta siempre; sin color, el primero de la paleta. */
 export function themeColor(c) {
-  if (!c) return PALETTE[0];
-  const i = OLD_COLORS.indexOf(String(c).toLowerCase());
-  return i < 0 ? c : PALETTE[i % PALETTE.length];
+  return c || PALETTE[0];
 }
 
 const I = {

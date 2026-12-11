@@ -791,11 +791,18 @@ export async function render(mount, ctx) {
     // Menú activable: cuando está desactivado, no se muestran las herramientas
     // (expandir / ⋯) al pasar el cursor (coherente con Qlik).
     el.classList.toggle("no-hover-menu", p.hoverMenu === false);
+    // Estilos del objeto (Aspecto → Estilos): fuente, fondo, título, subtítulo y nota.
+    const lk = p.look || {};
+    const css = (pairs) => pairs.filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => `${k}:${esc(String(v))}`).join(";");
+    inner.style.fontFamily = lk.fontFamily && lk.fontFamily !== "auto" ? lk.fontFamily : "";
+    inner.style.background = lk.bgColor || "";
+    const titleCss = css([["font-size", lk.titleSize && `${lk.titleSize}px`], ["color", lk.titleColor], ["font-weight", lk.titleWeight], ["font-style", lk.titleItalic ? "italic" : ""], ["text-align", lk.titleAlign]]);
+    const subCss = css([["font-size", lk.subtitleSize && `${lk.subtitleSize}px`], ["color", lk.subtitleColor], ["text-align", lk.titleAlign]]);
     inner.innerHTML = `
-      ${titleOn ? `<div class="ho-obj-head">${p.title ? `<div class="ho-obj-title">${esc(p.title)}</div>` : ""}${p.subtitle ? `<div class="ho-obj-sub">${esc(p.subtitle)}</div>` : ""}</div>` : ""}
+      ${titleOn ? `<div class="ho-obj-head">${p.title ? `<div class="ho-obj-title" style="${titleCss}">${esc(p.title)}</div>` : ""}${p.subtitle ? `<div class="ho-obj-sub" style="${subCss}">${esc(p.subtitle)}</div>` : ""}</div>` : ""}
       ${!titleOn && st.edit && def && !def.noData && o.type !== "filterpane" ? `<div class="ho-obj-addtitle">⊕ Haz clic para añadir un título</div>` : ""}
       <div class="ho-obj-body"></div>
-      ${footText ? `<div class="ho-obj-foot">${footText}</div>` : ""}`;
+      ${footText ? `<div class="ho-obj-foot" style="${subCss}">${footText}</div>` : ""}`;
     const body = inner.querySelector(".ho-obj-body");
     const addTitle = inner.querySelector(".ho-obj-addtitle");
     if (addTitle) addTitle.addEventListener("click", (e) => {
@@ -2059,6 +2066,7 @@ export async function render(mount, ctx) {
         ${def.legend ? `${toggle("pLegend", "Mostrar leyenda", look.legend !== false)}
           <div class="ho-p-field"><label class="ho-p-label">Posición de la leyenda</label><select data-look-sel="legendPos">
             ${[["auto", "Automático"], ["right", "Derecha"], ["bottom", "Abajo"], ["left", "Izquierda"], ["top", "Arriba"]].map(([v, l]) => `<option value="${v}" ${(look.legendPos || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}`)) +
+      (def.noData ? "" : sub("estilos", "Estilos", stylesPane(look, obj, def))) +
       (def.axes ? sub("ejex", "Eje X", `
           <label class="ho-check"><input type="checkbox" data-look-chk="xLabels" ${look.xLabels !== false ? "checked" : ""}/> Mostrar etiquetas</label>
           <div class="ho-p-field"><label class="ho-p-label">Título del eje</label><input data-look-txt="xTitle" value="${esc(look.xTitle || "")}" /></div>`) +
@@ -2076,6 +2084,34 @@ export async function render(mount, ctx) {
       ${sec("aspecto", "Aspecto", aspecto)}`;
 
     wireObjectProps(pane, obj, def);
+  }
+
+  /** Aspecto → Estilos (como en Qlik): fuente, fondo y tamaño/color de cada texto del objeto. */
+  function stylesPane(look, obj, def) {
+    const FONTS = [["auto", "Predeterminada"], ["Segoe UI", "Segoe UI"], ["Arial", "Arial"], ["Verdana", "Verdana"], ["Tahoma", "Tahoma"],
+      ["Trebuchet MS", "Trebuchet MS"], ["Calibri", "Calibri"], ["Georgia", "Georgia"], ["Times New Roman", "Times New Roman"], ["Courier New", "Courier New"]];
+    const SIZES = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32];
+    const size = (key, label, sizes = SIZES) => `<div class="ho-st-cell"><label class="ho-p-label">${label}</label><select data-look-sel="${key}">
+      <option value="" ${!look[key] ? "selected" : ""}>Auto</option>${sizes.map((n) => `<option value="${n}" ${Number(look[key]) === n ? "selected" : ""}>${n} px</option>`).join("")}</select></div>`;
+    const color = (key, label, def0) => `<div class="ho-st-cell"><label class="ho-p-label">${label}</label><div class="ho-st-color">
+      <input type="color" data-look-txt="${key}" value="${esc(normHex(look[key]) || def0)}" title="${label}" />
+      ${look[key] ? `<button class="ho-mini" data-look-reset="${key}" title="Volver al color automático">↺</button>` : ""}</div></div>`;
+    const row = (title, inner) => `<div class="ho-st-group"><div class="ho-st-title">${title}</div><div class="ho-st-row">${inner}</div></div>`;
+    const isKpi = obj.type === "kpi", isTable = obj.type === "table" || obj.type === "pivot";
+    return `
+      <div class="ho-p-field"><label class="ho-p-label">Tipo de letra</label><select data-look-sel="fontFamily">
+        ${FONTS.map(([v, l]) => `<option value="${v}" ${(look.fontFamily || "auto") === v ? "selected" : ""} style="font-family:${v === "auto" ? "inherit" : v}">${l}</option>`).join("")}</select></div>
+      ${row("Título", size("titleSize", "Tamaño") + color("titleColor", "Color", "#0f172a") + `<div class="ho-st-cell"><label class="ho-p-label">Estilo</label><select data-look-sel="titleWeight">
+        <option value="" ${!look.titleWeight ? "selected" : ""}>Auto</option><option value="400" ${look.titleWeight === "400" ? "selected" : ""}>Normal</option><option value="700" ${look.titleWeight === "700" ? "selected" : ""}>Negrita</option></select></div>`
+        + `<div class="ho-st-cell"><label class="ho-p-label">Alineación</label><select data-look-sel="titleAlign">
+        ${[["", "Auto"], ["left", "Izquierda"], ["center", "Centro"], ["right", "Derecha"]].map(([v, l]) => `<option value="${v}" ${(look.titleAlign || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>`)}
+      ${row("Subtítulo y nota al pie", size("subtitleSize", "Tamaño") + color("subtitleColor", "Color", "#5b6b85"))}
+      ${isKpi ? row("Valor del KPI", size("kpiSize", "Tamaño", [16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72])) : ""}
+      ${row(isTable ? "Texto de las celdas" : isKpi ? "Etiqueta de la medida" : "Etiquetas de los ejes", size("axisLabelSize", "Tamaño") + color("axisLabelColor", "Color", "#334155"))}
+      ${def.axes || isTable ? row(isTable ? "Cabecera" : "Títulos de los ejes", size("axisTitleSize", "Tamaño") + color("axisTitleColor", "Color", "#334155")) : ""}
+      ${!isKpi && !isTable ? row("Etiquetas de valores", size("valueLabelSize", "Tamaño") + color("valueLabelColor", "Color", "#334155")) : ""}
+      ${def.legend ? row("Leyenda", size("legendSize", "Tamaño") + color("legendColor", "Color", "#334155")) : ""}
+      ${row("Fondo del objeto", color("bgColor", "Color", "#ffffff"))}`;
   }
 
   /** Datos de un gráfico ML: tipo de gráfico, experimento y ejecución (filtrados por compatibilidad). */
@@ -2335,7 +2371,8 @@ export async function render(mount, ctx) {
     }));
     pane.querySelectorAll("[data-look-sel]").forEach((s) => s.addEventListener("change", () => updateObjProps(obj, () => { p.look[s.dataset.lookSel] = s.value; })));
     pane.querySelectorAll("[data-look-chk]").forEach((c) => c.addEventListener("change", () => updateObjProps(obj, () => { p.look[c.dataset.lookChk] = c.checked; })));
-    pane.querySelectorAll("[data-look-txt]").forEach((c) => c.addEventListener("change", () => updateObjProps(obj, () => { p.look[c.dataset.lookTxt] = c.value; })));
+    pane.querySelectorAll("[data-look-txt]").forEach((c) => c.addEventListener("change", () => { updateObjProps(obj, () => { p.look[c.dataset.lookTxt] = c.value; }); if (c.type === "color") rerenderPane(); }));
+    pane.querySelectorAll("[data-look-reset]").forEach((b) => b.addEventListener("click", () => { updateObjProps(obj, () => { delete p.look[b.dataset.lookReset]; }); rerenderPane(); }));
     pane.querySelectorAll("[data-color]").forEach((b) => b.addEventListener("click", () => { updateObjProps(obj, () => { p.look.color = b.dataset.color; }); rerenderPane(); }));
     pane.querySelector("#pColor")?.addEventListener("change", (e) => { updateObjProps(obj, () => { p.look.color = e.target.value; }); rerenderPane(); });
     pane.querySelector("#pColorBy")?.addEventListener("change", (e) => { updateObjProps(obj, () => { p.look.byDimension = e.target.value === "dimension"; }); rerenderPane(); });
