@@ -9,7 +9,7 @@ analítico.
 
 | Pieza | Responsabilidad |
 |---|---|
-| **Prisma** (`database/`) | Define el esquema (`prisma/schema.prisma`, 49 tablas), genera las migraciones SQL versionadas (`prisma/migrations/`) y las aplica (`prisma migrate deploy`). Es la **única** fuente de verdad de la estructura. |
+| **Prisma** (`database/`) | Define el esquema (`prisma/schema.prisma`), genera las migraciones SQL versionadas (`prisma/migrations/`) y las aplica (`prisma migrate deploy`). Es la **única** fuente de verdad de la estructura. |
 | **Backend Java** | Se conecta por JDBC con un pool HikariCP y lee/escribe filas con `JdbcTemplate` y SQL parametrizado. **No crea ni altera tablas**: al arrancar solo comprueba que el esquema exista (`DatabaseConfig.SchemaInitializer`) y, si falta, se detiene con un mensaje que indica aplicar las migraciones. |
 | **Contenedor `db-migrate`** | Corre en cada `docker compose up`: aplica migraciones pendientes y asegura los permisos de la aplicación (`prisma/grants.sql`). La aplicación no arranca hasta que termina bien. |
 
@@ -50,11 +50,12 @@ $env:DATABASE_URL="postgresql://protheo:<POSTGRES_PASSWORD>@localhost:5432/proth
 npx prisma studio
 ```
 
-## Tablas (49)
+## Tablas
 
 | Grupo | Tablas |
 |---|---|
 | Aplicaciones y modelo | `apps`, `tables`, `columns`, `app_sheets`, `collections`, `master_items`, `master_item_versions`, `scripts`, `script_versions`, `associations`, `table_sources`, `field_overrides`, `logical_model` |
+| Espacios, grupos y colecciones | `spaces` (compartidos y gestionados), `space_members` (usuario, grupo o todos, con sus roles en JSON), `user_groups`, `user_group_members`, `collection_items`; columnas `apps.space_id`, `source_app_id`, `publish_version`, `published_at`, `published_by` y `collections.owner_id` (migración `20261215000000_espacios_grupos`; ver [24](./modulos/24-espacios-y-publicacion.md)) |
 | Machine Learning | `ml_experiments` (fuente: `app_id` + `table_ref`, o `capsule_id`), `ml_runs` |
 | Seguridad | `users`, `sessions`, `role_permissions`, `custom_roles`, `security_audit` |
 | Conexiones | `data_connections`, `connection_shares` |
@@ -109,5 +110,5 @@ vuelve a aplicar los permisos de `protheo_app` (servicio `db-migrate`) y arranca
 Hasta diciembre de 2026 PROTHEO usaba SQLite. Sus datos se pasaron a PostgreSQL una sola vez; el primer respaldo
 de `backups/` es el estado justo después de esa importación.
 
-Respalda también `backend-springboot/data/tables/` (los CSV). `docker compose down` conserva los datos; 
+Respalda también `backend-springboot/data/tables/` (los CSV y, en las cargas big data, las carpetas `<tableId>.big` con los segmentos Parquet, que pueden ser grandes). `docker compose down` conserva los datos; 
 `docker compose down -v` **borra el volumen `protheo-pgdata`** con toda la base.

@@ -105,7 +105,7 @@ En `run_query` las medidas aceptan `agg` en `sum|count|avg|min|max` (default `su
 
 ### Tools de plataforma (`src/tools/platform-tools.ts`)
 
-Cubren el resto de la plataforma para que el agente pueda hacer **todo** lo que hace la UI (189 tools en total; medidas, dimensiones y script en SQL; `run_query`, `create_sheet` y `update_sheet` aceptan medidas `{expression}` simples o compuestas):
+Cubren el resto de la plataforma para que el agente pueda hacer **todo** lo que hace la UI (más de 190 tools en total; medidas, dimensiones y script en SQL; `run_query`, `create_sheet` y `update_sheet` aceptan medidas `{expression}` simples o compuestas):
 
 | Grupo | Tools |
 |---|---|
@@ -117,7 +117,7 @@ Cubren el resto de la plataforma para que el agente pueda hacer **todo** lo que 
 | Notas para agente | `get_data_notes`, `update_data_notes`, `get_agent_context`, `suggest_data_notes` |
 | Embedding | `list_embeds`, `create_embed` (una o varias hojas: `sheetIds`), `update_embed` (`sheetIds`), `rotate_embed_token`, `delete_embed` |
 | Cápsulas | `list_capsules`, `get_capsule`, `create_capsule`, `create_capsule_from_file`, `create_capsule_from_connection` (desde Athena, SQL, S3, archivo web o REST), `refresh_capsule` (vuelve a extraer si viene de una conexión), `upload_capsule_version`, `preview_capsule`, `list_capsule_versions`, `restore_capsule_version`, `load_capsule_into_app`, `list_app_capsules`, `update_capsule`, `capsule_share_targets`, `share_capsule`, `capsule_audience`, `certify_capsule`, `delete_capsule`, `query_capsule` (analizar sin cargar en una app). ML sobre cápsulas: `create_experiment` con `capsuleId` y `retrain_experiment` |
-| Conexiones realizadas | `list_all_connections`, `browse_connection`, `preview_connection`, `transform_preview`, `parse_load_script`, `load_connection` (mode + transform), `delete_connection` |
+| Conexiones realizadas | `list_all_connections`, `browse_connection`, `preview_connection`, `transform_preview`, `parse_load_script`, `load_connection` (mode + transform; máximo 200.000 filas, para más usa `start_big_load` en Athena), `delete_connection` |
 | Datos | `upload_table`, `delete_table`, `get_field_overrides`, `set_field_overrides` |
 | Asociaciones | `recommend_associations`, `list_associations`, `save_association`, `delete_association` |
 | Elementos maestros | `list_master_items`, `save_master_item` (medidas simples o compuestas: `Count([A]) / Count([B]) * 100`, `Sum(If(...))`, `Count(DISTINCT [x])`), `delete_master_item`, `parse_expression` |
@@ -136,8 +136,12 @@ Cubren el resto de la plataforma para que el agente pueda hacer **todo** lo que 
 | Modelo logico | `get_logical_model`, `set_logical_model`, `logical_model_action`, `logical_model_item` |
 | Hojas | `delete_sheet`, `set_sheet_visibility`, `add_ml_chart` |
 | Experimentos de ML | `list_experiments`, `create_experiment`, `get_experiment`, `update_experiment`, `delete_experiment`, `train_model`, `get_ml_run`, `delete_ml_run`, `associate_ml_run`, `ml_datasets` |
-| Colecciones | `list_collections`, `create_collection`, `delete_collection` |
-| Usuarios y etapas | `get_current_user`, `get_security_catalog`, `list_users`, `create_user`, `update_user`, `reset_user_password`, `delete_user`, `set_app_stage` |
+| Colecciones (solo organizan, no dan acceso) | `list_collections` (`GET /api/v1/collections`), `create_collection` (`POST /api/v1/collections`), `get_collection` (`GET /api/v1/collections/{id}`), `update_collection` (`PUT /api/v1/collections/{id}`), `add_app_to_collection` (`POST /api/v1/collections/{id}/items`), `remove_app_from_collection` (`DELETE /api/v1/collections/{id}/items/{appId}`), `delete_collection` (`DELETE /api/v1/collections/{id}`) |
+| Grupos de usuarios | `list_groups` (`GET /api/v1/users/groups`), `create_group` (`POST /api/v1/users/groups`), `update_group` (`PUT /api/v1/users/groups/{id}`), `set_group_members` (`PUT /api/v1/users/groups/{id}/members`), `delete_group` (`DELETE /api/v1/users/groups/{id}`) |
+| Espacios | `list_spaces` (`GET /api/v1/spaces`), `create_space` (`POST /api/v1/spaces`), `get_space` (`GET /api/v1/spaces/{id}`), `update_space` (`PUT /api/v1/spaces/{id}`), `delete_space` (`DELETE /api/v1/spaces/{id}`), `get_space_members` (`GET /api/v1/spaces/{id}/members`), `set_space_members` (`PUT /api/v1/spaces/{id}/members`) |
+| Publicación y copias | `move_app_to_space` (`PUT /api/v1/apps/{id}/space`), `publish_app` (`POST /api/v1/apps/{id}/publish`: `mode` new o replace), `list_app_publications` (`GET /api/v1/apps/{id}/publications`), `duplicate_app` (`POST /api/v1/apps/{id}/duplicate`) |
+| Big data (Athena) | `start_big_load` (`POST /api/v1/apps/{appId}/connections/{connId}/big-load`), `get_big_load` (`GET /api/v1/apps/{appId}/connections/big-loads/{jobId}`), `list_big_loads` (`GET /api/v1/apps/{appId}/connections/big-loads`), `cancel_big_load` (`DELETE /api/v1/apps/{appId}/connections/big-loads/{jobId}`) |
+| Usuarios y etapas | `get_current_user`, `get_security_catalog`, `list_users`, `create_user`, `update_user`, `reset_user_password`, `delete_user`, `set_app_stage` (compatibilidad: la etapa se deriva del espacio; para llevar una app a producción usa `publish_app`) |
 | Notificaciones | `list_notifications`, `mark_notifications_read`, `clear_notifications` (`/api/v1/notifications`) |
 | Ayuda | `get_help` (lee `/help/ayuda.json`: manual técnico, FAQ, atajos; admite `query` y `section`) |
 

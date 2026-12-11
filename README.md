@@ -17,7 +17,8 @@ lee tus datos reales.
 - **MCP** — servidor TypeScript que expone la plataforma a agentes de IA.
 
 La documentación completa (arquitectura, glosario, diagramas, API y un documento por
-módulo) está en [`docs/`](./docs/README.md).
+módulo) está en [`docs/`](./docs/README.md). Si nunca usaste una herramienta de BI, empieza por la
+**[Guía de usuario](./docs/guia-usuario/README.md)**.
 
 ## Estructura del repositorio
 
@@ -137,7 +138,7 @@ Detalle en [`docs/arquitectura.md`](./docs/arquitectura.md).
 
 - **Logo de PROTHEO**: centrado en la barra; lleva a Inicio.
 - **⋮⋮⋮ (9 puntos, junto al avatar)**: lanzador de secciones al estilo de Google (Inicio, Crear, Colecciones,
-  Aplicaciones, Analizar, Experimentos de ML, Automatizaciones, Agentes, Cápsulas, Conexiones, Notas para agente,
+  Aplicaciones, Espacios, Analizar, Experimentos de ML, Automatizaciones, Agentes, Cápsulas, Conexiones, Notas para agente,
   Embedding, Temas y Configuración, según tus permisos). Reemplaza el menú lateral del hub: el contenido usa todo
   el ancho. Se navega con las flechas; `Esc` lo cierra. Dentro de una app se conserva su menú propio.
 - **☰ (hamburguesa, solo dentro de una app)**: pliega el menú de la app a una columna de iconos; se recuerda.
@@ -157,15 +158,20 @@ Detalle en [`docs/arquitectura.md`](./docs/arquitectura.md).
 
 Cámbialas en **Configuración → Usuarios** (menú lateral, al pie).
 
-## Configuración: usuarios, permisos y etapas
+## Configuración: usuarios, permisos, grupos y espacios
 
 La autenticación es real: contraseñas con PBKDF2, sesiones por token y permisos validados por el servidor en
 cada petición. **Configuración** (solo administradores) permite crear, editar, activar/desactivar y eliminar
-usuarios, asignarles un rol (Administrador · Desarrollador · Visualizador) y conceder o quitar permisos sueltos.
+usuarios, asignarles un rol (Administrador · Desarrollador · Visualizador) y conceder o quitar permisos sueltos, y
+crear **Grupos** de usuarios (pestaña **Grupos**) para dar acceso a un espacio de una vez.
 
-Cada aplicación tiene una **etapa**: *Personal* (solo su dueño) → *Desarrollo* (equipo técnico) →
-*Producción* (publicada). Un visualizador solo ve apps en Producción y, dentro de ellas, **las hojas
-publicadas**. Detalle y reglas en [`docs/modulos/12-configuracion-seguridad.md`](./docs/modulos/12-configuracion-seguridad.md).
+El acceso a cada aplicación sigue el modelo de **Qlik Cloud**, con **espacios**: una app nace en *Personal* (solo su
+dueño), se mueve a un **espacio compartido** (*Desarrollo*, el equipo la construye según su rol: Gestionar, Editar, Ver) y
+se **publica** como una copia de solo lectura en un **espacio gestionado** (*Producción*; roles Gestionar, Publicar,
+Contribuir, Ver, Operar). La etapa de la app se deriva de su espacio. Un visualizador solo ve **las hojas publicadas**. Las
+**colecciones** organizan apps pero no dan acceso. Las apps que ya existían se migraron a los espacios «Desarrollo» y
+«Producción». Detalle en [`docs/modulos/24-espacios-y-publicacion.md`](./docs/modulos/24-espacios-y-publicacion.md) y
+[`docs/modulos/12-configuracion-seguridad.md`](./docs/modulos/12-configuracion-seguridad.md).
 
 ## Conexiones, Notas para agente y Embedding
 
@@ -221,9 +227,34 @@ Detalle en [`docs/modulos/11-laboratorio-ml.md`](./docs/modulos/11-laboratorio-m
 
 - **Metadatos** (apps, hojas, usuarios, conexiones, overrides, modelo lógico, ML, automatizaciones, agentes):
   PostgreSQL, volumen Docker `protheo-pgdata`. Esquema en `database/prisma/schema.prisma`.
-- **Datos de las tablas**: `backend-springboot/data/tables/<appId>/<tableId>.csv`, excluido de git.
+- **Datos de las tablas**: `backend-springboot/data/tables/<appId>/<tableId>.csv`, excluido de git. Las tablas cargadas
+  con **Big data** (Athena, sin límite de filas) viven como segmentos Parquet en
+  `backend-springboot/data/tables/<appId>/<tableId>.big/segmento-NNNNN.parquet`, junto a una muestra de 20.000 filas.
+  Ocupan disco: revisa el espacio libre antes de cargas grandes (ver [`docs/despliegue-produccion.md`](./docs/despliegue-produccion.md)).
 - Respaldos de la base: `backups/` (fuera de git). Cómo hacerlos y restaurarlos en [`docs/base-de-datos.md`](./docs/base-de-datos.md#respaldos).
 - Empezar de cero: `docker compose down -v` (borra la base) y mover `data/tables/`.
+
+## Documentación de la API
+
+El backend publica su API REST con **OpenAPI 3** (springdoc), sin pasos extra:
+
+- **Swagger UI**: `http://localhost:8080/swagger-ui.html` (en producción, la dirección del servidor). Los endpoints están
+  agrupados por área; el selector de arriba a la derecha elige el grupo: **Todas**, **Autenticación y usuarios**,
+  **Aplicaciones y hojas**, **Datos y script**, **Conexiones y big data**, **Espacios y colecciones**, **Cápsulas**,
+  **Machine Learning**, **Agentes e IA**, **Automatización y alertas**, **Uso** y **Embebidos**. Hay buscador (filtro) y cada
+  endpoint se puede probar con **Try it out**.
+- **JSON OpenAPI**: `http://localhost:8080/v3/api-docs` (también por grupo, p. ej. `/v3/api-docs/05-espacios`), para generar
+  clientes o importarlo en Postman.
+- La interfaz y el JSON son públicos y no contienen datos; **cada llamada exige sesión**.
+
+**Cómo autorizarte en Swagger** (Bearer token):
+
+1. Abre el grupo **Autenticación y usuarios** y ejecuta `POST /api/v1/auth/login` con **Try it out**, con el cuerpo
+   `{"email": "admin@datasense.io", "password": "admin123"}` (tu usuario; las cuentas de demostración están arriba).
+2. Copia el valor de `token` de la respuesta.
+3. Pulsa **Authorize** (candado, arriba a la derecha), pega el token (sin escribir «Bearer») y pulsa **Authorize** y **Close**.
+4. Ya puedes probar cualquier endpoint: Swagger envía `Authorization: Bearer <token>`. La autorización se recuerda al
+   recargar la página. Sin token válido la API responde 401, y sin el permiso de la ruta 403.
 
 ## Servidor MCP
 

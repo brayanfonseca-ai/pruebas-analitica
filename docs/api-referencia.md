@@ -23,11 +23,46 @@ Permiso exigido por ruta: ver [`modulos/12-configuracion-seguridad.md`](./modulo
 ## Apps
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/apps` | Apps que el usuario puede ver: `[{id, name, created_at, stage, owner_id, owner_name, sheets, published}]`. |
-| POST | `/apps` | Crea app `{name}` → 201 `AppOut` (etapa `personal`, dueño el creador). |
+| GET | `/apps` | Apps que el usuario puede ver (según su rol en cada espacio): `[{id, name, created_at, stage, owner_id, owner_name, sheets, published, space_id, space_name, space_type, source_app_id, publish_version, published_at, published_by}]`. |
+| POST | `/apps` | Crea app `{name}` → 201 `AppOut` (sin espacio = Personal, dueño el creador). |
 | GET | `/apps/{appId}` | Detalle de una app. |
-| PUT | `/apps/{appId}/stage` | `{stage: personal\|desarrollo\|produccion, owner_id?}`. Entrar/salir de `produccion` exige `apps:publish`. |
-| DELETE | `/apps/{appId}` | Elimina la app y su contenido (`apps:delete`). |
+| PUT | `/apps/{appId}/space` | `{space_id\|null}`: mueve entre Personal y un espacio **compartido**. |
+| POST | `/apps/{appId}/publish` | `{space_id, mode: new\|replace, target_app_id?, name?}`: publica una copia en un espacio **gestionado** (201 nueva, 200 reemplazo conservando el id y sumando 1 a `publish_version`). |
+| GET | `/apps/{appId}/publications` | `{source, copies}` de la app. |
+| POST | `/apps/{appId}/duplicate` | `{name?}` → 201: copia a tu espacio Personal (`apps:create`). |
+| PUT | `/apps/{appId}/stage` | Compatibilidad: la etapa se **deriva del espacio**. `personal` y `desarrollo` mueven la app; `produccion` responde 400 (usa `/publish`). |
+| DELETE | `/apps/{appId}` | Elimina la app y su contenido (`apps:delete`; una copia publicada la elimina quien gestiona su espacio). |
+
+## Espacios, grupos y colecciones
+Detalle de roles y reglas en [`modulos/24-espacios-y-publicacion.md`](./modulos/24-espacios-y-publicacion.md).
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET / POST | `/spaces` | Espacios de los que eres miembro / crear `{name, type: shared\|managed, description?}`. |
+| GET / PUT / DELETE | `/spaces/{id}` | Detalle, edición `{name, description}` y borrado (409 si tiene apps). |
+| GET / PUT | `/spaces/{id}/members` | Lista y reemplazo `[{principal_type: user\|group\|all, principal_id, roles}]`. |
+| GET | `/spaces/share-targets` | `{users, groups}` a los que se puede dar acceso. |
+| GET / POST | `/users/groups` | Grupos de usuarios (`users:manage`). |
+| GET / PUT / DELETE | `/users/groups/{id}` | Detalle, edición y borrado de un grupo. |
+| PUT | `/users/groups/{id}/members` | `{user_ids}` reemplaza los miembros. |
+| GET / POST | `/collections` | Colecciones visibles (públicas y propias) / crear `{name, description?, visibility: privada\|publica}`. |
+| GET / PUT / DELETE | `/collections/{id}` | Detalle, edición y borrado (su dueño o un administrador). |
+| POST | `/collections/{id}/items` | `{app_id}` agrega una app (solo organiza, no da acceso). |
+| DELETE | `/collections/{id}/items/{appId}` | Quita una app de la colección. |
+
+## Big data (Athena)
+| Método | Ruta | Descripción |
+|---|---|---|
+| POST | `/apps/{appId}/connections/{connId}/big-load` | Encola la carga de la tabla completa por segmentos Parquet (sin límite de filas). |
+| GET | `/apps/{appId}/connections/big-loads` | Cargas big data de la app. |
+| GET | `/apps/{appId}/connections/big-loads/{jobId}` | Avance (`state`, segmentos, bytes, filas). |
+| DELETE | `/apps/{appId}/connections/big-loads/{jobId}` | Cancela la carga. |
+
+Más en [`modulos/07-conexiones.md`](./modulos/07-conexiones.md#big-data-toda-la-tabla-por-segmentos-solo-amazon-athena).
+
+## Documentación interactiva (Swagger)
+`/swagger-ui.html` (interfaz) y `/v3/api-docs` (JSON OpenAPI) son públicos; cada llamada de «Try it out» exige el token de
+`POST /auth/login`. Ver el README, sección «Documentación de la API».
 
 ## Tablas y datos
 | Método | Ruta | Descripción |

@@ -227,7 +227,7 @@ leer se verifica el CRC32: un archivo dañado no se carga. Cada versión guarda 
 | `connections:use` | Además, necesario para crear una cápsula desde una conexión (y verla como origen en el modal). | Según el rol (ver Configuración › Roles) |
 | `capsules:share` | Compartir y cambiar la visibilidad (si es su dueño). | Administrador, Desarrollador |
 
-Cargar una cápsula en una app exige además `data:upload` y poder modificar la app según su etapa. Al eliminar a un
+Cargar una cápsula en una app exige además `data:upload` y poder modificar la app según su espacio y su rol (una copia publicada es de solo lectura; ver [24](./24-espacios-y-publicacion.md)). Al eliminar a un
 usuario, sus cápsulas pasan a quien lo elimina.
 
 ### API

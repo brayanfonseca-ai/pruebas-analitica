@@ -4,7 +4,7 @@
 Muestra una o **varias hojas** de una app de PROTHEO dentro de otra página web (portal de clientes, intranet…). Cada **embed** tiene un **ID** y un **token** (`dse_…`) de solo lectura que da acceso a las hojas elegidas.
 
 - **Varias hojas**: al crear o en **Ajustes** se marcan las hojas con casillas (**Todas**, **Ninguna**, **Solo publicadas**; cada una indica si está publicada). Con más de una, el tablero incrustado muestra **pestañas** arriba, en el orden elegido. Al cambiar de pestaña **se conservan los filtros**. Hasta 20 hojas.
-- **Requisitos**: la app debe estar en **Producción**. De sus hojas se muestran las **publicadas**: si alguna elegida no lo está, no aparece (el detalle lo avisa); si no hay ninguna publicada, el estado es *Sin publicar*. El botón **Publicar app y hojas** lo resuelve (requiere `apps:publish`).
+- **Requisitos**: la app debe estar en **Producción**, es decir, ser una copia publicada en un espacio gestionado (ver [24](./24-espacios-y-publicacion.md)). De sus hojas se muestran las **publicadas**: si alguna elegida no lo está, no aparece (el detalle lo avisa); si no hay ninguna publicada, el estado es *Sin publicar*. El botón **Publicar app y hojas** lo resuelve (requiere `apps:publish`).
 - **Estados**: Activo, Desactivado, Vencido, Sin publicar.
 - **Controles**:
   - sitios permitidos (orígenes);

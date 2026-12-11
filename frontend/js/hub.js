@@ -388,11 +388,11 @@ async function mountCollectionDetail(main, id) {
     <div class="cfg-callout">${esc(COLL_NOTE)} El acceso se da en <a href="espacios.html">Espacios</a>.</div>
     <section class="cn-group"><h2 class="cn-group-h">Dashboards<em>${items.length}</em></h2>
       ${items.length ? `<div class="cn-cards">${items.map((it) => `
-        <article class="cn-card" data-app="${esc(it.app_id)}" style="cursor:pointer" tabindex="0" role="link" aria-label="Abrir ${esc(it.name)}">
+        <article class="cn-card" data-app="${esc(it.id ?? it.app_id)}" style="cursor:pointer" tabindex="0" role="link" aria-label="Abrir ${esc(it.name)}">
           <div class="cn-card-top"><span class="q-create-ico" aria-hidden="true">${icon("app")}</span>
             <div class="cn-card-t"><h3 title="${esc(it.name)}">${esc(it.name)}</h3>
               <small>${esc(it.space_name || STAGE_TXT[it.stage] || "Personal")}</small></div>
-            ${canEdit ? `<button type="button" class="cfg-icon danger" data-rm="${esc(it.app_id)}" title="Quitar de la colección" aria-label="Quitar ${esc(it.name)}">${svg("trash")}</button>` : ""}
+            ${canEdit ? `<button type="button" class="cfg-icon danger" data-rm="${esc(it.id ?? it.app_id)}" title="Quitar de la colección" aria-label="Quitar ${esc(it.name)}">${svg("trash")}</button>` : ""}
           </div>
           <div class="cn-card-meta"><span class="ds-stage ${esc(it.stage || "personal")}"><span class="ds-stage-dot"></span>${esc(STAGE_TXT[it.stage] || it.stage || "Personal")}</span></div>
         </article>`).join("")}</div>`
@@ -434,7 +434,7 @@ async function openAddAppPicker(c, items, onDone) {
     actions: `<button type="button" class="q-btn" data-x>Cerrar</button>`,
   });
   const $ = (s) => m.el.querySelector(s);
-  const inColl = new Set(items.map((i) => i.app_id));
+  const inColl = new Set(items.map((i) => i.id ?? i.app_id));
   let apps = [], added = false;
   try { apps = await api.listApps(); }
   catch (e) { $("#apList").innerHTML = `<tr><td class="cfg-empty">No se pudieron cargar las aplicaciones: ${esc(e.message)}</td></tr>`; return; }
@@ -503,8 +503,9 @@ function openCollectionModal(main, existing = null, onSaved = null) {
         return;
       }
       const created = await api.createCollection(payload);
-      _collections.unshift(created);
       close();
+      if (created?.id) { location.href = `hub.html?page=colecciones&id=${encodeURIComponent(created.id)}`; return; }
+      _collections.unshift(created);
       renderCollections(main);
     } catch (e) {
       back.querySelector("#colStatus").textContent = "Error: " + e.message;

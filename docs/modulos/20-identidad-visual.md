@@ -3,9 +3,9 @@
 PROTHEO deja de imitar la interfaz de Qlik sin perder ninguna función. La fase 1 cambia lo que se ve en todas las pantallas: el marco (barra superior y menú) y los nombres.
 
 ## Marco común
-- **Sin lanzador de 9 puntos.** El logo **PROTHEO** lleva a Inicio en todas las páginas (`js/topbar.js`). Se quitó el subtítulo junto al logo («Analítica», «Aplicación», «Catálogo»).
+- **Lanzador de 9 puntos en el hub.** El logo **PROTHEO** va centrado y lleva a Inicio en todas las páginas (`js/topbar.js`); el botón de 9 puntos junto al avatar abre todas las secciones y reemplaza el menú lateral del hub (ver [00](./00-login-hub.md)). Se quitó el subtítulo junto al logo («Analítica», «Aplicación», «Catálogo»).
 - **Menú lateral dentro de la app.** El selector desplegable de vistas (Analizar / Narrar / Preparar…) se sustituyó por un menú lateral agrupado, igual al del hub: se pliega con **☰**, plegado muestra solo iconos con su nombre al pasar el cursor, y la elección se recuerda (`ds.side`). Arriba, **‹ Aplicaciones** vuelve a la lista.
-- **Miga de la barra:** nombre de la app · etapa (Personal / Desarrollo / Producción) › sección actual.
+- **Miga de la barra:** nombre de la app · espacio donde está (Personal, o el nombre de su espacio; la etapa Desarrollo / Producción se deriva de él) › sección actual. Desde la miga se abre **Mover a espacio…** y **Publicar…** ([24](./24-espacios-y-publicacion.md)).
 - Cambiar de sección rápido ya no deja un error «Cannot set properties of null»: solo se pinta la última sección pedida (`app.js`, `viewSeq`).
 
 ## Nombres nuevos

@@ -86,7 +86,7 @@ export async function render(mount, ctx) {
               <button class="ed-bt-tab" data-bt="resultado">Resultado</button>
             </div>
             <div class="ed-bottom-body" id="edBottom">
-              <div class="ed-bottom-empty">Pulsa <strong>Ejecutar script</strong> para ejecutar el script, o <strong>Ver una vista previa</strong>.</div>
+              <div class="ed-bottom-empty"><p style="margin:0">Pulsa <strong>Ejecutar script</strong> para ejecutar el script, o <strong>Ver una vista previa</strong>.</p></div>
             </div>
           </div>
         </section>

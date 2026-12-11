@@ -25,7 +25,14 @@ Términos del dominio de PROTHEO (muchos heredados de Qlik Sense).
 | **Jerarquía** | Ruta de desglose (drill) entre campos: p.ej. Región › Categoría. |
 | **Período de calendario** | Rango de tiempo (mes, trimestre, año) definido sobre un campo de fecha. |
 | **Elemento maestro** | Dimensión o medida reutilizable definida una vez y usada en varios objetos. |
-| **Colección** | Agrupación de apps en el catálogo (como carpetas). |
+| **Colección** | Agrupación de apps para encontrarlas rápido (privada o pública). **Solo organiza: no da acceso** a las apps. |
+| **Espacio** | Lugar con miembros y roles donde viven las apps. **Compartido** (desarrollo: roles Gestionar, Editar, Ver) o **gestionado** (producción: Gestionar, Publicar, Contribuir, Ver, Operar). Las apps sin espacio son **Personales**. |
+| **Etapa** | Personal, Desarrollo o Producción. Se **deriva del espacio** de la app (ninguno, compartido, gestionado). |
+| **Grupo** | Conjunto de usuarios (p. ej. «Vigía») al que se da acceso a un espacio de una vez. Se crea en Configuración → Grupos. |
+| **Publicar** | Crear una **copia** de una app en un espacio gestionado (nueva) o **reemplazar** una copia existente conservando su id y sumando 1 a su versión. |
+| **Copia publicada** | App de un espacio gestionado creada al publicar; es de **solo lectura**. Guarda su original (`source_app_id`) y su versión (`publish_version`). |
+| **Big data** | Carga de una tabla de Athena **completa y sin límite de filas**: se exporta a segmentos Parquet, se guarda en disco y los gráficos se calculan sobre todas las filas con DuckDB. Las vistas fila a fila usan una muestra de 20.000 filas. |
+| **Segmento (Parquet)** | Cada archivo `segmento-NNNNN.parquet` en que Athena divide una tabla exportada para una carga big data. |
 | **Conexión de datos** | Configuración para leer datos de una fuente externa (S3, Athena, bases de datos, HTTP…). |
 | **Conector** | El tipo de una conexión (s3, athena, postgres, mysql, rest, …). |
 | **KPI** | Objeto que muestra un único valor agregado destacado (p.ej. Ventas totales). |

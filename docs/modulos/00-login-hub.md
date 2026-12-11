@@ -10,7 +10,11 @@ El punto de entrada y la navegación general antes de abrir una app.
   tendencia, mini serie diaria, hojas más vistas y última visita) y la lista de tableros que nadie abrió. Los
   administradores ven además «Quién más los usa».
 - **Aplicaciones** (`frontend/pages/catalogo.html`): «Pregúntale a tus datos» y «Abiertas hace poco» (lo que antes estaba en
-  Inicio) y la lista de todas las apps con filtros; desde aquí abres una (va a `pages/app.html?app=<id>`).
+  Inicio) y la lista de todas las apps que la persona puede ver, con buscador, la casilla «solo mías» y el **filtro por
+  espacio** (**Todas**, **Personal** y una pastilla por cada espacio compartido y gestionado); desde aquí abres una (va a
+  `pages/app.html?app=<id>`). El menú «⋯» de cada tarjeta ofrece Mover a espacio…, Publicar…, Duplicar y los accesos a la app.
+- **Espacios** (`frontend/pages/espacios.html`), **Colecciones** (`hub.html?page=colecciones`): ver
+  [24 · Espacios, grupos, publicación y colecciones](./24-espacios-y-publicacion.md).
 - **Lanzador de 9 puntos** (junto al avatar, todas las páginas): reemplaza el menú lateral del hub. Abre una cuadrícula
   de 3 columnas con todas las secciones (sin «favoritos»), como el de Google; el contenido usa todo el ancho.
   Dentro de una app se conserva su menú propio. El **logo** va centrado en la barra superior.
@@ -35,7 +39,7 @@ El punto de entrada y la navegación general antes de abrir una app.
   cuente). Una persona suma como máximo una visita por app/hoja cada 10 minutos. `GET /api/v1/usage?days=N` devuelve el
   tablero (`usage/UsageService.java`), solo con las apps que la persona puede ver; un visualizador solo ve las hojas
   publicadas en «hojas más vistas». MCP: `get_usage` y `record_app_view`.
-- **Roles/permisos y etapas**: ver [12 · Configuración, usuarios, permisos y etapas](./12-configuracion-seguridad.md). `authService.can(permiso)` oculta lo que no se puede usar.
+- **Roles/permisos y etapas**: ver [12 · Configuración, usuarios, permisos y etapas](./12-configuracion-seguridad.md) y, para espacios y publicación, [24](./24-espacios-y-publicacion.md). `authService.can(permiso)` oculta lo que no se puede usar.
 
 ## Archivos
 `frontend/pages/index.html`, `frontend/pages/inicio.html`, `frontend/pages/hub.html`, `frontend/pages/catalogo.html`, `frontend/pages/crear.html`,

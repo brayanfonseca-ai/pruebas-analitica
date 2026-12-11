@@ -231,10 +231,12 @@ async function membersModal(space) {
     actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn primary" id="mbSave" disabled>Guardar miembros</button>`,
   });
   const $ = (q) => m.el.querySelector(q);
-  let members = [], targets = { users: [], groups: [] };
+  let members = [], owners = [], targets = { users: [], groups: [] };
   try {
     const [mm, tt] = await Promise.all([api.getSpaceMembers(space.id), api.spaceShareTargets()]);
-    members = (mm || []).map((x) => ({ ...x, roles: (x.roles || []).filter((r) => valid.includes(r)) }));
+    // El dueño es fijo: se muestra aparte, no se valida ni se envía en el PUT.
+    owners = (mm || []).filter((x) => x.is_owner || (x.roles || []).includes("owner"));
+    members = (mm || []).filter((x) => !owners.includes(x)).map((x) => ({ ...x, roles: (x.roles || []).filter((r) => valid.includes(r)) }));
     targets = { users: tt?.users || [], groups: tt?.groups || [] };
   } catch (e) { $("#mbLoad").hidden = true; const er = $("#mbErr"); er.textContent = e.message; er.hidden = false; return; }
   $("#mbLoad").hidden = true;
@@ -249,7 +251,7 @@ async function membersModal(space) {
   const kindLabel = { user: "Usuario", group: "Grupo", all: "Todos" };
   let q = "";
   const candidates = () => {
-    const have = new Set(members.map(key));
+    const have = new Set([...owners, ...members].map(key));
     const n = norm(q);
     const all = [{ principal_type: "all", principal_id: "*", name: "Todos los usuarios", sub: "Cualquier persona con cuenta en PROTHEO" }]
       .concat(targets.groups.map((g) => ({ principal_type: "group", principal_id: g.id, name: g.name, sub: "Grupo" })))
@@ -269,15 +271,18 @@ async function membersModal(space) {
           <td class="cfg-actions"><button type="button" class="q-btn" data-add="${esc(key(c))}">+ Agregar</button></td></tr>`).join("")
           || `<tr><td class="cfg-empty">${q ? "Nadie más coincide con la búsqueda." : "Ya están todos agregados."}</td></tr>`}
       </tbody></table></div>
-      <h3 class="cfg-h3">Con acceso <small class="cfg-muted">${members.length}</small></h3>
+      <h3 class="cfg-h3">Con acceso <small class="cfg-muted">${owners.length + members.length}</small></h3>
       <div class="cfg-card"><table class="cfg-table">
         <thead><tr><th>Miembro</th>${valid.map((r) => `<th title="${esc(ROLE_HINT[r])}">${esc(ROLE_LABEL[r])}</th>`).join("")}<th></th></tr></thead>
-        <tbody>${members.map((x, i) => `<tr data-i="${i}">
+        <tbody>${owners.map((x) => `<tr>
+          <td><div class="cfg-user"><span class="cfg-avatar">${esc(initials(nameOf(x)))}</span>
+            <div><strong>${esc(nameOf(x))}</strong><small>${esc(kindLabel[x.principal_type] || "")} · ${esc(ROLE_LABEL.owner)}</small></div></div></td>
+          <td colspan="${valid.length}" class="cfg-muted" title="Quien creó el espacio tiene todos los roles">${esc(ROLE_LABEL.owner)} · todos los roles</td><td></td></tr>`).join("")}${members.map((x, i) => `<tr data-i="${i}">
           <td><div class="cfg-user"><span class="cfg-avatar">${x.principal_type === "all" ? "∗" : esc(initials(nameOf(x)))}</span>
             <div><strong>${esc(nameOf(x))}</strong><small>${esc(kindLabel[x.principal_type] || "")}${x.roles.length ? "" : " · elige al menos un rol"}</small></div></div></td>
           ${valid.map((r) => `<td><input type="checkbox" class="pm-cbx" data-role="${r}" ${x.roles.includes(r) ? "checked" : ""} aria-label="${esc(ROLE_LABEL[r])} para ${esc(nameOf(x))}" /></td>`).join("")}
           <td class="cfg-actions"><button type="button" class="cfg-icon danger" data-rm title="Quitar del espacio" aria-label="Quitar a ${esc(nameOf(x))}">${svg("trash")}</button></td></tr>`).join("")
-          || `<tr><td colspan="${valid.length + 2}" class="cfg-empty">Nadie tiene acceso todavía. Agrega personas o grupos arriba.</td></tr>`}</tbody>
+          || (owners.length ? "" : `<tr><td colspan="${valid.length + 2}" class="cfg-empty">Nadie tiene acceso todavía. Agrega personas o grupos arriba.</td></tr>`)}</tbody>
       </table></div>`;
     $("#mbSave").disabled = bad;
     $("#mbSave").title = bad ? "Cada miembro necesita al menos un rol" : "";

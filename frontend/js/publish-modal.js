@@ -5,11 +5,18 @@
 // Los usan el catálogo (menú «⋯») y el interior de la app. El servidor vuelve a validar cada derecho.
 
 import * as api from "./api.js";
+import { authService } from "./auth-service.js";
 import { esc, modal, toast, fmtDate } from "./ui-kit.js";
 
-export const ROLE_LABEL = { manage: "Gestionar", edit: "Editar", view: "Ver", publish: "Publicar", contribute: "Contribuir", operate: "Operar" };
+export const ROLE_LABEL = { owner: "Dueño", manage: "Gestionar", edit: "Editar", view: "Ver", publish: "Publicar", contribute: "Contribuir", operate: "Operar" };
 export const SPACE_TYPE_LABEL = { shared: "Compartido", managed: "Gestionado" };
-export const hasRole = (space, ...roles) => (space.my_roles || []).some((r) => roles.includes(r));
+/** «owner» (quien creó el espacio) tiene todos los roles; un administrador (users:manage) puede todo. */
+export const hasRole = (space, ...roles) => {
+  const mine = space.my_roles || [];
+  if (mine.includes("owner")) return true;
+  try { if (authService.can("users:manage")) return true; } catch { /* sin sesión */ }
+  return mine.some((r) => roles.includes(r));
+};
 
 /** ¿Es una copia publicada (solo lectura)? */
 export const isPublishedCopy = (app) => !!app?.source_app_id;

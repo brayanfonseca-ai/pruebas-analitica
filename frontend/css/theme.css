@@ -3039,3 +3039,7 @@ html[data-theme="dark"] .lp-log li.warn { color: #fcd34d; } html[data-theme="dar
 .lp-foot .ho-btn.primary { background: linear-gradient(110deg, #6366f1, #22d3ee); color: #fff; border-color: transparent; }
 @media (max-width: 620px) { .lp-stats { grid-template-columns: repeat(2, 1fr); } .lp-pipe li b { font-size: 10.5px; } }
 @media (prefers-reduced-motion: reduce) { .lp *, .lp-aurora { animation: none !important; } }
+
+/* Iconos y estado deshabilitado de botones (base común; las reglas más específicas mandan). */
+.q-btn > svg, .q-ed-btn > svg { width: 16px; height: 16px; flex: none; }
+.q-btn:disabled, .ho-btn:disabled { opacity: .5; cursor: not-allowed; }

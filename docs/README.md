@@ -14,6 +14,8 @@ Plataforma de analítica de datos **estilo Qlik Sense**, local y autocontenida: 
 | [`glosario.md`](./glosario.md) | Términos del dominio (app, hoja, dimensión, medida, modelo lógico…). |
 | [`diagramas.md`](./diagramas.md) | Diagramas de flujo (carga de datos, consulta asociativa, IA, informes, MCP). |
 | [`api-referencia.md`](./api-referencia.md) | Catálogo de endpoints REST del backend. |
+| [`guia-usuario/`](./guia-usuario/README.md) | **Guía de usuario** para personas que nunca usaron BI: entrar, espacios, cargar datos, hojas, publicar, colecciones, FAQ. |
+| [`despliegue-produccion.md`](./despliegue-produccion.md) | Despliegue en AWS EC2: publicar una versión, respaldo previo, retroceder, memoria y disco para big data. |
 | [`base-de-datos.md`](./base-de-datos.md) | PostgreSQL + Prisma: esquema, migraciones, usuarios, importación desde SQLite, respaldos. |
 | **Módulos** | |
 | [`modulos/00-login-hub.md`](./modulos/00-login-hub.md) | Login, Inicio, Catálogo, Crear. |
@@ -34,6 +36,7 @@ Plataforma de analítica de datos **estilo Qlik Sense**, local y autocontenida: 
 | [`modulos/13-notas-agente.md`](./modulos/13-notas-agente.md) | Notas para agente: diccionario de datos (qué es cada columna, con qué se cruza) que leen la IA y el MCP. |
 | [`modulos/14-embedding.md`](./modulos/14-embedding.md) | Embedding: incrustar hojas publicadas en otras webs con ID + token (iframe, SDK, API). |
 | [`modulos/23-capsulas.md`](./modulos/23-capsulas.md) | Cápsulas: tablas extraídas y preparadas una vez, comprimidas (.pcap) y versionadas, que cualquier app reutiliza; compartir, linaje y automatizaciones. |
+| [`modulos/24-espacios-y-publicacion.md`](./modulos/24-espacios-y-publicacion.md) | Espacios (personal, compartido, gestionado), roles, grupos, publicar a producción, duplicar, colecciones y migración de las etapas. |
 | [`modulos/22-agentes-conocimiento.md`](./modulos/22-agentes-conocimiento.md) | Agentes de IA (estudio por nodos, herramientas de solo lectura, traza) y base de conocimiento personal opcional (red neuronal, búsqueda). |
 
 ---
@@ -77,7 +80,9 @@ mvn -f .\backend-springboot\pom.xml -q -DskipTests spring-boot:run
 | MCP (TypeScript) | ✅ funcional |
 | Cápsulas | ✅ formato columnar comprimido con CRC y SHA-256, 10 versiones, linaje, uso en apps con recarga automática, compartir (ver/editar/organización), 4 nodos de automatización y 17 tools MCP (ver [23](./modulos/23-capsulas.md)) |
 | Agentes y conocimiento | ✅ estudio por nodos, 7 herramientas de solo lectura con traza, conversaciones; base de conocimiento personal apagada por defecto, con grafo y búsqueda (ver [22](./modulos/22-agentes-conocimiento.md)) |
-| Configuración: usuarios, permisos y etapas | ✅ CRUD de usuarios, roles, permisos individuales, etapas Personal/Desarrollo/Producción y hojas publicadas; validado por el servidor (ver [12](./modulos/12-configuracion-seguridad.md)) |
+| Configuración: usuarios, permisos y grupos | ✅ CRUD de usuarios, roles, permisos individuales, grupos y hojas publicadas; validado por el servidor (ver [12](./modulos/12-configuracion-seguridad.md)) |
+| Espacios, publicación y colecciones | ✅ Modelo de Qlik Cloud: espacios personal/compartido/gestionado con roles, miembros (usuarios, grupos, todos), publicar nueva o reemplazar conservando el id, duplicar, mover y colecciones que solo organizan; la etapa se deriva del espacio (ver [24](./modulos/24-espacios-y-publicacion.md)) |
+| Big data (Athena) | ✅ Tabla completa por segmentos Parquet en disco, calculada con DuckDB sobre todas las filas, sin tope de filas (ver [07](./modulos/07-conexiones.md)) |
 | Identidad visual «Neon Grid» + Temas | ✅ modo claro/oscuro/sistema (botón junto a la campana), página **Temas** (acento, fondo, animaciones) y paleta de comandos **Ctrl+K** (ver [arquitectura](./arquitectura.md)) |
 
 Esta documentación se actualiza junto con cada cambio funcional o de estructura del repositorio.

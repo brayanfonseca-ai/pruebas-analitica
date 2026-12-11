@@ -14,6 +14,8 @@ Conectar a fuentes externas y traer datos de verdad. Catálogo amplio de conecto
      elegir **Parcial** o una consulta que traiga un periodo (p. ej. un año o un mes) o los datos agrupados. Motivo:
      una tabla de millones de filas tarda horas en bajar (≈ 180 MB por millón de filas con 18 columnas) y no cabe en
      la memoria del servidor. Aplica igual a las cargas en una app, a las cápsulas y al script de carga (`Extraction`).
+     Si la tabla es de verdad más grande, en Athena existe la cuarta opción **Big data: toda la tabla por segmentos
+     (sin límite)** (ver «Big data» más abajo): el tope de 200.000 filas **no cambia** para las demás cargas.
   3. **Validar extracción**: cuenta las filas de la extracción completa y trae una muestra REAL de 50 filas sin cargarla; los errores de la fuente se muestran tal cual (p. ej. `TABLE_NOT_FOUND`).
   4. Cuatro entornos sobre la misma extracción:
      - **Vista previa**: la muestra ya transformada. En el encabezado de cada columna: **check para incluirla o quitarla**, **nombre editable** y **tipo** (Automático, Texto, Entero, Decimal, Fecha). Las columnas quitadas quedan como chips para volver a incluirlas; se marca cuántos vacíos tiene cada columna.
@@ -40,6 +42,68 @@ Conectar a fuentes externas y traer datos de verdad. Catálogo amplio de conecto
   - `engine/connect/` — `ConnectionExecutor` por tipo: `S3Executor` (AWS SDK v2: HeadBucket/ListObjects/lee objeto), `AthenaExecutor` (StartQueryExecution/SELECT), `JdbcExecutor` (Postgres/MySQL/MariaDB/SQL Server/Oracle/Redshift: SELECT real), `HttpExecutor` (REST/webfile GET), y `StubExecutor` (conectores sin credenciales disponibles: error honesto, no fingido).
   - `ConnectionRepository` — enmascara secretos (claves, tokens, contraseñas) en las respuestas.
 - Frontend: `frontend/js/connections.js` (catálogo + `openConnectionWizard`), `frontend/js/conn-hub.js` (desde el hub), métodos en `frontend/js/api.js`.
+
+## Big data: toda la tabla por segmentos (solo Amazon Athena)
+
+Para tablas de millones de filas que no caben en una carga normal (tope de 200.000 filas por extracción).
+
+### A nivel de usuario
+- En el **selector de datos**, el desplegable **Extracción** de una conexión Athena tiene la opción
+  **«Big data: toda la tabla por segmentos (sin límite)»**. La *Cantidad de filas* se desactiva. Al pie se lee
+  «Se cargará: toda la tabla, por segmentos y en segundo plano».
+- **Validar extracción** trae solo una página de 1.000 filas para revisar las columnas; la tabla completa llega al pulsar
+  **Cargar datos**.
+- **Los pasos de Transformar no se aplican** en big data (columnas calculadas, filtro, tipos…). Para acotar o preparar los
+  datos se usa una **consulta SQL propia**, que Athena ejecuta antes de exportar.
+- Al pulsar **Cargar datos** se abre la ventana **«Cargando tus datos»**. Muestra, cada 3 segundos, el paso actual de la carga:
+  «En cola…», «Athena está exportando la tabla en segmentos Parquet…», «Descargando segmentos: 12 de 40 · 850 MB»,
+  «Contando filas y preparando la muestra…». Al terminar: «Tabla X cargada completa: N filas en M segmentos» con una tarjeta
+  de la tabla (filas y campos). Si la ventana se cierra, **la carga sigue en segundo plano** y la tabla aparece al terminar.
+  Si falla, la ventana muestra «La carga no se completó» con el motivo y la tabla anterior (si existía) se conserva.
+- **Todo lo que se dibuja se calcula sobre todas las filas**: gráficos, KPI y valores de los filtros. Las vistas que trabajan
+  fila a fila (vista previa de la tabla, perfilado, modelo, ML) usan una **muestra de 20.000 filas**.
+- Las **medidas compuestas** (`a / b * 100`…), las dimensiones con expresión y las consultas de **varias tablas** usan la
+  muestra, no todas las filas. Un gráfico devuelve como máximo 5.000 grupos.
+- **Recargar el script** (Ejecutar script) vuelve a lanzar la carga big data de esas tablas en segundo plano; el registro dice
+  «Tabla grande X: la recarga completa por segmentos sigue en segundo plano».
+- Volver a cargar la misma tabla la **reemplaza**. Solo corre **una carga big data a la vez** (las demás esperan en cola) y no
+  se admiten dos cargas de la misma tabla a la vez.
+- Antes de empezar se comprueba el disco: hacen falta **al menos 2 GB libres**; si no, la carga falla con un aviso.
+
+### A nivel de desarrollo
+- `AthenaExecutor.unload()` ejecuta `UNLOAD (<sql>) TO 's3://…/protheo-unload/{jobId}/' WITH (format = 'PARQUET', compression = 'SNAPPY')`
+  en el bucket de resultados del workgroup, lista los archivos escritos y los descarga uno a uno.
+- `web/BigLoadService`: cola de un solo hilo (`big-load`); estados `queued → running → done | error | cancelled`. Descarga a
+  `{data-dir}/tables/{appId}/_carga-{jobId}.big/` y, al terminar, mueve la carpeta a
+  `{data-dir}/tables/{appId}/{tableId}.big/segmento-NNNNN.parquet` junto a `meta.json` (filas, columnas, tipos, segmentos,
+  bytes, `sample_rows`, `loaded_at`, conexión). Guarda la muestra de 20.000 filas como el CSV normal de la tabla
+  (`{tableId}.csv`) y el origen en `table_sources` con `mode: big`.
+- `engine/BigTables` (DuckDB embebido, JDBC `jdbc:duckdb:`): lee `read_parquet('…/segmento-*.parquet')` sobre el disco sin
+  cargarlo en memoria. `query()` traduce medidas simples de una sola tabla; devuelve `null` si hay medidas compuestas o
+  dimensión con expresión, y entonces la consulta se calcula sobre la muestra. También calcula los valores de los filtros sobre todas las filas.
+- `ScriptController`: al ejecutar el script, una tabla grande (`bigTables.isBig`) relanza `bigLoads.start(…)` con los
+  parámetros guardados en `table_sources`.
+- `AppCopier` copia también las carpetas `*.big` al publicar o duplicar una app; al borrar la tabla o la app se borran sus
+  segmentos.
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| POST | `/api/v1/apps/{appId}/connections/{connId}/big-load` | Encola la carga (`{table\|query, database, tableName}`; ignora `maxRows` y `transform`). Responde al momento con el trabajo `{id, state, step, table_name, segments_done, segments_total, bytes, rows, columns, table_id, message, created_at, finished_at}`. Solo Athena; 400 si no |
+| GET | `/api/v1/apps/{appId}/connections/big-loads` | Cargas de la app, la más reciente primero |
+| GET | `/api/v1/apps/{appId}/connections/big-loads/{jobId}` | Avance de una carga |
+| DELETE | `/api/v1/apps/{appId}/connections/big-loads/{jobId}` | Cancela una carga en cola o en curso (la tabla anterior se conserva) |
+
+Configuración (en `.env`, leída por `docker-compose.yml` y `application.yml`):
+
+| Variable | Por defecto | Qué controla |
+|---|---|---|
+| `DATASENSE_BIG_MEMORY` | `1GB` | Memoria máxima de DuckDB; lo que no cabe se desborda a disco (`tables/_duckdb_tmp`) |
+| `DATASENSE_BIG_THREADS` | `2` | Hilos de DuckDB |
+| `JAVA_OPTS` (`-XX:MaxRAMPercentage=55`) | 55 % | La JVM usa el 55 % de la RAM del contenedor para dejar sitio a DuckDB |
+| `DATASENSE_CONN_MAX_ROWS` | `200000` | Tope de las cargas **normales** (no afecta a big data) |
+
+**MCP**: `start_big_load`, `get_big_load`, `list_big_loads`, `cancel_big_load` (ver [10](./10-mcp.md)).
+Uso del disco y de la memoria en producción: [despliegue-produccion.md](../despliegue-produccion.md).
 
 ## Estado honesto de los conectores
 - **Verificados en vivo** (con credenciales del usuario, `us-east-2`): **S3** (carga real de tablas) y **Athena** (consulta real). Conexión de trabajo: **Athena Vigia Analytics PRD** (app *Athena (AWS)*) — catálogo `AwsDataCatalog`, base `vigia_datalake_database_analytics_prd`, workgroup `vigia-data-lake-dl-datalake-workgroup-prd` (su ubicación de resultados en S3 la impone el workgroup; el workgroup `primary` no tiene ubicación configurada). Probado: exploración de 13 bases y 79 tablas, vista previa, carga de `analytics_vehiculos`, recarga desde el script y uso de la conexión desde otra app.
@@ -84,4 +148,5 @@ Las rutas `/apps/{id}/connections…` siguen como alias de compatibilidad (el ed
 El catálogo (`js/connections.js`) se organiza por proveedor: **AWS**, **Microsoft**, **Google**, **Bases de datos**, **APIs y archivos web** e **IA y agentes (MCP)**. Con ejecutor real (**Disponible**): s3, athena, postgres, mysql, mariadb, sqlserver, oracle, redshift, webfile, rest. El resto guarda la configuración pero responde con un aviso honesto al probar/cargar (**Vista previa**).
 
 ### MCP
-`create_connection`, `test_connection`, `update_connection`, `delete_connection`, `get_connection_share_targets`, `share_connection`, `list_all_connections`.
+`create_connection`, `test_connection`, `update_connection`, `delete_connection`, `get_connection_share_targets`, `share_connection`, `list_all_connections`,
+y para big data `start_big_load`, `get_big_load`, `list_big_loads`, `cancel_big_load`.

@@ -36,7 +36,7 @@ Un cuaderno, al estilo de Jupyter o Hex, para explorar los datos de una aplicaci
 
 ### Quién puede qué
 - Ver y ejecutar: cualquiera que pueda ver la app (los visualizadores, solo en apps en Producción).
-- Crear y duplicar: permiso «Editar contenido» (`charts:edit`), también en apps en Producción.
+- Crear y duplicar: permiso «Editar contenido» (`charts:edit`) y poder escribir en la app: una copia publicada en un espacio gestionado es de solo lectura (ver [24](./24-espacios-y-publicacion.md)).
 - Cambiar o borrar: el autor o un administrador. Los demás lo ven en solo lectura y pueden duplicarlo.
 - Los tokens de embedding no tienen acceso.
 

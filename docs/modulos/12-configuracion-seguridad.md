@@ -1,7 +1,7 @@
 # 12 · Configuración, usuarios, permisos y etapas
 
-Seguridad real de PROTHEO: usuarios con contraseña, roles, permisos por persona y **etapas** de las
-aplicaciones (Personal · Desarrollo · Producción) con publicación de hojas. Todo lo aplica el **servidor**
+Seguridad real de PROTHEO: usuarios con contraseña, roles, permisos por persona, **grupos** y **espacios** (Personal ·
+compartidos de desarrollo · gestionados de producción) con publicación de apps y de hojas. Todo lo aplica el **servidor**
 en cada petición a `/api/v1/**`; la interfaz solo oculta lo que no se puede usar.
 
 ## A nivel de usuario
@@ -15,8 +15,10 @@ usuario llega a **Mi cuenta** desde el menú de su perfil (avatar).
   **rol** y, además, permisos sueltos: se parte de los del rol y se marca o desmarca (queda como «extra» o
   «quitado»). Buscador y filtro por rol.
 - **Roles y permisos**: matriz de lo que puede hacer cada rol.
-- **Etapas y publicación**: etapa y dueño de cada aplicación, y qué hojas están publicadas (se pueden
-  publicar o devolver a borrador desde aquí).
+- **Grupos**: conjuntos de usuarios (p. ej. «Vigía») para dar acceso a un espacio de una vez. **+ Nuevo grupo**, gestionar
+  miembros, editar y eliminar. Requiere `users:manage`. Ver [24](./24-espacios-y-publicacion.md).
+- **Etapas y publicación**: espacio (etapa) y dueño de cada aplicación, y qué hojas están publicadas (se pueden
+  publicar o devolver a borrador desde aquí). La etapa depende del espacio y se gestiona en **Espacios**.
 - **Mi cuenta**: perfil, permisos efectivos y cambio de contraseña.
 
 ### Permisos detallados (modelo empresarial)
@@ -60,18 +62,25 @@ sin cambiarle el rol.
 
 ### Etapas de una aplicación
 
-| Etapa | Quién la ve | Para qué |
-|---|---|---|
-| **Personal** | Solo su dueño (y el admin) | Toda app nueva nace aquí |
-| **Desarrollo** | El equipo técnico (quien puede editar o cargar datos) | Construir y probar |
-| **Producción** | Todos con `dashboard:view`; el **visualizador solo ve las hojas publicadas** | Publicada |
+La etapa **ya no se elige a mano: se deriva del espacio** donde está la app (modelo de Qlik Cloud, detalle en
+[24 · Espacios, grupos, publicación y colecciones](./24-espacios-y-publicacion.md)):
 
-**Regla de oro**: un visualizador ve un tablero únicamente si la app está en *Producción* **y** la hoja está
-*publicada*. En otra etapa, o con la hoja en borrador, no ve nada (la API responde como si no existiera).
-Pasar a/salir de Producción y publicar hojas exige `apps:publish`; modificar una app ya en Producción también.
-La etapa se cambia en la miga de la barra superior de la app, en el Catálogo/Analizar (se filtra por etapa) o
-en Configuración → Etapas; las hojas, en el menú «···» → *Publicar hoja*.
-El desarrollador también puede publicar. Para no hacerlo hoja por hoja, cada tarjeta de aplicación (Inicio, Catálogo, Analizar) tiene un menú «⋯» con **Publicar (app y todas sus hojas)**, accesos al Gestor de datos, Editor de carga, Modelo lógico, Informes, Notas para agente, nuevo experimento de ML, Conexiones y Embedding (cada opción solo aparece si hay permiso). Código: `frontend/js/app-menu.js`.
+| Etapa | Dónde está la app | Quién la ve | Para qué |
+|---|---|---|---|
+| **Personal** | Sin espacio | Solo su dueño (y el admin) | Toda app nueva nace aquí |
+| **Desarrollo** | En un **espacio compartido** | Los miembros del espacio, según su rol (*Ver*, *Editar*, *Gestionar*) | Construir y probar en equipo |
+| **Producción** | En un **espacio gestionado** (copia publicada) | Los miembros del espacio, según su rol; solo lectura | Publicada |
+
+**Dos filtros se suman**: el *rol en el espacio* (¿puede abrir o editar la app?) y el *permiso global* de la ruta
+(`apps:edit`, `apps:create`, `apps:publish`…). Además, un **visualizador** solo ve las **hojas publicadas** de una app.
+Un visualizador ve un tablero únicamente si tiene acceso al espacio **y** la hoja está *publicada*; si no, la API responde
+como si no existiera.
+
+Cómo se cambia: **Mover a espacio…** (Personal ⇄ espacio compartido) y **Publicar…** (copia en un espacio gestionado) en el
+menú «⋯» de la tarjeta o en la miga de la barra superior de la app; las hojas, en el menú «···» → *Publicar hoja*. El
+antiguo `PUT /apps/{id}/stage` se conserva por compatibilidad (`produccion` responde 400: hay que publicar).
+La pestaña **Etapas y publicación** de Configuración lista las apps con su espacio, su dueño y sus hojas publicadas.
+Para no publicar hoja por hoja, cada tarjeta de aplicación (Inicio, Aplicaciones, Espacios) tiene un menú «⋯» con **Mover a espacio…**, **Publicar…** (una copia en un espacio gestionado, con todas sus hojas publicadas), **Duplicar**, accesos al Gestor de datos, Editor de carga, Modelo lógico, Informes, Notas para agente, nuevo experimento de ML, Conexiones y Embedding (cada opción solo aparece si hay permiso). Código: `frontend/js/app-menu.js`.
 
 ### Protecciones
 - Contraseñas de 8+ caracteres, guardadas con PBKDF2-HMAC-SHA256 y sal aleatoria (nunca en claro).
@@ -79,8 +88,8 @@ El desarrollador también puede publicar. Para no hacerlo hoja por hoja, cada ta
 - Cambiar rol, permisos o contraseña de alguien, o desactivarlo, **cierra sus sesiones**.
 - 5 intentos fallidos en 15 minutos bloquean el correo temporalmente (HTTP 429).
 - Al borrar a un usuario, sus aplicaciones pasan a quien lo elimina.
-- Las apps que ya existían antes de esta función quedaron en *Desarrollo* a nombre del administrador: nadie con
-  rol visualizador las verá hasta que se publiquen.
+- Las apps que ya existían se migraron a espacios con la misma visibilidad: las de *Desarrollo* al espacio compartido
+  «Desarrollo» y las de *Producción* al espacio gestionado «Producción» (ver [24](./24-espacios-y-publicacion.md)).
 
 ## A nivel de desarrollo
 
@@ -90,12 +99,14 @@ El desarrollador también puede publicar. Para no hacerlo hoja por hoja, cada ta
 |---|---|
 | `Permissions` | Catálogo de roles/permisos/etapas y `required(método, ruta)`: permiso que exige cada endpoint. |
 | `AuthInterceptor` | Guarda de `/api/v1/**`: Bearer → usuario, permiso de la ruta, visibilidad y escritura de la app. 401/403/404 con `{detail}`. |
-| `AccessService` | Reglas por etapa (`canSee`, `canWrite`, `visibleApps`, `visibleSheets`). |
+| `AccessService` | Reglas por **espacio y rol** (`canSee`, `canWrite`, `canReload`, `visibleApps`, `visibleSheets`; ver [24](./24-espacios-y-publicacion.md)). |
 | `AuthService` | Login (token de 256 bits; en BD solo su SHA-256), validación, logout, revocación y bloqueo por intentos. |
 | `PasswordHasher`, `UserRepository`, `UserRecord`, `AuthBootstrap` | Hash, acceso a `users`, DTO, siembra de cuentas demo y asignación de dueño. |
 | `AuthController` | `POST /auth/login` (público), `GET /auth/me`, `POST /auth/logout`, `PUT /auth/password`, `GET /auth/catalog`. |
 | `UserController` | CRUD `/users` y `PUT /users/{id}/password`. |
-| `AppController` | Lista filtrada por etapa y `PUT /apps/{id}/stage` {stage, owner_id?}. |
+| `AppController` | Lista de apps filtrada por espacio. |
+| `AppSpaceController` | `PUT /apps/{id}/space`, `POST /apps/{id}/publish`, `GET /apps/{id}/publications`, `POST /apps/{id}/duplicate` y `PUT /apps/{id}/stage` (compatibilidad: la etapa se deriva del espacio). |
+| `SpaceController`, `GroupController` | Espacios con sus miembros y grupos de usuarios (`/users/groups`, `users:manage`). |
 | `SheetController` | Un visualizador solo recibe hojas con `visibility = publica`. |
 
 Tablas nuevas: `users`, `sessions`; en `apps`: `owner_id` y `stage`. `AppOut` ahora incluye
@@ -103,17 +114,18 @@ Tablas nuevas: `users`, `sessions`; en `apps`: `owner_id` y `stage`. `AppOut` ah
 
 **Frontend**: `js/auth-service.js` (sesión con token y permisos efectivos; `refresh()` los actualiza),
 `js/api.js` (`Authorization: Bearer`; ante 401 limpia la sesión y vuelve al login), `js/configuracion.js` +
-`pages/configuracion.html`, estilos `.cfg-*` y `.ds-stage*` en `css/theme.css`. El menú oculta lo que exige un
+`pages/configuracion.html` (pestañas Usuarios · Grupos · Roles · Matriz de permisos · Auditoría · Etapas y publicación · Mi cuenta), estilos `.cfg-*` y `.ds-stage*` en `css/theme.css`. El menú oculta lo que exige un
 permiso que no se tiene (`NAV[].perm`) y `app.js` hace lo mismo con las vistas (`VIEW_GROUPS[].perm`).
 
 **MCP** (paridad): `get_current_user`, `get_security_catalog`, `list_users`, `create_user`, `update_user`,
-`reset_user_password`, `delete_user`, `set_app_stage` y `set_sheet_visibility` (publicar). El MCP inicia
+`reset_user_password`, `delete_user`, `set_app_stage` (compatibilidad), `set_sheet_visibility` (publicar hojas) y, para
+espacios y grupos, las de [24](./24-espacios-y-publicacion.md) (`publish_app`, `move_app_to_space`, `list_groups`…). El MCP inicia
 sesión con `DATASENSE_USER` / `DATASENSE_PASSWORD` (por defecto la cuenta admin de demostración): si cambias
 esa contraseña, actualiza las variables en `mcp.json`.
 
 ## Limitaciones honestas
 - Es seguridad de aplicación para uso local/equipo: no hay HTTPS, recuperación por correo ni doble factor.
-- Los experimentos de ML se filtran por permiso (`ml:run`), no por la etapa de su app.
+- Los experimentos de ML se filtran por permiso (`ml:run`), no por el espacio de su app.
 - La Configuración es para administradores. La campana la tiene todo usuario: cada uno ve sus alertas y cargas programadas, y solo el administrador ve además la actividad de la plataforma (ver [16](./16-automatizar.md)).
 - Alertas: las crea cualquiera que vea la app; editar o borrar una ajena exige `apps:publish`. Programar la carga exige `data:import` y corre con los permisos de quien la guardó.
 
@@ -125,4 +137,4 @@ En **Configuración → Roles y permisos** la matriz es editable: el administrad
 - Tablas `role_permissions (role, permissions)`, `custom_roles (id, label, description, permissions, …)` y `security_audit`. `Permissions.setRoleOverride/putCustomRole/roleDefaults/expand/effective/explain` aplican lo guardado; `Permissions.required(método, ruta)` devuelve el permiso detallado y `modifiesApp` decide si además hace falta poder escribir en la app según su etapa.
 - API (`roles:manage` para escribir): `POST /api/v1/users/roles` {label, description?, copy_from?, permissions?}, `PUT /api/v1/users/roles/{role}` {permissions?, label?, description?}, `DELETE /api/v1/users/roles/{role}[?reassign_to=]`; `GET /api/v1/users/{id}/effective` (`users:manage`); `GET /api/v1/users/audit?limit=&target_type=&target_id=` (`audit:view`). `GET /auth/catalog` devuelve `roles` (con `custom`, `customized`, `factory`), `permissions` (con `module`, `action`, `risk`), `modules`, `actions`, `legacy` y `stages`.
 - MCP: `get_security_catalog`, `set_role_permissions`, `reset_role_permissions`, `create_role`, `update_role`, `delete_role` (ACCIÓN DESTRUCTIVA), `get_effective_permissions`, `list_security_audit`; `create_user`/`update_user` aceptan roles personalizados y permisos detallados.
-- Frontend: `js/configuracion.js` (pestañas Usuarios · Roles · Matriz de permisos · Auditoría · Etapas · Mi cuenta), estilos `.pm-*` en `css/theme.css` (sección «Permisos empresariales»).
+- Frontend: `js/configuracion.js` (pestañas Usuarios · Grupos · Roles · Matriz de permisos · Auditoría · Etapas y publicación · Mi cuenta), estilos `.pm-*` en `css/theme.css` (sección «Permisos empresariales»).
