@@ -16,6 +16,16 @@ export const PALETTE = [
   "#6366f1", "#06b6d4", "#f59e0b", "#f43f5e", "#8b5cf6",
   "#10b981", "#ec4899", "#0ea5e9", "#84cc16", "#64748b",
 ];
+// Paletas que el usuario elige en «Colores y leyenda» (series y colorear por dimensión).
+export const PALETTES = {
+  protheo: { label: "PROTHEO (índigo, cian, ámbar…)", colors: PALETTE },
+  calida: { label: "Cálida (rojos, naranjas, dorados)", colors: ["#e11d48", "#f97316", "#f59e0b", "#eab308", "#dc2626", "#fb7185", "#ea580c", "#ca8a04", "#be123c", "#fdba74"] },
+  fria: { label: "Fría (azules, verdes, turquesa)", colors: ["#2563eb", "#0891b2", "#059669", "#4f46e5", "#0d9488", "#38bdf8", "#16a34a", "#6366f1", "#14b8a6", "#1e40af"] },
+  pastel: { label: "Pastel", colors: ["#a5b4fc", "#67e8f9", "#fcd34d", "#fda4af", "#c4b5fd", "#6ee7b7", "#f9a8d4", "#7dd3fc", "#bef264", "#cbd5e1"] },
+  sobria: { label: "Sobria (grises y azul)", colors: ["#1e3a8a", "#475569", "#3b82f6", "#94a3b8", "#0f172a", "#64748b", "#60a5fa", "#cbd5e1", "#334155", "#93c5fd"] },
+};
+/** Colores de la paleta elegida (la de PROTHEO si no hay o no existe). */
+export const paletteOf = (name) => (PALETTES[name] || PALETTES.protheo).colors;
 // Paleta anterior: los gráficos guardados con esos colores se pintan con su equivalente nuevo.
 const LEGACY_PALETTE = ["#0a8f3c", "#1f6feb", "#f0a132", "#c0392b", "#8e44ad", "#16a085", "#d35400", "#2c3e50", "#7f8c8d", "#b8860b", "#172983"];
 /** Color de un objeto: el elegido por el usuario o el primero de la paleta; los de la paleta vieja se traducen. */

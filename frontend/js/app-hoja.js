@@ -13,7 +13,7 @@
 import * as api from "./api.js";
 import { svg } from "./hub-nav.js";
 import {
-  CHART_TYPES as BASE_TYPES, GROUPS as BASE_GROUPS, getType as baseGetType, typeIcon, roleLabel, defaultProps, isComplete, PALETTE,
+  CHART_TYPES as BASE_TYPES, GROUPS as BASE_GROUPS, getType as baseGetType, typeIcon, roleLabel, defaultProps, isComplete, PALETTE, PALETTES,
 } from "./chart-types.js";
 import {
   buildQuery, mergeSelections, renderChart, renderKpi, renderTable, renderFilterPane, renderText,
@@ -2021,6 +2021,12 @@ export async function render(mount, ctx) {
       if (def.axes) {
         pres.push(`<label class="ho-check"><input type="checkbox" data-look-chk="scrollbar" ${look.scrollbar ? "checked" : ""}/> Barra de desplazamiento</label>`);
       }
+      pres.push(`<div class="ho-p-field"><label class="ho-p-label">Tamaño de letra</label>
+        <select data-look-sel="fontSize">
+          <option value="small" ${look.fontSize === "small" ? "selected" : ""}>Pequeña</option>
+          <option value="normal" ${!look.fontSize || look.fontSize === "normal" ? "selected" : ""}>Normal</option>
+          <option value="large" ${look.fontSize === "large" ? "selected" : ""}>Grande</option>
+        </select></div>`);
       pres.push(`<div class="ho-p-field"><label class="ho-p-label">Espaciado y relleno</label>
         <select data-look-sel="padding">
           <option value="normal" ${!look.padding || look.padding === "normal" ? "selected" : ""}>Normal</option>
@@ -2044,6 +2050,9 @@ export async function render(mount, ctx) {
         <div class="ho-p-field"><label class="ho-p-label" for="pColor">Color</label>
           <div class="ho-colors">${PALETTE.map((c) => `<button class="ho-swatch ${look.color === c ? "on" : ""}" data-color="${c}" style="background:${c}" title="${c}"></button>`).join("")}
           <input type="color" id="pColor" value="${esc(look.color || PALETTE[0])}" title="Color personalizado" /></div></div>
+        ${def.palette || def.legend ? `<div class="ho-p-field"><label class="ho-p-label">Paleta (varias series y por dimensión)</label><select data-look-sel="palette">
+          ${Object.entries(PALETTES).map(([k, v]) => `<option value="${k}" ${(look.palette || "protheo") === k ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</select>
+          <div class="ho-colors">${PALETTES[look.palette || "protheo"]?.colors.slice(0, 8).map((c) => `<span class="ho-swatch" style="background:${c};cursor:default"></span>`).join("") || ""}</div></div>` : ""}
         ${def.palette ? `<label class="ho-check"><input type="checkbox" data-look-chk="byDimension" ${look.byDimension ? "checked" : ""}/> Colorear por dimensión</label>` : ""}
         ${def.legend ? `${toggle("pLegend", "Mostrar leyenda", look.legend !== false)}
           <div class="ho-p-field"><label class="ho-p-label">Posición de la leyenda</label><select data-look-sel="legendPos">

@@ -2,7 +2,7 @@
 // que devuelve el motor Python. No calcula agregaciones: solo ordena/limita la
 // PRESENTACIÓN del resultado (orden, Top N) y pinta con Chart.js o HTML.
 
-import { PALETTE, themeColor } from "./chart-types.js";
+import { PALETTE, themeColor, paletteOf } from "./chart-types.js";
 import { formatValue } from "./num-format.js";
 
 const NF = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
@@ -30,6 +30,22 @@ export function fmtAs(v, mode) {
     case "number": return NF.format(v);
     default: return NF.format(v);
   }
+}
+
+const NF_COMPACT = new Intl.NumberFormat("es-CO", { notation: "compact", maximumFractionDigits: 1 });
+
+/**
+ * Versión corta de un valor para ejes y etiquetas de datos: respeta el formato
+ * elegido en la medida; en automático abrevia (111,5 mil · 2,3 M) y evita decimales largos.
+ */
+export function fmtShort(v, mode) {
+  if (v === null || v === undefined || Number.isNaN(v)) return "-";
+  if (typeof v !== "number") return String(v);
+  if (mode && mode !== "auto") return fmtAs(v, mode);
+  const a = Math.abs(v);
+  if (a >= 10000) return NF_COMPACT.format(v);
+  if (a >= 100) return NF_INT.format(v);
+  return NF.format(v);
 }
 
 /** Etiqueta de una dimensión con su formato (fechas, números sin decimales, MAYÚSCULAS…). */
@@ -161,7 +177,20 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
   host.appendChild(wrap);
 
   const horizontal = look.orientation === "horizontal" && def.type !== "pie";
-  const dimColor = (i) => PALETTE[i % PALETTE.length];
+  const pal = paletteOf(look.palette);
+  const dimColor = (i) => pal[i % pal.length];
+  const fs = { small: 10, normal: 11, large: 13 }[look.fontSize] || 11;   // «Tamaño de letra»
+  // «Barra de desplazamiento»: con muchas categorías el lienzo crece y el objeto se desplaza.
+  if (look.scrollbar && def.axes && def.type !== "pie") {
+    const n = (rawResult.labels || []).length;
+    const need = n * (horizontal ? 26 : 56);
+    host.style.overflow = "auto";
+    Object.assign(wrap.style, horizontal
+      ? { inset: "auto", left: "0", top: "0", width: "100%", height: `max(100%, ${need}px)` }
+      : { inset: "auto", left: "0", top: "0", height: "100%", width: `max(100%, ${need}px)` });
+  } else {
+    host.style.overflow = "";
+  }
   const dim = (i) => (selectedValues.length && !selectedValues.includes(data.labels[i]) ? 0.35 : 1);
 
   let type = def.type;
@@ -204,8 +233,8 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
       type: i === 0 ? "bar" : "line",
       label: s.label,
       data: s.values,
-      backgroundColor: i === 0 ? withAlpha(themeColor(look.color), 0.85) : PALETTE[1],
-      borderColor: i === 0 ? themeColor(look.color) : PALETTE[1],
+      backgroundColor: i === 0 ? withAlpha(themeColor(look.color), 0.85) : pal[i % pal.length],
+      borderColor: i === 0 ? themeColor(look.color) : pal[i % pal.length],
       borderWidth: i === 0 ? 0 : 2,
       tension: 0.25,
       order: i === 0 ? 2 : 1,
@@ -215,7 +244,7 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
   } else {
     const isLine = def.type === "line";
     datasets = data.series.map((s, si) => {
-      const base = data.series.length > 1 ? PALETTE[si % PALETTE.length] : themeColor(look.color);
+      const base = data.series.length > 1 ? pal[si % pal.length] : themeColor(look.color);
       const values = isLine && look.missing === "zero" ? s.values.map((v) => v ?? 0) : s.values;
       return {
         label: s.label,
@@ -227,9 +256,11 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
         borderWidth: isLine ? 2 : 0,
         fill: isLine && look.lineStyle === "area",
         pointRadius: isLine ? (look.points ? 3 : 0) : undefined,
+        pointHoverRadius: isLine ? 4 : undefined,
         spanGaps: isLine && look.missing === "connect",
-        tension: 0.25,
-        borderRadius: isLine ? 0 : 2,
+        tension: 0.3,
+        borderRadius: isLine ? 0 : 3,
+        maxBarThickness: isLine ? undefined : 48,
       };
     });
   }
@@ -239,25 +270,27 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
   const dimF = props.dims?.[0]?.fmt;
   const viewLabels = dimF && dimF !== "auto" ? data.labels.map((l) => fmtDim(l, dimF)) : data.labels;
   const mF = (i) => props.measures?.[i]?.fmt;
-  const valTick = (v) => (typeof v === "number" && mF(0) && mF(0) !== "auto" ? fmtAs(v, mF(0)) : v);
+  const valTick = (v) => (typeof v === "number" ? fmtShort(v, mF(0)) : v);
+  // Eje de categorías: sin girar el texto; Chart.js salta etiquetas cuando no caben.
+  const catTicks = { autoSkip: true, autoSkipPadding: 12, maxRotation: 0, minRotation: 0 };
   if (def.type === "radar") {
     return _finishChart(canvas, { type: "radar", data: { labels: viewLabels, datasets },
       options: { responsive: true, maintainAspectRatio: false,
-        plugins: { legend: { display: showLegend, labels: { boxWidth: 10, font: { size: 11 } } } },
-        scales: { r: { ticks: { font: { size: 10 } } } } } });
+        plugins: { legend: { display: showLegend, labels: { boxWidth: 10, font: { size: fs } } } },
+        scales: { r: { ticks: { font: { size: fs - 1 } } } } } });
   }
   const axisScales = def.axes
     ? {
         x: {
           stacked: look.barMode === "stacked",
-          ticks: { display: look.xLabels !== false, font: { size: 11 }, ...(horizontal ? { callback: valTick } : {}) },
+          ticks: { display: look.xLabels !== false, font: { size: fs }, ...(horizontal ? { callback: valTick, maxTicksLimit: 6 } : catTicks) },
           title: { display: !!look.xTitle, text: look.xTitle },
           grid: { display: false },
         },
         y: {
           stacked: look.barMode === "stacked",
           beginAtZero: true,
-          ticks: { display: look.yLabels !== false, font: { size: 11 }, ...(!horizontal ? { callback: valTick } : {}) },
+          ticks: { display: look.yLabels !== false, font: { size: fs }, ...(!horizontal ? { callback: valTick, maxTicksLimit: 6 } : { autoSkip: true }) },
           title: { display: !!look.yTitle, text: look.yTitle },
         },
         ...(def.type === "combo" && data.series.length > 1 ? {
@@ -265,7 +298,7 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
             position: "right",
             beginAtZero: true,
             grid: { drawOnChartArea: false },
-            ticks: { display: look.yLabels !== false, font: { size: 11 }, callback: (v) => (typeof v === "number" && mF(1) && mF(1) !== "auto" ? fmtAs(v, mF(1)) : v) },
+            ticks: { display: look.yLabels !== false, font: { size: fs }, maxTicksLimit: 6, callback: (v) => (typeof v === "number" ? fmtShort(v, mF(1)) : v) },
           },
         } : {}),
       }
@@ -278,13 +311,16 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
       responsive: true,
       maintainAspectRatio: false,
       animation: { duration: 250 },
+      // «Espaciado y relleno»; con etiquetas de valor se deja aire arriba para el número del punto más alto.
+      layout: { padding: (() => { const p = { compact: 2, spacious: 20 }[look.padding] ?? 8; return { top: p + (look.valueLabels ? 12 : 0), right: p, bottom: p, left: p }; })() },
       indexAxis: horizontal ? "y" : "x",
       cutout: def.type === "pie" && look.donut ? "55%" : undefined,
       scales: axisScales,
       plugins: {
-        legend: { display: !!showLegend, position: look.legendPos === "bottom" ? "bottom" : look.legendPos === "right" ? "right" : "top", labels: { boxWidth: 10, font: { size: 11 } } },
+        legend: { display: !!showLegend, position: look.legendPos === "bottom" ? "bottom" : look.legendPos === "right" ? "right" : "top", labels: { boxWidth: 10, font: { size: fs } } },
         tooltip: {
           enabled: look.tooltip !== false,
+          ...(def.type === "line" || def.type === "combo" ? { mode: "index", intersect: false } : {}),
           callbacks: def.type === "scatter"
             ? { label: (c) => `${c.raw.label}: (${fmt(c.raw.x)}, ${fmt(c.raw.y)})` }
             : {
@@ -306,7 +342,7 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
     plugins: [
       refLinesPlugin(props.addons?.refLines, horizontal),
       trendPlugin(props.measures, horizontal),
-      valueLabelsPlugin(look.valueLabels && !isLineArea(def, look), props.measures),
+      valueLabelsPlugin(look.valueLabels && !isLineArea(def, look), props.measures, fs),
     ],
   });
   return () => chart.destroy();
@@ -366,20 +402,25 @@ function trendPlugin(measures, horizontal) {
 }
 
 /** Dibuja etiquetas de valores sobre cada punto de dato (barras/líneas). */
-function valueLabelsPlugin(on, measures) {
+function valueLabelsPlugin(on, measures, fs = 11) {
   return {
     id: "dsValueLabels",
     afterDatasetsDraw(chart) {
       if (!on) return;
       const { ctx } = chart;
+      const area = chart.chartArea || { top: 0, bottom: 0, left: 0, right: 0 };
+      const horiz = chart.options.indexAxis === "y";
+      const drawn = [];   // cajas ya pintadas: una etiqueta que pisa a otra no se dibuja
+      const fits = (b) => !drawn.some((d) => b.x < d.x + d.w && b.x + b.w > d.x && b.y < d.y + d.h && b.y + b.h > d.y);
       chart.data.datasets.forEach((ds, si) => {
         const meta = chart.getDatasetMeta(si);
         if (!meta || meta.hidden) return;
         const mode = measures?.[si]?.fmt;
+        const label = (x) => fmtShort(x, mode);
         ctx.save();
         // El color se lee en cada pintado: al cambiar de tema, theme.js repinta y las etiquetas lo siguen.
         const dark = document.documentElement.getAttribute("data-theme") === "dark";
-        ctx.font = "600 10.5px Segoe UI, sans-serif";
+        ctx.font = `600 ${fs - 0.5}px Segoe UI, sans-serif`;
         ctx.fillStyle = dark ? "#e2e8f0" : "#334155";
         // Halo del color del fondo para que el número se lea encima de líneas, rejilla y barras.
         ctx.strokeStyle = dark ? "rgba(11,16,34,.9)" : "rgba(255,255,255,.9)";
@@ -389,13 +430,13 @@ function valueLabelsPlugin(on, measures) {
         // Torta: x/y del sector es el centro del círculo; tooltipPosition() da el punto medio de cada sector.
         const isArc = meta.type === "pie" || meta.type === "doughnut";
         const total = isArc ? ds.data.reduce((a, b) => a + (Number(b) || 0), 0) || 1 : 0;
-        if (isArc) { ctx.font = "600 11px Segoe UI, sans-serif"; ctx.fillStyle = "#fff"; ctx.textBaseline = "middle"; }
+        if (isArc) { ctx.font = `600 ${fs}px Segoe UI, sans-serif`; ctx.fillStyle = "#fff"; ctx.textBaseline = "middle"; }
         // Con poco espacio por punto, solo máximo, mínimo y último: las etiquetas no se pisan en pantallas pequeñas.
         let keep = null;
         if (!isArc && meta.data.length > 1) {
           const room = (chart.chartArea?.width || 0) / meta.data.length;
           // Espacio que necesita la etiqueta más ancha (p. ej. «$ 9.522,5 M»), no un número fijo.
-          const need = Math.max(46, ...ds.data.map((x) => (x == null ? 0 : ctx.measureText(fmtAs(x, mode)).width))) + 8;
+          const need = Math.max(30, ...ds.data.map((x) => (x == null ? 0 : ctx.measureText(label(x)).width))) + 10;
           if (room < need) {
             const nums = ds.data.map((x) => (x == null ? null : Number(x)));
             const valid = nums.map((x, k) => [x, k]).filter(([x]) => x != null && !Number.isNaN(x));
@@ -413,13 +454,32 @@ function valueLabelsPlugin(on, measures) {
             const share = (Number(v) || 0) / total;
             if (share < 0.04) return;   // sectores muy pequeños: sin etiqueta (se lee en el tooltip)
             const p = el.tooltipPosition();
-            ctx.fillText(fmtAs(v, mode), p.x, p.y - 7);
+            ctx.fillText(label(v), p.x, p.y - 7);
             ctx.fillText(`${(share * 100).toLocaleString("es-CO", { maximumFractionDigits: 1 })} %`, p.x, p.y + 7);
             return;
           }
-          const txt = fmtAs(v, mode);
-          ctx.strokeText(txt, el.x, el.y - 5);
-          ctx.fillText(txt, el.x, el.y - 5);
+          const txt = label(v);
+          const w = ctx.measureText(txt).width, h = 12;
+          let x, y;
+          if (horiz) {
+            ctx.textAlign = "left"; ctx.textBaseline = "middle";
+            x = Math.min(el.x + 5, area.right - w - 2); y = el.y;
+            if (!fits({ x, y: y - h / 2, w, h })) return;
+            drawn.push({ x, y: y - h / 2, w, h });
+          } else {
+            ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+            x = Math.max(area.left + w / 2 + 2, Math.min(el.x, area.right - w / 2 - 2));
+            y = el.y - 6;
+            if (y - h < area.top) y = el.y + h + 6;   // sin espacio arriba: debajo del punto
+            let box = { x: x - w / 2 - 2, y: y - h, w: w + 4, h: h + 2 };
+            if (!fits(box)) {   // segunda opción: debajo del punto
+              y = el.y + h + 6; box = { x: x - w / 2 - 2, y: y - h, w: w + 4, h: h + 2 };
+              if (!fits(box)) return;
+            }
+            drawn.push(box);
+          }
+          ctx.strokeText(txt, x, y);
+          ctx.fillText(txt, x, y);
         });
         ctx.restore();
       });
@@ -458,7 +518,7 @@ export function renderKpi(host, props, result) {
   host.innerHTML = `
     <div class="ho-kpi" style="text-align:${esc(look.kpiAlign || "center")};">
       ${repeated ? "" : `<div class="ho-kpi-label">${esc(label)}</div>`}
-      <div class="ho-kpi-value" style="color:${esc(themeColor(look.color))};--kpi-c:${esc(themeColor(look.color))};">${esc(fmtAs(result.value, mode))}</div>
+      <div class="ho-kpi-value" style="color:${esc(themeColor(look.color))};--kpi-c:${esc(themeColor(look.color))};" title="${esc(fmtAs(result.value, mode))}">${esc(fmtShort(result.value, mode))}</div>
       ${cmp}
     </div>`;
   return null;
@@ -472,17 +532,19 @@ export function renderTable(host, props, result, totals, { onSelect, selectedVal
   const dimLabel = dimName || props.dims[0]?.label || "Dimensión";
   const heads = data.series.map((s, i) => measureLabels[i] || props.measures[i]?.label || s.label || `Medida ${i + 1}`);
   const mFmt = data.series.map((_, i) => props.measures[i]?.fmt); // formato por medida
+  // Automático: enteros sin decimales a partir de 100; los demás con 2 como máximo.
+  const cell = (v, f) => (typeof v === "number" && (!f || f === "auto") && Math.abs(v) >= 100 ? NF_INT.format(v) : fmtAs(v, f));
   const showTotals = props.look?.totals !== false && totals;
   host.innerHTML = `
     <div class="ho-table-wrap">
       <table class="ho-table">
         <thead><tr><th>${esc(dimLabel)}</th>${heads.map((h) => `<th class="num">${esc(h)}</th>`).join("")}</tr></thead>
         <tbody>
-          ${showTotals ? `<tr class="ho-total"><td>Totales</td>${totals.map((t, mi) => `<td class="num">${esc(fmtAs(t, mFmt[mi]))}</td>`).join("")}</tr>` : ""}
+          ${showTotals ? `<tr class="ho-total"><td>Totales</td>${totals.map((t, mi) => `<td class="num">${esc(cell(t, mFmt[mi]))}</td>`).join("")}</tr>` : ""}
           ${data.labels.map((l, i) => `
             <tr data-i="${i}" class="${selectedValues.includes(l) ? "sel" : ""}">
               <td>${esc(fmtDim(l, props.dims?.[0]?.fmt))}</td>
-              ${data.series.map((s, mi) => `<td class="num">${esc(fmtAs(s.values[i], mFmt[mi]))}</td>`).join("")}
+              ${data.series.map((s, mi) => `<td class="num">${esc(cell(s.values[i], mFmt[mi]))}</td>`).join("")}
             </tr>`).join("")}
         </tbody>
       </table>
