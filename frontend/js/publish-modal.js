@@ -41,9 +41,10 @@ export async function openPublishModal(app, { onDone } = {}) {
   const $ = (s) => m.el.querySelector(s);
   let spaces = [], pubs = [];
   try {
-    const [all, list] = await Promise.all([api.listSpaces(), api.listPublications(app.id).catch(() => [])]);
+    const [all, list] = await Promise.all([api.listSpaces(), api.listPublications(app.id).catch(() => null)]);
     spaces = all.filter((s) => s.type === "managed" && hasRole(s, "publish", "manage"));
-    pubs = list || [];
+    // GET /apps/{id}/publications devuelve {source, copies}: las versiones publicadas son «copies».
+    pubs = Array.isArray(list) ? list : (Array.isArray(list?.copies) ? list.copies : []);
   } catch (e) {
     $("#pbLoad").hidden = true; showErr($("#pbErr"), `No se pudieron cargar los espacios: ${e.message}`);
     return m;
@@ -78,7 +79,7 @@ export async function openPublishModal(app, { onDone } = {}) {
     $("#pbGo").disabled = st.mode === "replace" && !st.target;
     $("#pbGo").textContent = st.mode === "replace" ? "Reemplazar versión" : "Publicar";
   };
-  paint();
+  try { paint(); } catch (e) { showErr($("#pbErr"), `No se pudo preparar la publicación: ${e.message}`); return m; }
   body.addEventListener("change", (e) => {
     if (e.target.id === "pbSpace") { st.space = e.target.value; paint(); }
     else if (e.target.name === "pbMode") { st._name = $("#pbName")?.value ?? st._name; st.mode = e.target.value; paint(); }
@@ -126,7 +127,7 @@ export async function openMoveModal(app, { onDone } = {}) {
       ${spaces.length ? "" : `<small>No tienes espacios compartidos donde puedas editar. Crea uno en la página Espacios.</small>`}</div>`;
     $("#mvGo").disabled = choice === current;
   };
-  paint();
+  try { paint(); } catch (e) { showErr($("#pbErr"), `No se pudo preparar la publicación: ${e.message}`); return m; }
   body.addEventListener("change", (e) => { if (e.target.name === "mvSp") { choice = e.target.value; paint(); } });
   $("#mvGo").addEventListener("click", async () => {
     $("#mvErr").hidden = true;
