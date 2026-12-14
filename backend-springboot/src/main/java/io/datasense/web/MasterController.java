@@ -49,7 +49,7 @@ public class MasterController {
         Map<String, List<String>> idx = new LinkedHashMap<>();
         for (Map<String, Object> row : tables.listTables(appId)) {
             String tableName = (String) row.get("name");
-            DataFrame df = store.load(appId, (String) row.get("id"));
+            DataFrame df = store.loadShared(appId, (String) row.get("id"));
             for (String col : df.columns()) {
                 idx.computeIfAbsent(col, k -> new ArrayList<>()).add(tableName);
             }
@@ -74,7 +74,7 @@ public class MasterController {
             if (Boolean.TRUE.equals(r.get("calculated"))) {
                 for (Map<String, Object> row : tables.listTables(appId)) {
                     if (!r.get("table").equals(row.get("name"))) continue;
-                    DataFrame df = Expressions.withCalculated(store.load(appId, (String) row.get("id")), (String) r.get("field"), (String) r.get("expr"));
+                    DataFrame df = Expressions.withCalculated(store.loadShared(appId, (String) row.get("id")), (String) r.get("field"), (String) r.get("expr"));
                     List<String> vals = df.columnValues((String) r.get("field")).stream().filter(v -> v != null && !v.isBlank()).distinct().toList();
                     r.put("distinct", vals.size());
                     r.put("sample", vals.stream().limit(6).toList());
@@ -117,9 +117,9 @@ public class MasterController {
             Map<String, DataFrame> loaded = new java.util.HashMap<>();
             for (Map<String, Object> row : tables.listTables(appId)) {
                 if (!String.valueOf(r.get("table")).equals(row.get("name"))) continue;
-                DataFrame df = store.load(appId, (String) row.get("id"));
+                DataFrame df = store.loadShared(appId, (String) row.get("id"));
                 for (Map<String, Object> c : calculatedDims(appId))
-                    if (c.get("table").equals(row.get("name"))) df = Expressions.withCalculated(df, (String) c.get("field"), (String) c.get("expr"));
+                    if (c.get("table").equals(row.get("name")) && String.valueOf(r).contains((String) c.get("field"))) df = Expressions.withCalculated(df, (String) c.get("field"), (String) c.get("expr"));
                 loaded.put((String) row.get("name"), df);
             }
             var m = new io.datasense.model.AppModels.MeasureSpec((String) r.get("table"), (String) r.get("field"), (String) r.get("agg"),

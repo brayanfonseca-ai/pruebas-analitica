@@ -111,8 +111,8 @@ function renderProfile() {
     <button class="q-prof-item" id="profCatalog">Ir a Aplicaciones</button>
     <button class="q-prof-item" id="profAccount">Mi cuenta</button>
     <button class="q-prof-item" id="profLogout">Cerrar sesión</button>`;
-  avatar.addEventListener("click", (e) => {
-    e.stopPropagation();
+  // Sin stopPropagation: así los demás menús (hoja, espacio, app) también se cierran con este clic.
+  avatar.addEventListener("click", () => {
     pop.hidden = !pop.hidden;
     avatar.setAttribute("aria-expanded", String(!pop.hidden));
   });

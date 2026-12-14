@@ -112,12 +112,13 @@ const DEFS = [
   },
   {
     type: "boxplot", label: "Diagrama de caja", icon: "box", group: "viz", available: true, render: "box",
-    roles: { dims: { min: 1, max: 1, labels: ["Grupo"] }, measures: { min: 1, max: 1, labels: ["Medida"] } },
-    size: { w: 12, h: 8 }, axes: true, legend: false, presentation: ["orientation"],
+    roles: { dims: { min: 1, max: 2, labels: ["Grupo", "Detalle (opcional)"] }, measures: { min: 1, max: 1, labels: ["Medida"] } },
+    // Dibujado en HTML siempre en vertical: sin selector de orientación (no tendría efecto).
+    size: { w: 12, h: 8 }, axes: true, legend: false, presentation: [],
   },
   {
     type: "distribution", label: "Diagrama de distribución", icon: "dist", group: "viz", available: true, render: "distribution",
-    roles: { dims: { min: 1, max: 1, labels: ["Grupo"] }, measures: { min: 1, max: 1, labels: ["Valor"] } },
+    roles: { dims: { min: 1, max: 2, labels: ["Grupo", "Detalle (opcional)"] }, measures: { min: 1, max: 1, labels: ["Valor"] } },
     size: { w: 12, h: 8 }, axes: true, legend: false, presentation: [],
   },
   {
@@ -138,7 +139,8 @@ const DEFS = [
   {
     type: "gridchart", label: "Gráfico de cuadrícula", icon: "grid", group: "viz", available: true, render: "heatmap",
     roles: { dims: { min: 2, max: 2, labels: ["Eje X", "Eje Y"] }, measures: { min: 1, max: 1, labels: ["Color"] } },
-    size: { w: 12, h: 8 }, axes: false, legend: true, presentation: [],
+    // La cuadrícula (heatmap HTML) no dibuja leyenda: sin controles de leyenda.
+    size: { w: 12, h: 8 }, axes: false, legend: false, presentation: [],
   },
   {
     type: "scatter", label: "Gráfico de dispersión", icon: "scatter", group: "viz", available: true, render: "chartjs",
@@ -168,12 +170,14 @@ const DEFS = [
   {
     type: "waterfall", label: "Gráfico en cascada", icon: "waterfall", group: "viz", available: true, render: "waterfall",
     roles: { dims: { min: 1, max: 1, labels: ["Paso"] }, measures: { min: 1, max: 1, labels: ["Cambio"] } },
-    size: { w: 12, h: 8 }, axes: true, legend: false, presentation: [],
+    size: { w: 12, h: 8 }, axes: false, legend: false, presentation: ["waterfall"],
   },
   {
-    type: "mekko", label: "Gráfico mekko", icon: "mekko", group: "viz", available: true, render: "chartjs",
-    roles: { dims: { min: 1, max: 1, labels: ["Columna"] }, measures: { min: 1, max: 2, labels: ["Altura", "Ancho"] } },
-    size: { w: 12, h: 8 }, axes: true, legend: true, presentation: ["barMode"],
+    // Columnas de ancho variable apiladas al 100 %: 1.ª dimensión = columna, 2.ª (opcional) = segmento;
+    // 1.ª medida = valor del segmento, 2.ª (opcional) = ancho de la columna (sin ella, el total de la columna).
+    type: "mekko", label: "Gráfico mekko", icon: "mekko", group: "viz", available: true, render: "mekko",
+    roles: { dims: { min: 1, max: 2, labels: ["Columna", "Segmento"] }, measures: { min: 1, max: 2, labels: ["Valor", "Ancho de columna"] } },
+    size: { w: 12, h: 8 }, axes: false, legend: true, presentation: ["mekko"],
   },
   {
     type: "histogram", label: "Histograma", icon: "histo", group: "viz", available: true, render: "histogram",
@@ -193,7 +197,8 @@ const DEFS = [
   {
     type: "map", label: "Mapa", icon: "map", group: "viz", available: true, render: "map",
     roles: { dims: { min: 1, max: 1, labels: ["Ubicación"] }, measures: { min: 1, max: 1, labels: ["Medida"] } },
-    size: { w: 12, h: 8 }, axes: false, legend: true, presentation: [],
+    // Mapa Leaflet de burbujas (map-geo.js) con leyenda fija de tamaño y color: sin controles de leyenda en Aspecto.
+    size: { w: 12, h: 8 }, axes: false, legend: false, presentation: [],
   },
   {
     type: "orgchart", label: "Organigrama", icon: "org", group: "viz", available: true, render: "orgchart",
@@ -285,7 +290,8 @@ const DEFS = [
   {
     type: "datepicker", label: "Selector de fechas", icon: "date", group: "dash", available: true, render: "note", noData: true,
     roles: { dims: { min: 0, max: 0, labels: [] }, measures: { min: 0, max: 0, labels: [] } },
-    size: { w: 6, h: 2 }, axes: false, legend: false, presentation: [],
+    // 3 filas: etiqueta + «Desde/Hasta» + botón de borrar no caben en 2 sin recortarse.
+    size: { w: 6, h: 3 }, axes: false, legend: false, presentation: [],
   },
   {
     type: "text", label: "Texto", icon: "text", group: "dash", available: true, render: "text", noData: true,
@@ -297,7 +303,7 @@ const DEFS = [
   {
     type: "variance", label: "Cascada de varianza", icon: "variance", group: "legacy", available: true, render: "waterfall",
     roles: { dims: { min: 1, max: 1, labels: ["Paso"] }, measures: { min: 1, max: 1, labels: ["Varianza"] } },
-    size: { w: 12, h: 8 }, axes: true, legend: false, presentation: [],
+    size: { w: 12, h: 8 }, axes: false, legend: false, presentation: ["waterfall"],
   },
   {
     type: "radar", label: "Gráfico de radar", icon: "radar", group: "legacy", available: true, render: "chartjs",
@@ -312,7 +318,7 @@ const DEFS = [
   {
     type: "wordcloud", label: "Nube de palabras", icon: "cloud", group: "legacy", available: true, render: "wordcloud",
     roles: { dims: { min: 1, max: 1, labels: ["Palabra"] }, measures: { min: 1, max: 1, labels: ["Frecuencia"] } },
-    size: { w: 10, h: 7 }, axes: false, legend: false, presentation: [],
+    size: { w: 10, h: 7 }, axes: false, legend: false, palette: true, presentation: [],
   },
 ];
 

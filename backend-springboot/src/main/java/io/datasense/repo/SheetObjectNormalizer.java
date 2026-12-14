@@ -39,7 +39,7 @@ final class SheetObjectNormalizer {
             case "kpi", "gauge", "histogram", "animator", "button", "layoutcontainer",
                  "matrixcontainer", "tabcontainer", "slider", "variableinput", "image",
                  "nlinsights", "hline", "navmenu", "video", "datepicker", "text" -> 0;
-            case "sankey", "gridchart", "orgchart", "pivot", "network" -> 2;
+            case "sankey", "gridchart", "orgchart", "pivot", "network", "boxplot", "distribution", "mekko" -> 2; // caja/distribución: grupo + detalle opcional
             case "filterpane" -> 4;
             default -> 1;
         };

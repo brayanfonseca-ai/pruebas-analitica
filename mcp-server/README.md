@@ -75,7 +75,7 @@ En JSON los backslash de Windows se escapan como doble backslash (`\\`).
 | `list_tables` | Lista las tablas de una aplicacion. | `GET /api/v1/apps/{appId}/tables` |
 | `read_table` | Lee una tabla: `columns`, `rows` (total) y `preview`. | `GET /api/v1/apps/{appId}/tables/{tableId}` |
 | `get_fields` | Campos (dimensiones y medidas) de una aplicacion. | `GET /api/v1/apps/{appId}/fields` |
-| `get_field_values` | Valores distintos de un campo. | `POST /api/v1/apps/{appId}/fields/values` |
+| `get_field_values` | Valores distintos de un campo; con `selections` cada valor trae su estado asociativo (`selected`/`possible`/`alternative`/`excluded`, también entre tablas asociadas). | `POST /api/v1/apps/{appId}/fields/values` |
 | `get_model` | Modelo de datos (grafo de nodos/enlaces/avisos). | `GET /api/v1/apps/{appId}/model` |
 | `get_script` | Lee el script de carga. | `GET /api/v1/apps/{appId}/script` |
 | `list_sheets` | Lista las hojas (dashboards). | `GET /api/v1/apps/{appId}/sheets` |
@@ -90,7 +90,8 @@ En JSON los backslash de Windows se escapan como doble backslash (`\\`).
 | --- | --- | --- |
 | `create_app` | Crea una aplicacion. | `POST /api/v1/apps` |
 | `delete_app` | **Destructiva:** elimina una aplicacion y su contenido. | `DELETE /api/v1/apps/{appId}` |
-| `run_query` | Query/agregacion sobre todo el dataset (KPI o labels+series). | `POST /api/v1/apps/{appId}/query` |
+| `run_query` | Query/agregacion sobre todo el dataset (KPI o labels+series; con `dimension2`, cruce `labels`×`labels2` con `matrix` en una sola consulta). | `POST /api/v1/apps/{appId}/query` |
+| `query_distribution` | Distribución de una medida por grupo para caja y distribución: min, Q1, mediana, Q3, max, media, bigotes y atípicos (1,5×IQR), con `detail` opcional y `points`. | `POST /api/v1/apps/{appId}/query/distribution` |
 | `set_script` | Guarda (reemplaza) el script de carga. | `PUT /api/v1/apps/{appId}/script` |
 | `run_script` | Ejecuta el script y recarga el modelo. | `POST /api/v1/apps/{appId}/script/run` |
 | `create_sheet` | Crea una hoja/dashboard con objetos de visualizacion. | `POST /api/v1/apps/{appId}/sheets` |
@@ -121,6 +122,7 @@ Cubren el resto de la plataforma para que el agente pueda hacer **todo** lo que 
 | Datos | `upload_table`, `delete_table`, `get_field_overrides`, `set_field_overrides` |
 | Asociaciones | `recommend_associations`, `list_associations`, `save_association`, `delete_association` |
 | Elementos maestros | `list_master_items`, `save_master_item` (medidas simples o compuestas: `Count([A]) / Count([B]) * 100`, `Sum(If(...))`, `Count(DISTINCT [x])`), `delete_master_item`, `parse_expression` |
+| Variables | `list_variables`, `save_variable`, `delete_variable` (ACCION DESTRUCTIVA); `list_chart_types` incluye `cuadro_de_mando_props` (props.dash de Boton, Entrada variable, Deslizador, Selector de fechas, Animador, Informacion en LN, Imagen, Video, Menu, Linea y Texto) |
 | Metricas certificadas | `certify_master_item` (requiere apps:publish), `list_master_item_versions`, `restore_master_item_version` |
 | Comentarios | `list_comments`, `add_comment`, `resolve_comment`, `delete_comment` |
 | Cuadernos de analisis | `list_notebooks`, `get_notebook`, `notebook_schema`, `save_notebook` (crear o actualizar), `delete_notebook`, `run_notebook_cell` (SQL de una tabla, perfil, Pareto/ABC, correlacion, atipicos o una celda guardada) |

@@ -11,16 +11,13 @@ import java.util.List;
 public class DataFrame {
 
     private final List<String> columns;
-    private final List<String> types;       // tipo lógico por columna (paralelo a columns)
+    private final String[] types;           // tipo lógico por columna (paralelo a columns); se infiere al pedirlo
     private final List<List<String>> rows;  // cada fila: valores en texto
 
     public DataFrame(List<String> columns, List<List<String>> rows) {
         this.columns = columns;
         this.rows = rows;
-        this.types = new ArrayList<>();
-        for (int c = 0; c < columns.size(); c++) {
-            types.add(Profiler.inferType(columnValues(c)));
-        }
+        this.types = new String[columns.size()];
     }
 
     public List<String> columns() { return columns; }
@@ -31,7 +28,10 @@ public class DataFrame {
 
     public String typeOf(String column) {
         int i = indexOf(column);
-        return i < 0 ? "text" : types.get(i);
+        if (i < 0) return "text";
+        String t = types[i];
+        if (t == null) { t = Profiler.inferType(columnValues(i)); types[i] = t; }
+        return t;
     }
 
     public List<String> columnValues(int c) {

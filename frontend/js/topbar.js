@@ -149,14 +149,41 @@ function placeLauncher() {
   panel.style.right = `${Math.max(10, innerWidth - r.right - 6)}px`;
 }
 
+/**
+ * Clic en el fondo de un panel (lanzador, notificaciones, ayuda): lo cierra y, si debajo hay otro botón
+ * de la barra superior (perfil, campana, ayuda, lanzador, tema), lo activa; así un solo clic cambia de menú.
+ */
+function closeAndPass(bd, e, close, own) {
+  if (e.target !== bd) return;
+  close();
+  bd.style.pointerEvents = "none";
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  bd.style.pointerEvents = "";
+  const btn = under?.closest?.(".q-top-actions button, .q-top-actions .q-avatar");
+  // El botón que abrió este mismo panel solo lo cierra (no lo vuelve a abrir).
+  if (!btn || btn === own) return;
+  e.preventDefault();
+  // Se activa en el «click» que sigue (y se detiene ahí): si no, ese clic sobre el fondo cerraría el menú recién abierto.
+  const fire = (ev) => { ev.stopPropagation(); clearTimeout(t); btn.click(); };
+  const t = setTimeout(() => bd.removeEventListener("click", fire, true), 800);
+  bd.addEventListener("click", fire, { capture: true, once: true });
+}
+
+/** Solo un menú de la barra superior abierto a la vez: el del perfil se cierra al abrir otro. */
+function closeProfile() {
+  const pop = document.getElementById("profilePop");
+  if (pop && !pop.hidden) { pop.hidden = true; document.querySelector("#avatar, .q-avatar")?.setAttribute("aria-expanded", "false"); }
+}
+
 function openLauncher() {
+  closeProfile();
   closeHelp(); closeNotif();
   if (!launchEl) {
     launchEl = document.createElement("div");
     launchEl.className = "ds-launch-bd";
     launchEl.innerHTML = `<nav class="ds-launch" aria-label="Secciones de PROTHEO"><div class="ds-launch-grid"></div></nav>`;
     document.body.appendChild(launchEl);
-    launchEl.addEventListener("mousedown", (e) => { if (e.target === launchEl) closeLauncher(); });
+    launchEl.addEventListener("mousedown", (e) => closeAndPass(launchEl, e, closeLauncher, launchBtn));
     launchEl.addEventListener("keydown", (e) => {
       const items = [...launchEl.querySelectorAll(".ds-launch-item")];
       const i = items.indexOf(document.activeElement);
@@ -192,7 +219,7 @@ function mountLauncher() {
   launchBtn.setAttribute("aria-haspopup", "true");
   launchBtn.setAttribute("aria-expanded", "false");
   launchBtn.innerHTML = DOTS;
-  launchBtn.addEventListener("click", (e) => { e.stopPropagation(); launchEl && !launchEl.hidden ? closeLauncher() : openLauncher(); });
+  launchBtn.addEventListener("click", () => { launchEl && !launchEl.hidden ? closeLauncher() : openLauncher(); });
   // Junto al avatar, como en Google.
   const anchor = [...bar.children].find((c) => c.matches(".q-avatar, .q-profile")) || null;
   bar.insertBefore(launchBtn, anchor);
@@ -325,6 +352,7 @@ function highlight(root, words) {
 }
 
 async function openHelp(tab) {
+  closeProfile();
   closeNotif();
   closeLauncher();
   if (tab) helpTab = tab;
@@ -344,7 +372,7 @@ async function openHelp(tab) {
         <footer class="ds-help-foot"><span>¿No lo encuentras? Pregunta al asistente de IA (botón de estrella).</span><span class="ds-help-ver"></span></footer>
       </aside>`;
     document.body.appendChild(helpEl);
-    helpEl.addEventListener("mousedown", (e) => { if (e.target === helpEl) closeHelp(); });
+    helpEl.addEventListener("mousedown", (e) => closeAndPass(helpEl, e, closeHelp, document.querySelector('.q-top-actions .q-top-ico[title="Ayuda"]')));
     helpEl.querySelector(".ds-help-x").addEventListener("click", closeHelp);
     helpEl.querySelector(".ds-help-search input").addEventListener("input", renderHelp);
     helpEl.querySelector(".ds-help-tabs").addEventListener("click", (e) => {
@@ -542,6 +570,7 @@ function placeNotif() {
 }
 
 async function openNotif() {
+  closeProfile();
   closeHelp();
   closeLauncher();
   if (!notifEl) {
@@ -561,7 +590,7 @@ async function openNotif() {
         <footer class="ds-notif-foot">Actividad de toda la plataforma · se actualiza sola</footer>
       </section>`;
     document.body.appendChild(notifEl);
-    notifEl.addEventListener("mousedown", (e) => { if (e.target === notifEl) closeNotif(); });
+    notifEl.addEventListener("mousedown", (e) => closeAndPass(notifEl, e, closeNotif, notifBell));
     notifEl.querySelector(".ds-notif-filters").addEventListener("click", (e) => {
       const c = e.target.closest("[data-f]"); if (!c) return; filter = c.dataset.f; renderNotif();
     });
@@ -625,9 +654,18 @@ function init() {
   mountBurger();
   const { help, bell } = ensureTopButtons();
   mountLauncher();
-  help?.addEventListener("click", (e) => { e.stopPropagation(); helpEl && !helpEl.hidden ? closeHelp() : openHelp(); });
+  // Al abrir el menú del perfil se cierran el lanzador, la ayuda y las notificaciones (fase de captura:
+  // el avatar detiene la propagación del clic).
+  document.addEventListener("click", (e) => {
+    if (e.target.closest?.("#avatar, .q-avatar")) { closeHelp(); closeNotif(); closeLauncher(); }
+  }, true);
+  // El menú del perfil también se cierra al pulsar fuera, aunque el elemento pulsado detenga la propagación del clic.
+  document.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest?.("#profilePop, #avatar, .q-avatar")) closeProfile();
+  }, true);
+  help?.addEventListener("click", () => { helpEl && !helpEl.hidden ? closeHelp() : openHelp(); });
   notifBell = bell || null;
-  bell?.addEventListener("click", (e) => { e.stopPropagation(); notifEl && !notifEl.hidden ? closeNotif() : openNotif(); });
+  bell?.addEventListener("click", () => { notifEl && !notifEl.hidden ? closeNotif() : openNotif(); });
   addEventListener("keydown", (e) => {
     if (e.key === "Escape") { const was = launchEl && !launchEl.hidden; closeHelp(); closeNotif(); closeLauncher(); if (was) launchBtn?.focus(); return; }
     if (e.key === "F1" || (e.key === "?" && !isTyping(e) && !e.ctrlKey && !e.metaKey)) { e.preventDefault(); openHelp(); }

@@ -122,7 +122,7 @@ public class AgentController {
         visible(u, id);
         return agents.conversations(id, u.id());
     }
-
+    
     @GetMapping("/{id}/conversations/{cid}")
     public Map<String, Object> conversation(HttpServletRequest req, @PathVariable String id, @PathVariable String cid) {
         UserRecord u = me(req);
@@ -138,3 +138,6 @@ public class AgentController {
         return Map.of("ok", true);
     }
 }
+
+
+

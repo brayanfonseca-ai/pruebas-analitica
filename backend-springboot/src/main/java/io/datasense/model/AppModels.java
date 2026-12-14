@@ -67,11 +67,39 @@ public final class AppModels {
         public boolean composite() { return formula != null && !formula.isBlank() && parts != null && !parts.isEmpty(); }
     }
 
+    /**
+     * Consulta de agregación. {@code dimension2} (opcional) pide un cruce de dos dimensiones en UNA consulta
+     * (tabla dinámica, cuadrícula, Sankey): la respuesta trae {@code labels2} y {@code matrix}. {@code detail}
+     * (opcional) solo lo usa {@code /query/distribution}: campo de detalle en el que se evalúa la medida.
+     */
     public record QuerySpec(FieldRef dimension, List<MeasureSpec> measures,
-                            String chart_type, Map<String, List<Object>> selections) {}
+                            String chart_type, Map<String, List<Object>> selections,
+                            FieldRef dimension2, FieldRef detail) {
+        public QuerySpec(FieldRef dimension, List<MeasureSpec> measures, String chart_type, Map<String, List<Object>> selections) {
+            this(dimension, measures, chart_type, selections, null, null);
+        }
+    }
 
+    /**
+     * Resultado. Con {@code dimension2}: {@code labels2} son los valores de la 2.ª dimensión y
+     * {@code matrix[medida][i][j]} el valor de la medida para {@code labels[i]} × {@code labels2[j]}
+     * (null = no hay filas para ese cruce).
+     */
     public record QueryResult(List<Object> labels, List<Double> values,
-                              Double value, List<SeriesOut> series) {}
+                              Double value, List<SeriesOut> series,
+                              List<Object> labels2, List<List<List<Double>>> matrix) {
+        public QueryResult(List<Object> labels, List<Double> values, Double value, List<SeriesOut> series) {
+            this(labels, values, value, series, null, null);
+        }
+    }
+
+    /** Resumen estadístico de un grupo: cuartiles tipo 7 (interpolación lineal), bigotes Tukey 1,5×IQR y atípicos. */
+    public record DistGroup(Object label, long count, double min, double q1, double median, double q3, double max,
+                            double mean, double whiskerLow, double whiskerHigh,
+                            List<Double> outliers, List<Double> points) {}
+
+    /** {@code basis}: «detail:campo» (medida evaluada por cada valor del detalle) o «row» (valor de cada fila). */
+    public record DistributionResult(String basis, List<DistGroup> groups) {}
 
     public record SeriesOut(String label, List<Double> values) {}
 }

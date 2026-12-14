@@ -181,6 +181,18 @@ export const runScript = (appId) =>
 export const getFields = (appId) => request(`/apps/${encodeURIComponent(appId)}/fields`);
 export const query = (appId, spec) =>
   request(`/apps/${encodeURIComponent(appId)}/query`, { method: "POST", body: spec });
+// Diagrama de caja / distribución: {basis, groups:[{label, count, min, q1, median, q3, max, mean, whiskerLow, whiskerHigh, outliers, points?}]}.
+export const queryDistribution = (appId, spec) =>
+  request(`/apps/${encodeURIComponent(appId)}/query/distribution`, { method: "POST", body: spec });
+
+/* ----------------------- Variables de la app ----------------------- */
+export const listVariables = (appId) => request(`/apps/${encodeURIComponent(appId)}/variables`);
+export const createVariable = (appId, v) =>
+  request(`/apps/${encodeURIComponent(appId)}/variables`, { method: "POST", body: v });
+export const updateVariable = (appId, id, v) =>
+  request(`/apps/${encodeURIComponent(appId)}/variables/${encodeURIComponent(id)}`, { method: "PUT", body: v });
+export const deleteVariable = (appId, id) =>
+  request(`/apps/${encodeURIComponent(appId)}/variables/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 /* ----------------------- Valores de campo (panel de filtrado) ----------------------- */
 // Devuelve {field, values:[{value, state}]} con state = selected|possible|alternative|excluded.

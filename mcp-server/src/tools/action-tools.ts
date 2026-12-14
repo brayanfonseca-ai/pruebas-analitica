@@ -17,6 +17,7 @@ import {
   createAppShape,
   deleteAppShape,
   runQueryShape,
+  queryDistributionShape,
   setScriptShape,
   createSheetShape,
   updateSheetShape,
@@ -29,6 +30,20 @@ import {
 /** Codifica el appId para usarlo en la ruta. */
 function appPath(appId: unknown): string {
   return `/api/v1/apps/${encodeURIComponent(String(appId))}`;
+}
+
+/** Medida de /query: {table, field, agg} tal cual, o {expression:'fx'} validada con /expressions/parse (formula + parts si es compuesta). */
+async function resolveQueryMeasure(appId: unknown, m: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (typeof m.expression === "string" && m.expression.trim()) {
+    const r = (await post(`${appPath(appId)}/expressions/parse`, { kind: "measure", expression: m.expression })) as Record<string, unknown>;
+    return {
+      table: r.table, field: r.field, agg: r.agg, label: m.label ?? m.expression,
+      ...(r.formula ? { formula: r.formula, parts: r.parts } : {}),
+    };
+  }
+  if (!m.table || !m.field) throw new Error("Cada medida necesita {table, field} o 'expression'.");
+  const { expression: _e, ...rest } = m;
+  return rest;
 }
 
 /**
@@ -106,24 +121,30 @@ export const actionTools: ContextTool[] = [
     inputShape: runQueryShape,
     handler: async (args) => {
       const measures = [];
-      for (const m of args.measures as Array<Record<string, unknown>>) {
-        if (typeof m.expression === "string" && m.expression.trim()) {
-          const r = (await post(`${appPath(args.appId)}/expressions/parse`, { kind: "measure", expression: m.expression })) as Record<string, unknown>;
-          measures.push({
-            table: r.table, field: r.field, agg: r.agg, label: m.label ?? m.expression,
-            ...(r.formula ? { formula: r.formula, parts: r.parts } : {}),
-          });
-        } else {
-          if (!m.table || !m.field) throw new Error("Cada medida necesita {table, field} o 'expression'.");
-          const { expression: _e, ...rest } = m;
-          measures.push(rest);
-        }
-      }
+      for (const m of args.measures as Array<Record<string, unknown>>) measures.push(await resolveQueryMeasure(args.appId, m));
       const spec: Record<string, unknown> = { measures };
       if (args.dimension !== undefined) spec.dimension = args.dimension;
+      if (args.dimension2 !== undefined) spec.dimension2 = args.dimension2;
       if (args.chart_type !== undefined) spec.chart_type = args.chart_type;
       if (args.selections !== undefined) spec.selections = args.selections;
       return toToolText(await post(`${appPath(args.appId)}/query`, spec));
+    },
+  },
+  {
+    name: "query_distribution",
+    title: "Distribucion estadistica por grupo (caja / distribucion)",
+    description:
+      "Calcula en el servidor la distribucion de una medida por cada valor de 'dimension' (el grupo): count, min, q1, median, q3, max, mean, whiskerLow/whiskerHigh (dato mas lejano dentro de 1,5 x IQR) y outliers (fuera de 1,5 x IQR). Cuartiles por interpolacion lineal (tipo 7). Como en Qlik, la medida se evalua por cada valor de 'detail' (p. ej. venta total por cliente) o, sin detalle, sobre cada fila. Es lo que dibujan los objetos boxplot y distribution. Con points=true cada grupo trae ademas 'points' (hasta 600, ordenados). Respeta las selecciones asociativas entre tablas. No disponible en tablas grandes (big data). Devuelve {basis:'detail:<campo>'|'row', groups:[...]}. POST /api/v1/apps/{appId}/query/distribution con QuerySpec {dimension, measures:[m], detail?, selections?, chart_type:'box'|'distribution'}.",
+    inputShape: queryDistributionShape,
+    handler: async (args) => {
+      const spec: Record<string, unknown> = {
+        dimension: args.dimension,
+        measures: [await resolveQueryMeasure(args.appId, args.measure as Record<string, unknown>)],
+        chart_type: args.points ? "distribution" : "box",
+      };
+      if (args.detail !== undefined) spec.detail = args.detail;
+      if (args.selections !== undefined) spec.selections = args.selections;
+      return toToolText(await post(`${appPath(args.appId)}/query/distribution`, spec));
     },
   },
   {
@@ -171,7 +192,7 @@ export const actionTools: ContextTool[] = [
     name: "create_sheet",
     title: "Crear hoja / dashboard",
     description:
-      "Crea una hoja (dashboard) con objetos de visualizacion. 'objects' admite tipo kpi|bar|pie|line|table|filterpane… con dimension y measure = {field,agg} | {expression:'fx'} (medida simple o COMPUESTA: Count([A]) / Count([B]) * 100, Sum(If(...)), Count(DISTINCT [x]); el tool la valida con /expressions/parse) | {source:'master', masterId}, y x,y,w,h en una rejilla de 24 columnas (sin solapes). 'dimension' es un campo o una lista (pivot y block admiten 2). Maximo de medidas por objeto (las de mas se descartan): table 5; bar, line, radar 3; kpi, combo, scatter, mekko 2; filterpane y objetos de diseno 0; el resto 1. Devuelve 201 SheetOut. POST /api/v1/apps/{appId}/sheets con {title,description,objects,props}.",
+      "Crea una hoja (dashboard) con objetos de visualizacion. 'objects' admite tipo kpi|bar|pie|line|table|filterpane… con dimension y measure = {field,agg} | {expression:'fx'} (medida simple o COMPUESTA: Count([A]) / Count([B]) * 100, Sum(If(...)), Count(DISTINCT [x]); el tool la valida con /expressions/parse) | {source:'master', masterId}, y x,y,w,h en una rejilla de 24 columnas (sin solapes). 'dimension' es un campo o una lista (pivot, gridchart, sankey, orgchart, boxplot, distribution y mekko admiten 2; filterpane 4). Maximo de medidas por objeto (las de mas se descartan): table 5; bar, line, radar 3; kpi, combo, scatter, mekko 2; filterpane y objetos de diseno 0; el resto 1. Devuelve 201 SheetOut. POST /api/v1/apps/{appId}/sheets con {title,description,objects,props}.",
     inputShape: createSheetShape,
     handler: async (args) => {
       const body: Record<string, unknown> = {};

@@ -75,3 +75,111 @@ Una medida ya no es solo una agregación sobre un campo. Puedes escribir:
 - Los objetos con comentarios sin resolver muestran el chip **💬 N** en la esquina inferior izquierda; un clic abre el hilo.
 - Cualquiera que vea la app comenta (también un visualizador en Producción). No aparece en tableros incrustados.
 - API: `GET/POST /apps/{id}/comments`, `PUT/DELETE /apps/{id}/comments/{commentId}` (tabla `comments`). MCP: `list_comments`, `add_comment`, `resolve_comment`, `delete_comment`.
+
+## Auditoría del panel de propiedades (expresiones, módulos y ejes)
+
+- **Botones fx de Título, Subtítulo y Nota a pie de página**: abren el Estudio de expresiones en **modo texto** (`openTextExpression` → `openExprStudio({mode:"text"})`), como el fx de Título en Qlik Sense: sin TIPO ni FORMATO numérico, con ayuda y ejemplos de cadenas (`&`, `Num()`, `Date()`, `If()`, `Upper()`, `Lower()`). Al aceptar se escribe `=<expresión>` en el campo y se guarda. Un texto que empieza por `=` se evalúa en el cliente (`text-expr.js`, `evalText` en `app-hoja.js`): se separa por `&`, los literales `'texto'` se unen tal cual y cada agregación o cálculo se resuelve con `POST /apps/{id}/expressions/parse` + `POST /apps/{id}/query` y las selecciones actuales; si la expresión no es válida se muestra el texto tal cual. Junto a Título y Subtítulo, los enlaces **Aa · Estilo del título** y **Aa · Estilo del subtítulo** abren Aspecto → Estilos (tipo de letra, tamaño, color, negrita y alineación) y resaltan el grupo correspondiente. En modo diseño, el título muestra la expresión al pasar el cursor. Al aceptar el editor, la expresión se escribe directamente en `props.title` / `subtitle` / `footnote` del objeto vigente (antes se escribía en el campo del panel, que podía haberse repintado mientras el editor estaba abierto, y el cambio se perdía).
+- **Módulos adicionales → Manejo de datos**:
+  - «Incluir valores cero» viene activado. Si se desactiva (`addons.includeZero = false`), `applySortLimit` (`hoja-render.js`) quita las categorías cuyas medidas son todas 0 o nulas.
+  - «Condición de cálculo» (`addons.calcCond`) se evalúa antes de pedir los datos (`evalCondition`): `<medida o número> <op> <medida o número>` con `> < >= <= = <>`, o una medida sola (≠ 0). Si no se cumple, el objeto muestra `addons.calcMsg`.
+- **Líneas de referencia por dimensión** (`addons.dimRefLines`) y **Formas** (`addons.shapes`, banda o rectángulo entre `from` y `to`): las dibuja el plugin `shapesPlugin` de Chart.js en `hoja-render.js`. Antes se guardaban sin pintarse.
+- **Eje X / Eje Y**: «Mostrar cuadrícula» (`look.xGrid`, por defecto apagada; `look.yGrid`, por defecto encendida) y rango del eje de valores (`look.yMin` / `look.yMax`; vacío = automático; en barras horizontales se aplica al eje X).
+
+## Un solo menú flotante a la vez
+
+Perfil, lanzador de secciones, ayuda y notificaciones son excluyentes: abrir uno cierra los demás (`closeProfile()` en `topbar.js`, que además cierra el perfil con cualquier `pointerdown` fuera de él). Los disparadores del perfil (`app.js`, `hub-nav.js`) y del lanzador, la ayuda y las notificaciones ya no detienen la propagación del clic, para que los cierres por clic de los menús de espacio, hoja y aplicación también se ejecuten. Los menús ⋯ de objetos, el selector de color (`.cp-pop`) y el desplegable de filtros (`.ho-selpop`) se cierran al pulsar fuera (`pointerdown` / `mousedown` en captura).
+
+El lanzador, la ayuda y las notificaciones tienen un fondo a pantalla completa que tapaba los demás botones de la barra: con un menú abierto, pulsar el perfil o la campana solo cerraba el menú. `closeAndPass()` (`topbar.js`) cierra el panel y, si bajo el cursor hay otro botón de `.q-top-actions`, lo activa en el `click` siguiente (que se detiene en el fondo para que no cierre el menú recién abierto). El botón que abrió el panel solo lo cierra.
+
+## Menú del objeto, clic derecho y barra de edición
+
+- **Menú ⋯ y clic derecho** (`openObjMenu`): Ver detalles · Pantalla completa · **Ver datos** · **Descargar datos (CSV)** · **Descargar como imagen (PNG)** · Comentarios · y en diseño Copiar, Duplicar y Eliminar. El clic derecho sobre un objeto abre el mismo menú en el punto del cursor (y en diseño lo selecciona), como en Qlik Sense.
+  - *Ver datos* y *Descargar datos* ejecutan la misma consulta que dibuja el objeto (`buildQuery` + `POST /apps/{id}/query`, con las selecciones actuales); la tabla se pinta con `renderTable` en una ventana y el CSV lleva `;` como separador y BOM UTF-8 (Excel en español). Se ven deshabilitados, con el motivo en el `title`, en objetos sin medidas (panel de filtrado, organigrama, objetos del cuadro de mando y de ML).
+  - *Descargar como imagen* copia el `<canvas>` del gráfico sobre el color de fondo del objeto. Solo existe para los gráficos de Chart.js (barras, líneas, tarta, combinado, dispersión, radar); en los gráficos HTML/SVG (cascada, mekko, mapa…) se ve deshabilitado con el motivo.
+- **Barra de edición** (`syncTools`): Cortar, Copiar y Eliminar se deshabilitan sin objeto seleccionado; Pegar, sin nada copiado; Deshacer y Rehacer, sin historial. El `title` añade el motivo. Se recalcula al seleccionar (`renderProps`), al guardar historial (`pushHistory`) y al copiar.
+- **Gráfico de dispersión**: con «Mostrar etiquetas de valores» cada burbuja se rotula con su valor de dimensión (antes salía «[object Object]»).
+- **Eje de categorías**: `autoSkipPadding` 20 para que las fechas largas no queden pegadas.
+- **Orden automático** (`applySortLimit`, `sort.by` «auto» o vacío): si todas las etiquetas de la dimensión son fechas `AAAA-MM-DD…` o números, se ordenan de menor a mayor, como hace Qlik por defecto. Antes quedaban en el orden de carga y la línea de tiempo saltaba de un mes a otro.
+
+## Propiedades de hoja
+
+Título, descripción, espaciado de cuadrícula (`grid`, `gutterPx`), tamaño (`size`, `cols`, `cellH`), formato de pantalla pequeña (`small`), ampliar hoja (`extend`) y **color de fondo** (`props.bg`, con el selector de color del hub; «Usar el fondo del tema» lo quita). `relayout()` pinta `bg` como `background-color` de la rejilla; la cuadrícula de diseño sigue encima.
+
+## Panel de propiedades: solo opciones con efecto
+
+Auditoría por tipo (24 tipos de datos, cada opción de Aspecto activada y comparada con el objeto dibujado). Cambios:
+
+- **Tamaño de letra** y **Espaciado y relleno** (Presentación) ahora también se aplican a los objetos dibujados en HTML (tabla, tabla dinámica, mapa, indicador, embudo, cascada, bloques, cuadrícula, histograma, caja, distribución, viñetas, sankey, organigrama, nube de palabras): `renderContent` pone `data-fs` / `data-pad` en `.ho-obj-inner` y `hoja.css` escala los tamaños con `--ho-fs` (0,88 / 1,2) y ajusta el margen del cuerpo. En Chart.js los sigue aplicando `renderChart`.
+- **Colores** en bloques y embudo (`_cOf` en `hoja-render.js`): por dimensión con la paleta elegida (por defecto) o «Un solo color» con el color del objeto. Antes usaban siempre la paleta base. En la **tarta**, «Un solo color» pinta todos los sectores iguales; el selector muestra «Por dimensión» por defecto en tarta, bloques y embudo (`byDimOf`), que es como se dibujan.
+- **Gráfico de cuadrícula**: la intensidad usa el color del objeto (antes, verde fijo). No dibuja leyenda, así que ya no ofrece controles de leyenda (`legend:false` en `chart-types.js`). El **mapa** (vista de lista con barras) tampoco.
+- **Etiquetas de valores**: solo en Chart.js (apagadas por defecto) y en bloques y embudo (encendidas por defecto; la casilla ahora lo refleja).
+- **Eje X / Eje Y**, **Líneas de referencia**, **Formas** y **Barra de desplazamiento** solo aparecen en gráficos de Chart.js con ejes (`cjsAxes`). Cascada, histograma, caja y distribución se dibujan en HTML y no los aplicaban. El diagrama de caja ya no ofrece orientación (siempre vertical).
+- **Estilos**: «Etiquetas de los ejes», «Títulos de los ejes», «Etiquetas de valores» y «Leyenda» solo en Chart.js; la tabla simple conserva «Texto de las celdas» y «Cabecera»; el KPI, «Etiqueta de la medida» y «Valor del KPI».
+- **Información sobre herramientas** solo en Chart.js (los gráficos HTML muestran siempre el valor en el `title` del elemento). «Etiquetas de los ejes» ya no aparece en la tarta (no tiene ejes).
+- Sin efecto visible por diseño (igual que en Qlik): «Mostrar detalles» y «Menú activable» cambian el menú del objeto, no el dibujo; «Exención de responsabilidad» necesita texto; «Valores perdidos» solo se nota con huecos en los datos; «Leyenda» y «Paleta (cuando hay varias medidas)» con una sola medida.
+
+## Objetos del cuadro de mando (grupo «Cuadro de mando»)
+
+Código: `frontend/js/hoja-objetos.js` (render, acciones y panel), `frontend/js/hoja-vars.js` (almacén de variables y `$(nombre)`), adaptador `dashHost` en `app-hoja.js`. Estilos `.dx-*` en `css/hoja.css`. Al seleccionar uno, **Propiedades › Configuración** se abre sola. Su configuración vive en `props.dash` (más `props.text`, `props.imageUrl`, `props.videoUrl`). En modo **Diseñar** no ejecutan nada (controles deshabilitados). Sin configurar muestran un estado vacío que dice qué falta.
+
+| Objeto | Qué hace | `props.dash` |
+|---|---|---|
+| Botón | Cadena de acciones en orden | `label`, `size` (s/m/l), `icon`, `bg`, `color`, `actions[]` |
+| Entrada variable | Lee y escribe una variable | `variable`, `label`, `mode` (text/select/buttons/slider), `options` ("a;b;c"), `min`, `max`, `step` |
+| Deslizador | Sobre un campo numérico o de fecha (rango o valor único) o sobre una variable | `source` (field/variable), `field`, `range`, `variable`, `min`, `max`, `step`, `label` |
+| Selector de fechas | Calendario de fecha única o rango sobre un campo de fecha (AAAA-MM-DD o DD/MM/AAAA) | `field`, `mode` (range/single), `label` |
+| Animador | Recorre los valores de un campo seleccionándolos uno a uno (▶ ⏸ ⏮ ⏭ ⏹) | `field`, `speed` (ms), `loop`, `accumulate`, `label` |
+| Información en LN | Resumen en texto (total, máximo, mínimo, concentración, tendencia) de una medida por una dimensión, con `POST /apps/{id}/query`; sin IA externa. La tendencia solo si la dimensión es numérica o de fecha | `dim`, `measure`, `agg` |
+| Imagen | URL http(s), `data:image/` o ruta `/…` | `fit` (contain/cover/fill), `align`, `alt`, `link` |
+| Vídeo | mp4/webm o enlace de YouTube/Vimeo | `controls`, `autoplay` (sin sonido), `loop` |
+| Menú de navegación | Botones o pestañas hacia las hojas | `orientation` (h/v), `style` (buttons/tabs), `sheetIds[]` (vacío = todas) |
+| Línea | Separador | `orientation`, `thickness` (1-12), `lineStyle`, `color` |
+| Texto | `props.text` con `$(variable)` | `fontSize`, `bold`, `italic`, `color` (+ `look.textAlign`) |
+
+**Acciones del botón** (`actions[]`, `type`): `goSheet` {mode first/next/prev/id, sheetId} · `clearAll` · `clearField` {field} · `selectValues` {field, values "a;b", add} · `selectAll` {field} · `setVar` {name, value} · `openUrl` {url http(s), newTab} · `reload` (`POST /apps/{id}/schedule/run`). Si una acción falla, se muestra el aviso y se corta la cadena. `goSheet` también corta la cadena.
+
+### Variables
+Tabla `app_variables` (migración `20261225000000_variables`), endpoints `GET|POST /api/v1/apps/{appId}/variables` y `PUT|DELETE …/variables/{id}` (`VariableController`). Nombre: letras, números y `_` (máx. 40), único por app. El valor guardado es el **inicial**; lo que se cambia al usar la hoja vale solo para la sesión del navegador (`sessionStorage`). Se gestionan en el panel de Botón, Entrada variable, Deslizador y Texto. `$(nombre)` se sustituye en el texto de los objetos Texto y Botón, y en la fórmula/partes de medidas compuestas al construir cada consulta. Limitación: el Estudio de expresiones valida la sintaxis en el servidor y puede rechazar `$(…)` al crear una medida maestra.
+
+## Colocación automática y contenedores
+
+Código: `frontend/js/hoja-layout.js` (motor de colocación, funciones puras), `frontend/js/hoja-containers.js` (contenedores) y el pegamento en `app-hoja.js` (`placeNew`, `insertChild`, `moveIntoContainer`, `extractChild`, `onChildPointerDown`, `mountChild`). Estilos al final de `css/hoja.css`.
+
+### Colocación sin solapes
+
+- **Soltar un objeto nuevo** (`findPlacement`): si el área bajo el puntero está libre se queda ahí. Si está ocupada o no cabe, va al **hueco libre del mismo tamaño más cercano** (hasta 6 celdas de distancia); si no lo hay, se **encoge al mayor rectángulo libre que contiene el punto** (mínimo 2×2); si tampoco, va **debajo del último objeto** y la hoja se **alarga** (se activa `props.extend`). El fantasma muestra la posición, el tamaño final (`W×H`) y una nota («Se ajusta al hueco libre», «Se amplía la hoja»).
+- **Mover y redimensionar** (`pushDown`): el objeto nunca se rechaza; los que chocan **bajan en cascada** y se ve la vista previa mientras se arrastra (borde discontinuo y «empuja N»). Si algo queda por debajo de la hoja visible, se activa «Ampliar hoja».
+- **Pegar** usa el mismo motor. La rejilla sigue siendo de 24 columnas (o las del tamaño personalizado) y 200 filas como máximo.
+- **Contenido adaptable**: los estados vacíos («Medidas», «Añadir», «Haz clic para añadir un título») usan *container queries* sobre el propio objeto y se compactan en objetos pequeños (p. ej. 4×2 celdas). Los gráficos se redibujan solos al cambiar de tamaño (Chart.js responsive; las extensiones tienen su propio observador).
+
+### Contenedores
+
+Todo vive en `props` del contenedor, así que viaja con la hoja y con `create_sheet` / `update_sheet`. Un hijo es `{id, type, props}` (mismos `props` que un objeto de la hoja; se pinta con el mismo `renderContent`, se selecciona y se edita en el panel derecho). No se permiten contenedores dentro de contenedores.
+
+| Tipo | Formato |
+|---|---|
+| `tabcontainer` | `props.children = [{id, type, props, tab}]` (una pestaña por hijo; `tab` = título) y `props.activeTab` (índice de la activa). |
+| `layoutcontainer` | `props.children = [{id, type, props, x, y, w, h}]` con `x,y,w,h` en **% del contenedor** (0–100): se redimensiona con él. Los hijos se colocan libremente y pueden solaparse. |
+| `matrixcontainer` | `props.matrix = {rows, cols}` (1–12) y `props.children = [{id, type, props}]`; el hijo *i* ocupa la celda *i* (por filas); si hay más hijos que celdas se añaden filas. |
+
+Interacción en modo diseño:
+
+- Arrastrar un tipo del panel izquierdo **sobre** un contenedor lo añade dentro (el contenedor se resalta; en la matriz, la celda bajo el puntero).
+- Arrastrar un objeto de la hoja sobre un contenedor lo **mueve dentro**. Arrastrar un hijo fuera del contenedor lo devuelve a la hoja (con fantasma) y arrastrarlo sobre otro contenedor lo traslada. También hay botones ⤴ (sacar) y ✕ (quitar) en cada hijo y en el panel de propiedades.
+- Pestañas: clic cambia; doble clic renombra; × quita; ↑/↓ reordena (panel **Datos**).
+- Diseño: los hijos se mueven y se redimensionan con las asas. Matriz: arrastrar un hijo a otra celda lo reordena.
+- Con un hijo seleccionado, el panel de propiedades muestra «◂ Volver a …» para regresar al contenedor.
+- Deshacer/rehacer, copiar (un hijo copiado se pega como objeto de la hoja), cortar y suprimir funcionan también con hijos.
+
+MCP: el formato está descrito en `list_chart_types` → `cuadro_de_mando_props` (`tabcontainer`, `layoutcontainer`, `matrixcontainer`, `colocacion`); se crean con `create_sheet` / `update_sheet` incluyendo `props.children`.
+
+## Cascada, mekko, mapa y ajustes de la QA de proyecto
+
+- **Gráfico en cascada** (`waterfall` y el heredado `variance`; `renderWaterfall` en `hoja-render.js`, SVG): como el Waterfall de Qlik, cada valor de la dimensión suma o resta al acumulado. Dibuja eje de valores con marcas redondas y rejilla, eje de categorías (gira las etiquetas si no caben), conectores punteados entre barras y etiquetas de valor (`+420`, `-150`, acumulado en subtotales y total). Presentación: colores de **Subida / Bajada / Total** (`look.wfUp`, `look.wfDown`, `look.wfTotalColor`), **Mostrar barra de total final** (`look.wfTotal`, por defecto sí), **Subtotales después de** (`look.wfSubtotals`, valores de la dimensión separados por coma: tras cada uno se intercala una barra con el acumulado) y títulos de ejes (`xTitle`, `yTitle`). Un clic en una barra selecciona su valor. Se redibuja al cambiar de tamaño (`ResizeObserver`).
+- **Mekko** (`render: "mekko"`, `renderMekko`): columnas de **ancho variable** apiladas al 100 %. Dimensión 1 = columna, dimensión 2 (opcional) = segmento; medida 1 = valor del segmento, medida 2 (opcional) = ancho de la columna (sin ella, el total de la columna). Bajo cada columna se ve su etiqueta y su % del ancho total; en cada segmento, su % dentro de la columna; leyenda con la paleta. Orden por defecto: la columna más ancha primero; respeta «Ordenar» y el límite Top N. Los datos se piden por cada valor de la 2.ª dimensión (`api.query` con ese valor como selección), como la tabla dinámica.
+- **Mapa** (`renderMap`): mapa **Leaflet 1.9.4** cargado bajo demanda desde jsDelivr (igual que Chart.js) con teselas de OpenStreetMap. La dimensión de ubicación se busca en la tabla embebida `frontend/js/map-geo.js` (33 departamentos, unas 70 ciudades de Colombia, capitales latinoamericanas y unos 60 países, sin tildes ni mayúsculas; también acepta «lat, lng» o «Medellín, Antioquia»). Cada ubicación es una burbuja de tamaño proporcional a la medida (color = Aspecto → Color), con tooltip y clic para seleccionar. Leyenda de tamaños abajo a la izquierda y, si el objeto tiene ancho, lista lateral con barras; las ubicaciones desconocidas aparecen «sin coordenadas» en la lista.
+- **Líneas de referencia**: cada línea tiene **Texto de la línea** (`show`: `both` etiqueta y valor, `label` solo etiqueta, `value` solo valor). El texto lleva fondo y su caja se reserva para que las etiquetas de valor de las barras no lo pisen (se desplazan dentro de la barra, en blanco).
+- **Panel de filtrado estrecho** (`renderFilterPane`): con menos de ~210 px por lista, los valores se ajustan en varias líneas en vez de cortarse y, con varias dimensiones, las listas se colapsan a **encabezados desplegables** (una abierta a la vez, con el nº de seleccionados). El texto completo sigue en el tooltip.
+- **Barra de filtros**: el chip y su desplegable muestran la etiqueta de la dimensión maestra que usa el campo (o la etiqueta de la dimensión en la hoja o el nombre visible del campo) en vez del nombre técnico (`fieldLabel` en `app-hoja.js`).
+- **Gráficas personalizadas**: el hipercubo lleva el formato numérico efectivo de cada medida y dimensión (el propio o el de la maestra): `qText` sale formateado y `qNum` conserva el número (`measCell`/`dimCell` en `extension-runtime.js`).
+- **Contenedor de pestañas**: al arrastrar un gráfico del panel sobre el cuerpo de una pestaña se marca el destino («Suelta para añadir … como pestaña nueva») y al soltar se crea una pestaña nueva con ese gráfico.

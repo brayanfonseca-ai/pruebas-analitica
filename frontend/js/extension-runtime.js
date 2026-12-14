@@ -12,6 +12,7 @@
 // igual que en Qlik Sense.
 
 import * as api from "./api.js";
+import { formatValue, normFormat } from "./num-format.js";
 
 /** Tipos de objeto de las extensiones activas (se suman a los gráficos nativos). */
 export const EXT_TYPES = [];
@@ -251,20 +252,22 @@ function deepClone(x) { try { return JSON.parse(JSON.stringify(x ?? {})); } catc
 const numFmt = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
 const isNum = (v) => v !== null && v !== "" && Number.isFinite(Number(v));
 
-function dimCell(value, elem) {
+function dimCell(value, elem, fmt) {
   const isNull = value === null || value === undefined || value === "";
-  return { qText: isNull ? "-" : String(value), qNum: isNum(value) ? Number(value) : "NaN", qElemNumber: isNull ? -2 : elem, qState: "O", qIsNull: isNull };
+  return { qText: isNull ? "-" : normFormat(fmt) ? String(formatValue(isNum(value) ? Number(value) : value, fmt)) : String(value), qNum: isNum(value) ? Number(value) : "NaN", qElemNumber: isNull ? -2 : elem, qState: "O", qIsNull: isNull };
 }
-function measCell(v) {
+/** Celda de medida: qText sale con el formato numérico del elemento (propio o de la maestra); qNum conserva el número. */
+function measCell(v, fmt) {
   const isNull = v === null || v === undefined || Number.isNaN(Number(v));
   return isNull ? { qText: "-", qNum: "NaN", qElemNumber: 0, qState: "L", qIsNull: true }
-    : { qText: numFmt.format(Number(v)), qNum: Number(v), qElemNumber: 0, qState: "L" };
+    : { qText: normFormat(fmt) ? String(formatValue(Number(v), fmt)) : numFmt.format(Number(v)), qNum: Number(v), qElemNumber: 0, qState: "L" };
 }
 
 /** Consulta PROTHEO y arma el hipercubo de Qlik (hasta 2 dimensiones y las medidas pedidas). */
 async function buildCube(ctx) {
   const { appId, dims, measures, measureSpec, selections } = ctx;
   const specs = measures.map((m) => measureSpec(m, { label: m.label }));
+  const mf = ctx.measureFmts || [], df = ctx.dimFmts || [];   // formato numérico efectivo (propio o de la maestra)
   const nd = Math.min(dims.length, 2), nm = specs.length;
   const elems = Array.from({ length: nd }, () => new Map()); // valor -> elemNumber
   const values = Array.from({ length: nd }, () => []);       // elemNumber -> valor
@@ -279,24 +282,24 @@ async function buildCube(ctx) {
   if (!nm) return { rows: [], totals: [], nd, nm, values };
   if (nd === 0) {
     const r = await api.query(appId, { measures: specs, selections });
-    rows = [specs.map((_, i) => measCell((r.values || [])[i] ?? (i === 0 ? r.value : null)))];
+    rows = [specs.map((_, i) => measCell((r.values || [])[i] ?? (i === 0 ? r.value : null), mf[i]))];
     totals = rows[0];
   } else {
     const t = await api.query(appId, { measures: specs, selections });
-    totals = specs.map((_, i) => measCell((t.values || [])[i] ?? (i === 0 ? t.value : null)));
+    totals = specs.map((_, i) => measCell((t.values || [])[i] ?? (i === 0 ? t.value : null), mf[i]));
     const one = async (sel) => {
       const r = await api.query(appId, { dimension: dimSpec(dims[0]), measures: specs, selections: sel });
       const series = r.series && r.series.length ? r.series : [{ values: r.values || [] }];
       return (r.labels || []).map((lab, k) => ({ lab, vals: specs.map((_, i) => series[i]?.values?.[k]) }));
     };
     if (nd === 1) {
-      rows = (await one(selections)).map(({ lab, vals }) => [dimCell(lab, elemOf(0, lab)), ...vals.map(measCell)]);
+      rows = (await one(selections)).map(({ lab, vals }) => [dimCell(lab, elemOf(0, lab), df[0]), ...vals.map((x, i) => measCell(x, mf[i]))]);
     } else {
       const second = (await api.getFieldValues(appId, dims[1].field, selections, MAX_DIM2)).values || [];
       for (const v of second.slice(0, MAX_DIM2)) {
         const val = v.value ?? v;
         const part = await one({ ...selections, [dims[1].field]: [val] });
-        part.forEach(({ lab, vals }) => rows.push([dimCell(lab, elemOf(0, lab)), dimCell(val, elemOf(1, val)), ...vals.map(measCell)]));
+        part.forEach(({ lab, vals }) => rows.push([dimCell(lab, elemOf(0, lab), df[0]), dimCell(val, elemOf(1, val), df[1]), ...vals.map((x, i) => measCell(x, mf[i]))]));
         if (rows.length >= MAX_ROWS) break;
       }
     }
@@ -330,7 +333,7 @@ function buildLayout(def, mod, ctx, cube) {
   });
   const qMeasureInfo = ctx.measures.map((m, i) => {
     const [mn, mx] = minMax(cube.nd + i);
-    return { qFallbackTitle: m.label || m.field, qApprMaxGlyphCount: 12, qCardinal: 0, qSortIndicator: "D", qIsAutoFormat: true,
+    return { qFallbackTitle: m.label || m.field, qApprMaxGlyphCount: 12, qCardinal: 0, qSortIndicator: "D", qIsAutoFormat: !normFormat((ctx.measureFmts || [])[i]),
       qNumFormat: { qType: "U", qnDec: 10, qUseThou: 0, qFmt: "", qDec: ",", qThou: "." }, qMin: mn, qMax: mx,
       qAttrExprInfo: [], qAttrDimInfo: [], cId: `m${i}`, ...perItem(d.measure, `m${i}`) };
   });

@@ -191,8 +191,8 @@ export function renderProfileMenu(authService, avatarId = "avatar") {
     pop.style.left = "auto";
   };
 
-  avatar.addEventListener("click", (e) => {
-    e.stopPropagation();
+  // Sin stopPropagation: así los demás menús también se cierran con este clic.
+  avatar.addEventListener("click", () => {
     const show = pop.hidden;
     if (show) place();
     pop.hidden = !show;

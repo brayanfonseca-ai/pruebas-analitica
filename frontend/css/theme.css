@@ -1301,6 +1301,7 @@ html[data-theme="dark"] .ho-calc-vals span { color: var(--ds-a-hi); }
   box-shadow: 0 10px 24px -10px rgba(var(--ds-a-rgb), .9); }
 .xs-badge.d { background: linear-gradient(135deg, #1f5fbf, #1f5fbf); }
 .xs-badge.m { background: linear-gradient(135deg, #6b9ad8, #6b9ad8); }
+.xs-badge.t { background: linear-gradient(135deg, #4a7fc9, #4a7fc9); font-size: 17px; }
 .xs-ttl { flex: 1; min-width: 0; }
 .xs-ttl h3 { margin: 0; font-size: 16px; }
 .xs-ttl small { color: var(--ds-muted); font-size: 12px; }

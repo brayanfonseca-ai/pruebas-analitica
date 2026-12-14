@@ -26,6 +26,12 @@ export const fieldValuesShape = {
     .string()
     .min(1)
     .describe("Nombre del campo del que se quieren obtener los valores."),
+  selections: z
+    .record(z.string(), z.array(z.any()))
+    .optional()
+    .describe(
+      "Selecciones actuales { <campo>: [valores] }. Con ellas cada valor devuelve su estado asociativo: selected (seleccionado), possible (compatible), alternative (este campo tiene seleccion y el valor es compatible con las demas) o excluded (incompatible con la seleccion de otros campos, tambien entre tablas asociadas).",
+    ),
 };
 
 // ----------------------------------------------------------------------------
@@ -76,6 +82,11 @@ const measureSchema = z.object({
 export const runQueryShape = {
   appId: z.string().min(1).describe("Identificador de la aplicacion (appId)."),
   dimension: dimensionSchema.optional(),
+  dimension2: dimensionSchema
+    .optional()
+    .describe(
+      "2.a dimension (requiere 'dimension'): devuelve en UNA consulta el cruce labels (1.a) x labels2 (2.a) con matrix[medida][i][j] (null = sin filas). Para tabla dinamica, cuadricula/heatmap y Sankey.",
+    ),
   measures: z
     .array(measureSchema)
     .min(1)
@@ -84,6 +95,21 @@ export const runQueryShape = {
     .string()
     .optional()
     .describe("Tipo de grafico sugerido (kpi|bar|pie|line|table)."),
+  selections: z
+    .record(z.string(), z.array(z.any()))
+    .optional()
+    .describe("Selecciones/filtros por campo: { <field>: [valores] }."),
+};
+
+/** query_distribution {appId, dimension, measure, detail?, points?, selections?}. */
+export const queryDistributionShape = {
+  appId: z.string().min(1).describe("Identificador de la aplicacion (appId)."),
+  dimension: dimensionSchema.describe("Grupo (una caja o una fila de puntos por valor): {table, field}."),
+  measure: measureSchema.describe("La medida: {table, field, agg} o {expression}. Se evalua por cada valor de 'detail', o sobre cada fila si no hay detalle."),
+  detail: dimensionSchema
+    .optional()
+    .describe("Campo de detalle {table, field} en el que se evalua la medida (p. ej. cliente: la venta total por cliente dentro de cada grupo). Obligatorio si la medida es compuesta."),
+  points: z.boolean().optional().describe("true = incluir los puntos (hasta 600 por grupo, ordenados) para el diagrama de distribucion."),
   selections: z
     .record(z.string(), z.array(z.any()))
     .optional()
@@ -103,7 +129,7 @@ const sheetObjectSchema = z
       .string()
       .min(1)
       .describe(
-        "Tipo de objeto. Datos: kpi|bar|line|pie|table|filterpane|combo|scatter|pivot|gauge|histogram|boxplot|treemap(block)|waterfall|funnel|sankey|map|text… (ver list_chart_types). Machine Learning: ml-clustermap|ml-elbow|ml-silhouette|ml-segments|ml-profile|ml-sizes|ml-actualpred|ml-importance|ml-coefs|ml-roc|ml-confusion|ml-leaderboard|ml-forecast|ml-corr|ml-pca|ml-anomaly|ml-rules|ml-metrics|ml-insights (requieren props.ml={experimentId,runId}; mas facil: add_ml_chart).",
+        "Tipo de objeto. Datos: kpi|bar|line|pie|table|filterpane|combo|scatter|pivot|gauge|histogram|boxplot|treemap(block)|waterfall (ejes, subtotales, colores subida/bajada/total)|mekko (columnas de ancho variable al 100 %, hasta 2 dimensiones y 2 medidas)|funnel|sankey|map (mapa de burbujas por ciudad/departamento/pais)|text… (ver list_chart_types). Machine Learning: ml-clustermap|ml-elbow|ml-silhouette|ml-segments|ml-profile|ml-sizes|ml-actualpred|ml-importance|ml-coefs|ml-roc|ml-confusion|ml-leaderboard|ml-forecast|ml-corr|ml-pca|ml-anomaly|ml-rules|ml-metrics|ml-insights (requieren props.ml={experimentId,runId}; mas facil: add_ml_chart).",
       ),
     title: z.string().optional().describe("Titulo del objeto."),
     dimension: z

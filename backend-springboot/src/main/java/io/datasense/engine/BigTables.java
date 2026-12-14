@@ -41,6 +41,8 @@ public class BigTables {
     public static final int SAMPLE_ROWS = 20_000;
     /** Máximo de grupos que devuelve un gráfico (barras, tablas…) sobre una tabla grande. */
     private static final int MAX_GROUPS = 5_000;
+    /** Máximo de cruces (fila × columna) de una consulta de dos dimensiones sobre una tabla grande. */
+    private static final int MAX_CELLS = 50_000;
 
     private final Path tablesDir;
     private final String memoryLimit;
@@ -180,6 +182,54 @@ public class BigTables {
             String dim = ident(spec.dimension().field());
             int di = cols.indexOf(spec.dimension().field());
             if (di < 0) return new QueryResult(List.of(), List.of(), null, List.of());
+            if (spec.dimension2() != null) {
+                // Cruce de dos dimensiones en una sola consulta (tabla dinámica, cuadrícula, Sankey).
+                if (spec.dimension2().expr() != null && !spec.dimension2().expr().isBlank()) return null;
+                int d2i = cols.indexOf(spec.dimension2().field());
+                if (d2i < 0) return new QueryResult(List.of(), List.of(), null, List.of());
+                StringBuilder s2 = new StringBuilder("SELECT CAST(").append(dim).append(" AS VARCHAR) AS __l, CAST(")
+                        .append(ident(spec.dimension2().field())).append(" AS VARCHAR) AS __l2");
+                for (int i = 0; i < aggs.size(); i++) s2.append(", ").append(aggs.get(i)).append(" AS __m").append(i);
+                s2.append(" FROM ").append(src).append(where).append(" GROUP BY 1, 2 ORDER BY 1, 2 LIMIT ").append(MAX_CELLS);
+                java.util.LinkedHashMap<String, Integer> i1 = new java.util.LinkedHashMap<>(), i2 = new java.util.LinkedHashMap<>();
+                List<Object[]> cells = new ArrayList<>();
+                try (ResultSet rs = st.executeQuery(s2.toString())) {
+                    while (rs.next()) {
+                        String a = rs.getString(1), b = rs.getString(2);
+                        i1.putIfAbsent(a, i1.size()); i2.putIfAbsent(b, i2.size());
+                        double[] vs = new double[aggs.size()];
+                        for (int i = 0; i < vs.length; i++) vs[i] = rs.getDouble(i + 3);
+                        cells.add(new Object[]{i1.get(a), i2.get(b), vs});
+                    }
+                }
+                List<List<List<Double>>> matrix = new ArrayList<>();
+                for (int mi = 0; mi < aggs.size(); mi++) {
+                    List<List<Double>> mm = new ArrayList<>();
+                    for (int i = 0; i < i1.size(); i++) { List<Double> row = new ArrayList<>(); for (int j = 0; j < i2.size(); j++) row.add(null); mm.add(row); }
+                    for (Object[] c2 : cells) mm.get((Integer) c2[0]).set((Integer) c2[1], ((double[]) c2[2])[mi]);
+                    matrix.add(mm);
+                }
+                // Totales por valor de la 1.ª dimensión (los agregados no son aditivos: se calculan aparte).
+                StringBuilder s1 = new StringBuilder("SELECT CAST(").append(dim).append(" AS VARCHAR) AS __l");
+                for (int i = 0; i < aggs.size(); i++) s1.append(", ").append(aggs.get(i)).append(" AS __m").append(i);
+                s1.append(" FROM ").append(src).append(where).append(" GROUP BY 1");
+                List<List<Double>> totals = new ArrayList<>();
+                for (int i = 0; i < aggs.size(); i++) { List<Double> t = new ArrayList<>(); for (int k = 0; k < i1.size(); k++) t.add(0.0); totals.add(t); }
+                try (ResultSet rs = st.executeQuery(s1.toString())) {
+                    while (rs.next()) {
+                        Integer k = i1.get(rs.getString(1));
+                        if (k != null) for (int i = 0; i < aggs.size(); i++) totals.get(i).set(k, rs.getDouble(i + 2));
+                    }
+                }
+                List<SeriesOut> ser = new ArrayList<>();
+                for (int i = 0; i < measures.size(); i++) {
+                    MeasureSpec m = measures.get(i);
+                    String label = m.label() != null && !m.label().isBlank() ? m.label()
+                            : displays != null && displays.get(m.field()) != null && !displays.get(m.field()).isBlank() ? displays.get(m.field()) : m.field();
+                    ser.add(new SeriesOut(label, totals.get(i)));
+                }
+                return new QueryResult(new ArrayList<Object>(i1.keySet()), totals.get(0), null, ser, new ArrayList<Object>(i2.keySet()), matrix);
+            }
             boolean dateDim = di < types.size() && "date".equals(types.get(di));
             StringBuilder sql = new StringBuilder("SELECT CAST(").append(dim).append(" AS VARCHAR) AS __l");
             for (int i = 0; i < aggs.size(); i++) sql.append(", ").append(aggs.get(i)).append(" AS __m").append(i);

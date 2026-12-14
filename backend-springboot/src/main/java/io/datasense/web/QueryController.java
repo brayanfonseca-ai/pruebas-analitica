@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Consulta de agregación (Analizar). Equivale a routers/query.py.
@@ -61,7 +62,7 @@ public class QueryController {
             String name = (String) row.get("name");
             String tableId = (String) row.get("id");
             idByName.put(name, tableId);
-            DataFrame df = store.load(appId, tableId);
+            DataFrame df = store.loadShared(appId, tableId);
             loaded.put(name, df);
 
             List<Map<String, Object>> overrides = fieldOverrides.list(appId, tableId);
@@ -77,8 +78,45 @@ public class QueryController {
         QueryResult onBig = bigQuery(appId, spec, idByName, effectiveTypes, displays);
         if (onBig != null) return onBig;
         addCalculated(appId, loaded, spec);
-        // El motor degrada combinaciones imposibles (sum sobre texto -> count) sin lanzar 500.
-        return QueryEngine.run(loaded, spec, effectiveTypes, displays);
+        try {
+            // El motor degrada combinaciones imposibles (sum sobre texto -> count) sin lanzar 500.
+            return QueryEngine.run(loaded, spec, effectiveTypes, displays);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    /**
+     * Distribución de una medida por grupo para el diagrama de caja y el de distribución: min, Q1, mediana, Q3, max,
+     * media, bigotes y atípicos (1,5×IQR), calculados sobre todos los datos filtrados por las selecciones. Cuerpo igual
+     * al de {@code /query}: {@code dimension} (el grupo), {@code measures[0]} (la medida), {@code detail} opcional
+     * (campo en el que se evalúa la medida; sin él, cada fila es un punto) y {@code selections}. Con
+     * {@code chart_type = "distribution"} cada grupo trae también {@code points} (hasta 600, ordenados).
+     */
+    @PostMapping("/query/distribution")
+    public io.datasense.model.AppModels.DistributionResult distribution(@PathVariable String appId, @RequestBody QuerySpec spec) {
+        apps.getApp(appId).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "App no encontrada: " + appId));
+        Map<String, DataFrame> loaded = new HashMap<>();
+        Map<String, Map<String, String>> effectiveTypes = new HashMap<>();
+        for (Map<String, Object> row : tables.listTables(appId)) {
+            String name = (String) row.get("name");
+            String tableId = (String) row.get("id");
+            if (spec.measures() != null && !spec.measures().isEmpty() && name.equals(spec.measures().get(0).table()) && big.isBig(appId, tableId))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El diagrama de caja y el de distribución aún no están disponibles sobre tablas grandes.");
+            DataFrame df = store.loadShared(appId, tableId);
+            loaded.put(name, df);
+            Map<String, String> typesByField = new LinkedHashMap<>();
+            for (EffectiveFields.Field f : EffectiveFields.resolve(name, df, fieldOverrides.list(appId, tableId)))
+                typesByField.put(f.sourceField(), f.type());
+            effectiveTypes.put(name, typesByField);
+        }
+        addCalculated(appId, loaded, spec);
+        try {
+            return QueryEngine.distribution(loaded, spec, effectiveTypes);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
     }
 
     /**
@@ -91,6 +129,7 @@ public class QueryController {
         String table = spec.measures().get(0).table();
         if (spec.measures().stream().anyMatch(m -> !java.util.Objects.equals(m.table(), table))) return null;
         if (spec.dimension() != null && !java.util.Objects.equals(spec.dimension().table(), table)) return null;
+        if (spec.dimension2() != null && !java.util.Objects.equals(spec.dimension2().table(), table)) return null;
         String tableId = idByName.get(table);
         if (tableId == null || !big.isBig(appId, tableId)) return null;
         try { return big.query(appId, tableId, spec, effectiveTypes.get(table), displays.get(table)); }
@@ -115,12 +154,25 @@ public class QueryController {
 
     /**
      * Añade a cada tabla las columnas de las dimensiones calculadas: las maestras (así sus valores se pueden
-     * seleccionar y filtrar desde cualquier objeto) y la de la propia consulta si viene con {@code expr}.
+     * seleccionar y filtrar desde cualquier objeto) y las de la propia consulta si vienen con {@code expr}.
+     * Una maestra solo se evalúa si la consulta la nombra (selección, dimensión, detalle o fórmula de una medida):
+     * evaluar la expresión por fila de cada dimensión calculada en cada consulta era un coste innecesario.
      */
     private void addCalculated(String appId, Map<String, DataFrame> loaded, QuerySpec spec) {
-        List<Map<String, Object>> calc = new java.util.ArrayList<>(calculatedMasters(appId));
-        if (spec.dimension() != null && spec.dimension().expr() != null && !spec.dimension().expr().isBlank())
-            calc.add(Map.of("table", spec.dimension().table(), "field", spec.dimension().field(), "expr", spec.dimension().expr()));
+        StringBuilder blob = new StringBuilder();
+        if (spec.selections() != null) spec.selections().keySet().forEach(k -> blob.append('\u0001').append(k));
+        for (var d : java.util.Arrays.asList(spec.dimension(), spec.dimension2(), spec.detail()))
+            if (d != null) blob.append('\u0001').append(d.field());
+        if (spec.measures() != null) for (var m : spec.measures()) blob.append('\u0001').append(m.field()).append(m.formula()).append(m.parts());
+        addCalculated(appId, loaded, blob.toString(), spec.dimension(), spec.dimension2(), spec.detail());
+    }
+
+    private void addCalculated(String appId, Map<String, DataFrame> loaded, String blob, io.datasense.model.AppModels.FieldRef... refs) {
+        List<Map<String, Object>> calc = new java.util.ArrayList<>();
+        for (Map<String, Object> c : calculatedMasters(appId)) if (blob.contains((String) c.get("field"))) calc.add(c);
+        for (var ref : refs)
+            if (ref != null && ref.expr() != null && !ref.expr().isBlank())
+                calc.add(Map.of("table", ref.table(), "field", ref.field(), "expr", ref.expr()));
         for (Map<String, Object> c : calc) {
             String t = (String) c.get("table");
             DataFrame df = loaded.get(t);
@@ -145,7 +197,7 @@ public class QueryController {
         for (Map<String, Object> row : tables.listTables(appId)) {
             String tableName = (String) row.get("name");
             String tableId = (String) row.get("id");
-            DataFrame df = store.load(appId, tableId);
+            DataFrame df = store.loadShared(appId, tableId);
             List<Map<String, Object>> overrides = fieldOverrides.list(appId, tableId);
             for (EffectiveFields.Field f : EffectiveFields.resolve(tableName, df, overrides)) {
                 if (f.hidden()) continue; // oculto: fuera del catálogo construible
@@ -161,61 +213,95 @@ public class QueryController {
     }
 
     /**
-     * Valores distintos de un campo (panel de filtrado). POST, igual que el
-     * frontend. Resuelve por identidad física; si llega un display de un campo
-     * renombrado, lo mapea a su columna física para no romper el filtrado.
+     * Valores distintos de un campo con su estado asociativo (panel de filtrado y desplegable de la barra de filtros).
+     * Body: {@code {field, selections?, table?, expr?}}. Cada valor sale como {@code {value, state}} con
+     * {@code selected} (seleccionado), {@code possible} (compatible con las demás selecciones),
+     * {@code alternative} (este campo tiene selección y el valor la cambiaría sin romper las demás) o
+     * {@code excluded} (incompatible con las selecciones de los otros campos). Las selecciones de TODOS los campos se
+     * propagan entre las tablas asociadas por sus campos comunes, igual que en {@code /query}.
+     * Resuelve por identidad física; si llega un display de un campo renombrado, lo mapea a su columna física.
      */
     @PostMapping("/fields/values")
+    @SuppressWarnings("unchecked")
     public Map<String, Object> fieldValues(@PathVariable String appId, @RequestBody Map<String, Object> body) {
         apps.getApp(appId).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "App no encontrada: " + appId));
         String field = String.valueOf(body.get("field"));
-        // ¿Es una dimensión calculada (maestra, o enviada con su expresión)? Se calcula y se devuelven sus valores.
+        Map<String, List<Object>> selections = new LinkedHashMap<>();
+        if (body.get("selections") instanceof Map<?, ?> sm)
+            for (Map.Entry<?, ?> e : sm.entrySet())
+                if (e.getValue() instanceof List<?> l && !l.isEmpty()) selections.put(String.valueOf(e.getKey()), new java.util.ArrayList<Object>(l));
+
+        // Tablas del app (con la capa de overrides para resolver un display renombrado a su campo físico).
+        Map<String, DataFrame> loaded = new LinkedHashMap<>();
+        Map<String, String> idByName = new HashMap<>();
+        String physical = field;
+        boolean found = false;
+        List<Map<String, Object>> rows = tables.listTables(appId);
+        for (Map<String, Object> row : rows) {
+            String name = (String) row.get("name"), tableId = (String) row.get("id");
+            DataFrame df = store.loadShared(appId, tableId);
+            loaded.put(name, df);
+            idByName.put(name, tableId);
+            if (df.indexOf(field) >= 0) found = true;
+        }
+        if (!found) {
+            outer:
+            for (Map<String, Object> row : rows) {
+                String name = (String) row.get("name"), tableId = (String) row.get("id");
+                for (EffectiveFields.Field f : EffectiveFields.resolve(name, loaded.get(name), fieldOverrides.list(appId, tableId)))
+                    if (field.equals(f.display())) { physical = f.sourceField(); break outer; }
+            }
+        }
+
+        // ¿Es una dimensión calculada (maestra, o enviada con su expresión)? Se añade como columna de su tabla.
+        io.datasense.model.AppModels.FieldRef extra = null;
         Map<String, Object> calc = null;
         for (Map<String, Object> c : calculatedMasters(appId)) if (field.equals(c.get("field"))) { calc = c; break; }
         if (calc == null && body.get("expr") != null && body.get("table") != null)
             calc = Map.of("table", String.valueOf(body.get("table")), "field", field, "expr", String.valueOf(body.get("expr")));
-        if (calc != null) {
-            for (Map<String, Object> row : tables.listTables(appId)) {
-                if (!calc.get("table").equals(row.get("name"))) continue;
-                try {
-                    DataFrame df = io.datasense.engine.Expressions.withCalculated(store.load(appId, (String) row.get("id")), field, (String) calc.get("expr"));
-                    List<String> distinct = df.columnValues(field).stream().filter(v -> v != null && !v.isBlank()).distinct().toList();
-                    return Map.of("field", field, "values", distinct.stream().map(v -> Map.of("value", v, "state", "optional")).toList());
-                } catch (RuntimeException e) {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Dimensión calculada no válida: " + e.getMessage());
-                }
+        if (calc != null && loaded.containsKey((String) calc.get("table"))) {
+            try {
+                loaded.put((String) calc.get("table"), io.datasense.engine.Expressions.withCalculated(loaded.get((String) calc.get("table")), field, (String) calc.get("expr")));
+            } catch (RuntimeException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Dimensión calculada no válida: " + e.getMessage());
             }
         }
-        for (Map<String, Object> row : tables.listTables(appId)) {
+        // Otras dimensiones calculadas maestras que intervienen en las selecciones.
+        StringBuilder blob = new StringBuilder();
+        selections.keySet().forEach(k -> blob.append('\u0001').append(k));
+        addCalculated(appId, loaded, blob.toString());
+
+        // Tabla grande: los valores salen de TODAS las filas (no solo de la muestra), con las selecciones de su tabla.
+        for (Map<String, Object> row : rows) {
             String tableId = (String) row.get("id");
-            DataFrame df = store.load(appId, tableId);
-            String physical = field;
-            if (df.indexOf(physical) < 0) {
-                // ¿El cliente mandó un display renombrado? Mapear display -> físico.
-                List<Map<String, Object>> overrides = fieldOverrides.list(appId, tableId);
-                for (EffectiveFields.Field f : EffectiveFields.resolve((String) row.get("name"), df, overrides)) {
-                    if (field.equals(f.display())) { physical = f.sourceField(); break; }
+            DataFrame df = loaded.get((String) row.get("name"));
+            if (df.indexOf(physical) < 0 || !big.isBig(appId, tableId)) continue;
+            try {
+                Map<String, List<Object>> others = new LinkedHashMap<>(selections);
+                others.remove(physical);
+                List<Object> own = selections.get(physical);
+                Set<String> chosen = new java.util.HashSet<>();
+                if (own != null) own.forEach(o -> chosen.add(String.valueOf(o)));
+                Set<String> possible = new java.util.HashSet<>();
+                for (Map<String, Object> v : big.values(appId, tableId, physical, others, 50_000)) possible.add(String.valueOf(v.get("value")));
+                List<Map<String, Object>> vals = new java.util.ArrayList<>();
+                for (Map<String, Object> v : big.values(appId, tableId, physical, null, 50_000)) {
+                    if (v.get("value") == null || String.valueOf(v.get("value")).isBlank()) continue;
+                    String s = String.valueOf(v.get("value"));
+                    String state = chosen.contains(s) ? "selected"
+                            : possible.contains(s) ? (chosen.isEmpty() ? "possible" : "alternative") : "excluded";
+                    vals.add(Map.of("value", s, "state", state));
                 }
-            }
-            if (df.indexOf(physical) >= 0 && big.isBig(appId, tableId)) {
-                // Tabla grande: los valores salen de TODAS las filas (no solo de la muestra).
-                try {
-                    List<Map<String, Object>> vals = big.values(appId, tableId, physical, null, 50_000).stream()
-                            .filter(v -> v.get("value") != null && !String.valueOf(v.get("value")).isBlank())
-                            .map(v -> Map.<String, Object>of("value", v.get("value"), "state", "optional")).toList();
-                    return Map.of("field", field, "values", vals);
-                } catch (java.sql.SQLException e) {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se pudo leer la tabla grande: " + e.getMessage());
-                }
-            }
-            if (df.indexOf(physical) >= 0) {
-                List<String> distinct = df.columnValues(physical).stream()
-                        .filter(v -> v != null && !v.isBlank()).distinct().toList();
-                return Map.of("field", field,
-                        "values", distinct.stream().map(v -> Map.of("value", v, "state", "optional")).toList());
+                return Map.of("field", field, "values", vals);
+            } catch (java.sql.SQLException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se pudo leer la tabla grande: " + e.getMessage());
             }
         }
-        return Map.of("field", field, "values", List.of());
+        return Map.of("field", field, "values", QueryEngine.fieldStates(loaded, physical, selections));
+    }
+
+    private void addCalculated(String appId, Map<String, DataFrame> loaded, String blob) {
+        addCalculated(appId, loaded, blob, new io.datasense.model.AppModels.FieldRef[0]);
     }
 }

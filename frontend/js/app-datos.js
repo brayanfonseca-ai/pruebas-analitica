@@ -400,6 +400,8 @@ export async function render(mount, ctx) {
     const recBox = mount.querySelector("#recBox");
     let recs = [];
     try { recs = await recommendAssociations(ctx.appId); } catch { recs = []; }
+    // El backend serializa Associations.Edge como {left, right, …}; la vista y el PUT usan left_table/right_table.
+    recs = (recs || []).map((r) => ({ ...r, left_table: r.left_table ?? r.left, right_table: r.right_table ?? r.right }));
     const persisted = await listAssociations(ctx.appId).catch(() => []);
     const isPersisted = (r) => persisted.some((p) =>
       ((p.left_table === r.left_table && p.right_table === r.right_table) ||

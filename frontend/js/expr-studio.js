@@ -58,8 +58,24 @@ const MEAS_FUNCS = [
   { n: "ROUND", sig: "ROUND(medida, decimales)", d: "Redondea el resultado de la medida.", t: "ROUND(SUM(campo) / COUNT(campo), 2)", g: "Medida compuesta" },
   ...DIM_FUNCS.map((f) => ({ ...f, g: `Dentro de la agregación · ${f.g}` })),
 ];
+// Modo texto (fx de Título / Subtítulo / Nota): expresiones de cadena al estilo de Qlik Sense, evaluadas por text-expr.js.
+const TEXT_FUNCS = [
+  { n: "&", sig: "'texto' & expresión", d: "Une textos y resultados. Un texto fijo va entre comillas simples.", t: "'Total: ' & Sum(campo)", g: "Unir" },
+  { n: "Num", sig: "Num(valor, '#.##0,00')", d: "Da formato a un número: '#.##0' miles sin decimales, '#.##0,00' dos decimales, '0%' porcentaje.", t: "Num(Sum(campo), '#.##0')", g: "Formato" },
+  { n: "Date", sig: "Date(fecha, 'DD/MM/YYYY')", d: "Da formato a una fecha (YYYY, MM, DD, MMMM).", t: "Date(Max(campo), 'DD/MM/YYYY')", g: "Formato" },
+  { n: "If", sig: "If(condición, entonces, si no)", d: "Elige un texto según una comparación entre expresiones (>, <, >=, <=, =, <>).", t: "If(Sum(campo) > 1000, 'Alto', 'Normal')", g: "Lógica" },
+  { n: "Upper", sig: "Upper(texto)", d: "Convierte a mayúsculas.", t: "Upper('ventas')", g: "Texto" },
+  { n: "Lower", sig: "Lower(texto)", d: "Convierte a minúsculas.", t: "Lower('VENTAS')", g: "Texto" },
+  { n: "Sum", sig: "Sum(campo)", d: "Suma de un campo numérico.", t: "Sum(campo)", g: "Agregación" },
+  { n: "Count", sig: "Count(campo)", d: "Cantidad de valores.", t: "Count(campo)", g: "Agregación" },
+  { n: "Count", sig: "Count(DISTINCT campo)", d: "Valores distintos.", t: "Count(DISTINCT campo)", g: "Agregación" },
+  { n: "Avg", sig: "Avg(campo)", d: "Promedio.", t: "Avg(campo)", g: "Agregación" },
+  { n: "Min", sig: "Min(campo)", d: "Mínimo.", t: "Min(campo)", g: "Agregación" },
+  { n: "Max", sig: "Max(campo)", d: "Máximo.", t: "Max(campo)", g: "Agregación" },
+];
+const TEXT_OPS = ["&", "' '", "( )", ",", "+", "-", "*", "/", ">", "<", "="];
 const OPS = ["+", "-", "*", "/", "=", "<>", ">", ">=", "<", "<=", "AND", "OR", "NOT", "||", "( )", "' '"];
-const FN_NAMES = new Set(["sum", "count", "avg", "min", "max", "round", "floor", "ceil", "ceiling", "abs", "cast", "class", "match", "year", "month", "day", "extract", "upper", "lower", "trim", "left", "right", "substring", "substr", "replace", "length", "coalesce", "nullif", "concat", "if", "iif", "greatest", "least", "date_part"]);
+const FN_NAMES = new Set(["num", "date", "sum", "count", "avg", "min", "max", "round", "floor", "ceil", "ceiling", "abs", "cast", "class", "match", "year", "month", "day", "extract", "upper", "lower", "trim", "left", "right", "substring", "substr", "replace", "length", "coalesce", "nullif", "concat", "if", "iif", "greatest", "least", "date_part"]);
 const KW = /^(AND|OR|NOT|DISTINCT|CASE|WHEN|THEN|ELSE|END|IN|IS|NULL|BETWEEN|LIKE|ILIKE|FILTER|WHERE|AS|TRUE|FALSE|INTEGER|DOUBLE|VARCHAR|DATE|FROM)$/i;
 
 /** Resaltado SQL (HTML) para la capa bajo el textarea. */
@@ -137,12 +153,13 @@ function pretty(text) {
 export function openExprStudio(o) {
   const isMeasure = o.kind === "measure";
   const isMaster = o.mode === "master";
+  const isText = o.mode === "text";   // expresión de cadena: sin TIPO ni FORMATO numérico
   const item = o.item || null;
   const initial = item ? item.expression : (o.initial || "");
   const fields = o.fields || [];
-  const funcs = isMeasure ? MEAS_FUNCS : DIM_FUNCS;
+  const funcs = isText ? TEXT_FUNCS : isMeasure ? MEAS_FUNCS : DIM_FUNCS;
   const kindLabel = isMeasure ? "medida" : "dimensión";
-  const title = isMaster ? `${item ? "Editar" : "Nueva"} ${kindLabel} maestra` : `Expresión de la ${kindLabel}`;
+  const title = isText ? (o.title || "Expresión de texto") : isMaster ? `${item ? "Editar" : "Nueva"} ${kindLabel} maestra` : `Expresión de la ${kindLabel}`;
   let format = item?.format || o.format || null;
 
   // Ejemplos con los campos reales del modelo.
@@ -151,7 +168,15 @@ export function openExprStudio(o) {
   const txt = ident(pick("text") || "categoria");
   const txt2 = ident(pick("text", 1) || pick("text") || "categoria");
   const dat = ident(pick("date") || "fecha");
-  const EXAMPLES = isMeasure ? [
+  const EXAMPLES = isText ? [
+    ["Título con un total", `'Ventas: ' & Num(Sum(${num}), '#.##0')`],
+    ["Cantidad de registros", `'Registros: ' & Count(*)`],
+    ["Promedio con 2 decimales", `'Promedio: ' & Num(Avg(${num}), '#.##0,00')`],
+    ["Valores distintos", `Count(DISTINCT ${txt}) & ' categorías'`],
+    ["Fecha del último dato", `'Actualizado al ' & Date(Max(${dat}), 'DD/MM/YYYY')`],
+    ["Texto según una condición", `If(Sum(${num}) > 1000, 'Resultado alto', 'Resultado normal')`],
+    ["Texto en mayúsculas", `Upper('Resumen de ') & Count(*) & ' registros'`],
+  ] : isMeasure ? [
     ["Total", `SUM(${num})`], ["Cantidad de registros", `COUNT(*)`], ["Promedio", `AVG(${num})`], ["Máximo", `MAX(${num})`],
     ["Valores únicos", `COUNT(DISTINCT ${txt})`],
     ["Contar los que cumplen una condición", `COUNT(*) FILTER (WHERE ${num} >= 40)`],
@@ -177,8 +202,8 @@ export function openExprStudio(o) {
   const el = o.host.open(`
     <div class="xs">
       <header class="xs-head">
-        <span class="xs-badge ${isMeasure ? "m" : "d"}">${isMeasure ? "Σ" : "≡"}</span>
-        <div class="xs-ttl"><h3>${esc(title)} <span class="xs-lang" title="Lenguaje de la expresión">SQL</span></h3><small>${isMeasure ? "Agrega valores (SUM, COUNT, AVG, MIN, MAX, COUNT DISTINCT) y combínalos: porcentajes, tasas, FILTER (WHERE …)." : "Un campo o una expresión por fila (CASE WHEN, ||, YEAR…)."}</small></div>
+        <span class="xs-badge ${isText ? "t" : isMeasure ? "m" : "d"}">${isText ? "Aa" : isMeasure ? "Σ" : "≡"}</span>
+        <div class="xs-ttl"><h3>${esc(title)} <span class="xs-lang" title="Lenguaje de la expresión">${isText ? "Texto" : "SQL"}</span></h3><small>${isText ? "Devuelve un texto. Une literales entre comillas simples y resultados con &amp;, p. ej. 'Ventas ' &amp; Num(Sum(campo), '#.##0'). El tipo de letra, tamaño y color se cambian en Aspecto → Estilos." : isMeasure ? "Agrega valores (SUM, COUNT, AVG, MIN, MAX, COUNT DISTINCT) y combínalos: porcentajes, tasas, FILTER (WHERE …)." : "Un campo o una expresión por fila (CASE WHEN, ||, YEAR…)."}</small></div>
         <button class="ho-x" data-close aria-label="Cerrar">✕</button>
       </header>
       <div class="xs-body">
@@ -186,8 +211,13 @@ export function openExprStudio(o) {
           ${isMaster ? `
           <label class="xs-lbl">Nombre<input id="xsName" value="${esc(item?.name || "")}" placeholder="${isMeasure ? "Ej.: Total conductores" : "Ej.: Rango de edad"}" maxlength="80" /></label>
           <label class="xs-lbl grow">Descripción<textarea id="xsDesc" placeholder="Qué representa y cómo se calcula. La IA también la lee.">${esc(item?.description || "")}</textarea></label>` : ""}
-          <div class="xs-type" id="xsType"></div>
-          <div class="xs-fmt"><span class="xs-tlbl">Formato</span><div id="xsFmt"></div></div>
+          ${isText ? `<div class="xs-tip"><b>Cómo se escribe</b>
+            <span>Texto fijo: <code>'Ventas '</code></span>
+            <span>Unir: <code>&amp;</code></span>
+            <span>Número: <code>Num(Sum(x), '#.##0')</code></span>
+            <span>Fecha: <code>Date(Max(f), 'DD/MM/YYYY')</code></span>
+            <span>Condición: <code>If(Sum(x)&gt;0, 'Sí', 'No')</code></span></div>` : `<div class="xs-type" id="xsType"></div>
+          <div class="xs-fmt"><span class="xs-tlbl">Formato</span><div id="xsFmt"></div></div>`}
           ${isMaster && item ? `<div class="xs-gov" id="xsGov"></div>` : ""}
           <div class="xs-tip">
             <b>Atajos</b>
@@ -197,7 +227,7 @@ export function openExprStudio(o) {
           </div>
         </aside>
         <section class="xs-center">
-          <div class="xs-ai">
+          <div class="xs-ai" ${isText ? "hidden" : ""}>
             <span class="xs-ai-ico" aria-hidden="true">✨</span>
             <textarea id="xsAiQ" rows="1" maxlength="${AI_MAX}" placeholder="${esc(isMeasure ? "Pídeselo a la IA: «el porcentaje de inactivos sobre el total de conductores»" : "Pídeselo a la IA: «agrupa la edad en jóvenes, adultos y mayores»")}"></textarea>
             <span class="xs-ai-n" id="xsAiN">0/${AI_MAX}</span>
@@ -208,7 +238,7 @@ export function openExprStudio(o) {
             <button type="button" class="xs-tb" id="xsTest" title="Probar en el motor (Ctrl+Enter)">▶ Probar</button>
             <button type="button" class="xs-tb" id="xsPretty" title="Ordenar en varias líneas (Ctrl+Shift+F)">⇶ Ordenar</button>
             <button type="button" class="xs-tb" id="xsClear" title="Borrar la expresión">✕ Limpiar</button>
-            <span class="xs-ops">${OPS.map((x) => `<button type="button" class="xs-op" data-ins="${esc(x === "( )" ? "()" : x === "' '" ? "''" : ` ${x} `)}">${esc(x)}</button>`).join("")}</span>
+            <span class="xs-ops">${(isText ? TEXT_OPS : OPS).map((x) => `<button type="button" class="xs-op" data-ins="${esc(x === "( )" ? "()" : x === "' '" ? "''" : ` ${x} `)}">${esc(x)}</button>`).join("")}</span>
             <span class="xs-count" id="xsCount"></span>
           </div>
           <div class="xs-conv" id="xsConv" hidden></div>
@@ -216,7 +246,7 @@ export function openExprStudio(o) {
             <div class="xs-gutter" id="xsGut"></div>
             <div class="xs-code">
               <pre class="xs-hl" id="xsHl" aria-hidden="true"></pre>
-              <textarea id="xsText" spellcheck="false" autocomplete="off" placeholder="${esc(isMeasure ? `SUM(${num})` : `CASE WHEN ${num} >= 40 THEN 'Mayor de 40' ELSE 'Menor de 40' END`)}">${esc(initial)}</textarea>
+              <textarea id="xsText" spellcheck="false" autocomplete="off" placeholder="${esc(isText ? `'Ventas: ' & Num(Sum(${num}), '#.##0')` : isMeasure ? `SUM(${num})` : `CASE WHEN ${num} >= 40 THEN 'Mayor de 40' ELSE 'Menor de 40' END`)}">${esc(initial)}</textarea>
             </div>
           </div>
           <div class="xs-warn" id="xsWarn" hidden></div>
@@ -241,7 +271,7 @@ export function openExprStudio(o) {
   let tab = "campos";
 
   // Formato al lado del editor (la vista previa usa el último resultado probado).
-  const fmtPanel = mountFormatPanel($("#xsFmt"), { kind: o.kind, value: format, onChange: (f) => { format = f; } });
+  const fmtPanel = isText ? { setSample() {} } : mountFormatPanel($("#xsFmt"), { kind: o.kind, value: format, onChange: (f) => { format = f; } });
 
   function paint() {
     const v = ta.value;
@@ -250,7 +280,7 @@ export function openExprStudio(o) {
     gut.innerHTML = Array.from({ length: n }, (_, i) => `<span>${i + 1}</span>`).join("");
     $("#xsCount").textContent = `${v.length} caracteres · ${n} línea${n === 1 ? "" : "s"}`;
     const d = detect(o.kind, v);
-    $("#xsType").innerHTML = `<span class="xs-tlbl">Tipo</span><span class="xs-tval ${d.k}">${esc(d.label)}</span>
+    if ($("#xsType")) $("#xsType").innerHTML = `<span class="xs-tlbl">Tipo</span><span class="xs-tval ${d.k}">${esc(d.label)}</span>
       ${d.k === "calc" ? `<small>Se evalúa en cada fila con campos de una misma tabla y se usa como cualquier dimensión.</small>` : d.k === "field" ? `<small>Usa el campo tal cual.</small>` : d.k === "composite" ? `<small>Combina agregaciones o agrega una expresión por fila. Todos los campos de una misma tabla.</small>` : isMeasure && d.k !== "empty" ? `<small>Una agregación sobre un campo.</small>` : ""}`;
     const w = balance(v);
     $("#xsWarn").hidden = !w; $("#xsWarn").textContent = w ? "⚠ " + w : "";
@@ -464,6 +494,16 @@ export function openExprStudio(o) {
     if (!expr) { r.innerHTML = `<div class="xs-res-err">Escribe una expresión.</div>`; return null; }
     r.innerHTML = `<div class="xs-res-empty"><span class="xs-spin"></span>Probando en el motor…</div>`;
     lastTested = expr; r.classList.remove("stale");
+    if (isText) {
+      try {
+        const txt = await o.evalText(expr);
+        r.innerHTML = `<div class="xs-res-ok">✓ Expresión válida</div><div class="xs-kpi"><span>Resultado con las selecciones actuales</span><b>${esc(txt === "" ? "(texto vacío)" : txt)}</b></div>`;
+        return { text: txt };
+      } catch (e) {
+        r.innerHTML = `<div class="xs-res-err">✕ ${esc(e.message)}</div>`;
+        return null;
+      }
+    }
     try {
       const name = isMaster ? ($("#xsName").value.trim() || "Dimensión calculada") : undefined;
       const res = await api.parseExpression(o.appId, o.kind, expr, name);
@@ -585,7 +625,7 @@ export function openExprStudio(o) {
   renderGov();
 
   /* ---------- Expresión antigua (Sum([x]), If(…)): se convierte a SQL al abrir ---------- */
-  if (/\[[^\]]+\]/.test(initial.replace(/'[^']*'/g, ""))) {
+  if (!isText && /\[[^\]]+\]/.test(initial.replace(/'[^']*'/g, ""))) {
     api.translateExpression(o.appId, initial, "sql").then((t) => {
       if (!el.isConnected || ta.value !== initial) return;
       ta.value = pretty(t.expression); paint();

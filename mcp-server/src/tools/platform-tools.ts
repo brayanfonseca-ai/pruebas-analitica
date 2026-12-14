@@ -77,9 +77,27 @@ const ML_ALGORITHMS = {
 
 const CHART_TYPES = {
   datos: {
-    nota: "Formato plano en create_sheet/update_sheet: {type, title, dimension:'campo' | ['c1','c2'], measure:{field,agg} | [..], x,y,w,h}. Rejilla de 24 columnas, sin solapes.",
+    nota: "Formato plano en create_sheet/update_sheet: {type, title, dimension:'campo' | ['c1','c2'], measure:{field,agg} | [..], x,y,w,h}. Rejilla de 24 columnas, sin solapes. boxplot y distribution: dimension ['grupo'] o ['grupo','detalle'] (el detalle es el campo en el que se evalua la medida; sin el, cada fila es un punto) y 1 medida; sus datos salen de query_distribution. pivot, gridchart, sankey y orgchart con 2 dimensiones se calculan en UNA consulta (run_query con dimension2).",
     visualizaciones: ["bar", "line", "pie", "combo", "scatter", "kpi", "gauge", "table", "pivot", "annotationtable", "filterpane", "histogram", "boxplot", "distribution", "block", "gridchart", "funnel", "waterfall", "bulletchart", "mekko", "sankey", "map", "orgchart"],
-    cuadro_de_mando: ["text (props.text)", "button", "hline", "navmenu", "image", "video", "layoutcontainer", "tabcontainer", "matrixcontainer"],
+    cuadro_de_mando: ["text", "button", "variableinput", "slider", "datepicker", "animator", "nlinsights", "hline", "navmenu", "image", "video", "layoutcontainer", "tabcontainer", "matrixcontainer"],
+    cuadro_de_mando_props: {
+      nota: "Objetos interactivos sin dimensiones/medidas: su configuracion va en props.dash (y props.text / props.imageUrl / props.videoUrl). Los campos son nombres de campo reales. En modo diseno no ejecutan. Las variables se gestionan con list_variables/save_variable y se usan como $(nombre) en textos y formulas.",
+      button: "props.dash = {label, size:'s'|'m'|'l', icon:''|'arrow'|'reload'|'clear'|'check'|'play'|'star'|'home'|'plus', bg:'#hex', color:'#hex', actions:[{type:'goSheet', mode:'first'|'next'|'prev'|'id', sheetId?} | {type:'clearAll'} | {type:'clearField', field} | {type:'selectValues', field, values:'a;b', add?:bool} | {type:'selectAll', field} | {type:'setVar', name, value} | {type:'openUrl', url:'https://…', newTab?:bool} | {type:'reload'}]}. Las acciones se ejecutan en orden.",
+      variableinput: "props.dash = {variable:'nombre', label, mode:'text'|'select'|'buttons'|'slider', options:'a;b;c' (select/buttons), min, max, step (slider)}.",
+      slider: "props.dash = {source:'field'|'variable', field (numerico o fecha) , range:true|false, variable, min, max, step, label}. Con field selecciona los valores del rango; con variable fija su valor.",
+      datepicker: "props.dash = {field:'campo de fecha (AAAA-MM-DD o DD/MM/AAAA)', mode:'range'|'single', label}.",
+      animator: "props.dash = {field, speed:400|700|1500|3000 (ms), loop:bool, accumulate:bool, label}. Recorre los valores del campo seleccionandolos uno a uno.",
+      nlinsights: "props.dash = {dim:'campo dimension', measure:'campo numerico', agg:'sum'|'avg'|'count'|'min'|'max'}. Resume total, maximo, minimo y tendencia en texto.",
+      image: "props.imageUrl + props.dash = {fit:'contain'|'cover'|'fill', align:'center'|'top'|'bottom'|'left'|'right', alt, link:'https://…'}.",
+      video: "props.videoUrl (mp4/webm o enlace de YouTube/Vimeo) + props.dash = {controls:bool, autoplay:bool, loop:bool}.",
+      navmenu: "props.dash = {orientation:'h'|'v', style:'buttons'|'tabs', sheetIds:[ids] (vacio = todas las hojas)}.",
+      hline: "props.dash = {orientation:'h'|'v', thickness:1-12, lineStyle:'solid'|'dashed'|'dotted', color:'#hex'}.",
+      tabcontainer: "props.children = [{id, type, props, tab:'Titulo de la pestana'}] (una pestana por hijo; type = cualquier visualizacion u objeto salvo otro contenedor; props = las del objeto) + props.activeTab = indice de la pestana activa (0..n-1). En el editor: arrastra un tipo sobre el contenedor para anadirlo; doble clic en la pestana para renombrar.",
+      layoutcontainer: "props.children = [{id, type, props, x, y, w, h}] con x,y,w,h en PORCENTAJE del contenedor (0-100); los hijos se colocan libremente y pueden solaparse. Un hijo unico suele ser {x:0,y:0,w:100,h:100}.",
+      matrixcontainer: "props.matrix = {rows, cols} (1-12) + props.children = [{id, type, props}] en orden por filas: el hijo i ocupa la celda i; si hay mas hijos que celdas se anaden filas.",
+      colocacion: "Al soltar en el editor un objeto nuevo sobre un area ocupada o que no cabe, se coloca en el hueco libre mas cercano; si no hay hueco del tamano por defecto se encoge al mayor rectangulo libre (minimo 2x2) y, si no, se alarga la hoja (props.extend=true). Al mover o redimensionar, los objetos que chocan bajan en cascada; nunca se solapan. Los hijos de un contenedor se ven y editan igual que los objetos de la hoja (mismos props).",
+      text: "props.text (admite $(variable)) + props.look.textAlign + props.dash = {fontSize:px, bold, italic, color:'#hex'}.",
+    },
     heredado: ["radar", "network", "wordcloud", "variance"],
   },
   machine_learning: {
@@ -91,7 +109,7 @@ const CHART_TYPES = {
     exploracion: { "ml-corr": "Matriz de correlacion (12x9)", "ml-pca": "Varianza PCA (12x8)", "ml-anomaly": "Distribucion de atipicos (12x8)", "ml-rules": "Reglas de asociacion (24x8)" },
     cualquier_modelo: { "ml-metrics": "Metricas del modelo (24x3)", "ml-insights": "Lectura del resultado (12x5)", "ml-leaderboard": "Ranking AutoML (12x9, solo automl)" },
     presentacion: "props.look.legend (bool), props.look.tooltip (bool), props.look.mlPalette ('datasense'|'sense').",
-    aspecto_graficos: "props.look de bar|line|pie|combo|scatter|table…: color (#hex), palette ('protheo'|'azules'|'vivos'|'calida'|'fria'|'pastel'|'sobria', series y colorear por dimension), byDimension (bool), fontSize ('small'|'normal'|'large'), padding ('compact'|'normal'|'spacious'), valueLabels (bool; en lineas densas solo max/min/ultimo y sin solaparse), scrollbar (bool, desplazamiento con muchas categorias), orientation ('vertical'|'horizontal'), barMode ('grouped'|'stacked'), lineStyle ('line'|'area'), donut (bool), legend (bool), legendPos ('auto'|'right'|'bottom'|'left'|'top'), xLabels/yLabels (bool), xTitle/yTitle (texto), tooltip (bool). Formato numerico por medida: measures[i].fmt ('auto'|'number'|'integer'|'percent'|'money'); en auto los ejes y etiquetas abrevian (111,5 k · 2,3 M) y el KPI con dos decimales (2,23 M).",
+    aspecto_graficos: "props.look de bar|line|pie|combo|scatter|table…: color (#hex), palette ('protheo'|'azules'|'vivos'|'calida'|'fria'|'pastel'|'sobria', series y colorear por dimension), byDimension (bool), fontSize ('small'|'normal'|'large'), padding ('compact'|'normal'|'spacious'), valueLabels (bool; en lineas densas solo max/min/ultimo y sin solaparse), scrollbar (bool, desplazamiento con muchas categorias), orientation ('vertical'|'horizontal'), barMode ('grouped'|'stacked'), lineStyle ('line'|'area'), donut (bool), legend (bool), legendPos ('auto'|'right'|'bottom'|'left'|'top'), xLabels/yLabels (bool), xTitle/yTitle (texto), xGrid (bool, defecto false)/yGrid (bool, defecto true) cuadricula, yMin/yMax (numero, rango del eje de valores; vacio = auto), tooltip (bool). Cascada (waterfall/variance): 1 dimension (paso) y 1 medida (cambio); dibuja ejes, etiquetas de valor (valueLabels, por defecto true) y barras de subida/bajada/total con look.wfUp, look.wfDown, look.wfTotalColor (#hex); look.wfTotal (bool, barra final de total, defecto true) y look.wfSubtotals (texto 'Norte, Sur': valores de la dimension tras los cuales se intercala un subtotal acumulado); xTitle/yTitle. Mekko: dimension 1 = columna, dimension 2 opcional = segmento (cada columna se apila al 100 %), medida 1 = valor, medida 2 opcional = ancho de columna (sin ella, el total de la columna); look.palette, look.color (un solo segmento), legend, valueLabels, xTitle. Mapa (map): dimension de ubicacion = ciudad o departamento de Colombia, pais (nombre en español o ingles) o texto 'lat, lng'; mapa Leaflet de burbujas (tamano = medida, look.color) con leyenda y lista lateral; las ubicaciones desconocidas se listan 'sin coordenadas'. Panel de filtrado (filterpane): con poco ancho colapsa las listas a encabezados desplegables. Titulo/subtitulo/nota que empiezan por '=' son expresiones (p. ej. '=Sum(Ventas)') evaluadas con las selecciones. props.addons: limit (Top N), includeZero (bool, defecto true; false oculta dimensiones con medida 0/nula), calcCond ('Count(Pedido) > 10', compara medidas o numeros con > < >= <= = <>) y calcMsg (mensaje si no se cumple), refLines [{label,value,color,show:'both'|'label'|'value'}] (valor; show elige que texto lleva la linea, por defecto etiqueta y valor; el texto no tapa las etiquetas de valor de las barras), dimRefLines [{label,value,color}] (valor de dimension), shapes [{kind:'band'|'rect',from,to,color}] (rango de valores). Formato numerico por medida: measures[i].fmt ('auto'|'number'|'integer'|'percent'|'money'); en auto los ejes y etiquetas abrevian (111,5 k · 2,3 M) y el KPI con dos decimales (2,23 M). Sin orden elegido (sort.by 'auto'), una dimension de fechas AAAA-MM-DD o de numeros se ordena ascendente. Props de la HOJA (create_sheet/update_sheet 'props'): grid ('estrecho'|'medio'|'ancho'|'personalizado' + gutterPx), size ('adaptable'|'personalizado' + cols, cellH), extend (bool), small ('lista'|'cuadricula'), bg ('#hex', color de fondo de la hoja; sin bg = fondo del tema).",
   },
 };
 
@@ -575,6 +593,34 @@ export const platformTools: ContextTool[] = [
     description: "DELETE /api/v1/apps/{appId}/master-items/{itemId}.",
     inputShape: { ...appId, itemId: id("Id del elemento.") },
     handler: async (a) => toToolText(await del(`${A(a.appId)}/master-items/${E(a.itemId)}`)),
+  },
+  /* ============================ Variables de la app ============================ */
+  {
+    name: "list_variables",
+    title: "Variables de la app",
+    description: "Lista las variables de la app (valor inicial que leen y escriben los objetos Entrada variable, Deslizador, Boton y Texto; en textos y formulas de medidas se usan como $(nombre)). Devuelve [{id, name, value, description, updated_at}]. GET /api/v1/apps/{appId}/variables.",
+    inputShape: { ...appId },
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/variables`)),
+  },
+  {
+    name: "save_variable",
+    title: "Crear/editar variable",
+    description: "Sin variableId crea la variable {name, value?, description?}: el nombre admite letras, numeros y guion bajo (max. 40, no empieza por numero) y es unico en la app. Con variableId cambia {value?, description?}. Devuelve la variable. POST|PUT /api/v1/apps/{appId}/variables[/{variableId}].",
+    inputShape: {
+      ...appId, variableId: z.string().optional().describe("Id para actualizar."),
+      name: z.string().optional().describe("Nombre (solo al crear)."), value: z.string().optional().describe("Valor (max. 1000 caracteres)."), description: z.string().optional(),
+    },
+    handler: async (a) => {
+      const body = pick(a, a.variableId ? ["value", "description"] : ["name", "value", "description"]);
+      return toToolText(a.variableId ? await put(`${A(a.appId)}/variables/${E(a.variableId)}`, body) : await post(`${A(a.appId)}/variables`, body));
+    },
+  },
+  {
+    name: "delete_variable",
+    title: "Borrar variable",
+    description: "ACCION DESTRUCTIVA. Elimina la variable; los objetos que la usan quedan sin valor. DELETE /api/v1/apps/{appId}/variables/{variableId}.",
+    inputShape: { ...appId, variableId: id("Id de la variable.") },
+    handler: async (a) => toToolText(await del(`${A(a.appId)}/variables/${E(a.variableId)}`)),
   },
   {
     name: "parse_expression",

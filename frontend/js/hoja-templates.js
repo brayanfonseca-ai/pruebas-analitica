@@ -13,19 +13,19 @@ export const GRID_ROWS = 12;
 const o = (type, x, y, w, h) => ({ type, x, y, w, h });
 
 export const TEMPLATE_CATEGORIES = [
-  { key: "dashboard-filters", label: "Dashboard with filters" },
-  { key: "dashboard-filters-nav", label: "Dashboard with filters and navigation" },
-  { key: "analysis-filters", label: "Analysis with filters" },
-  { key: "analysis-filters-nav", label: "Analysis with filters and navigation" },
-  { key: "report-filters", label: "Report with filters" },
-  { key: "report-filters-nav", label: "Report with filters and navigation" },
-  { key: "extended", label: "Extended sheet" },
+  { key: "dashboard-filters", label: "Tablero con filtros" },
+  { key: "dashboard-filters-nav", label: "Tablero con filtros y navegación" },
+  { key: "analysis-filters", label: "Análisis con filtros" },
+  { key: "analysis-filters-nav", label: "Análisis con filtros y navegación" },
+  { key: "report-filters", label: "Informe con filtros" },
+  { key: "report-filters-nav", label: "Informe con filtros y navegación" },
+  { key: "extended", label: "Hoja ampliada" },
 ];
 
 export const TEMPLATES = [
-  { key: "empty", label: "Empty sheet", category: null, highlight: true, objects: [] },
+  { key: "empty", label: "Hoja vacía", category: null, highlight: true, objects: [] },
   {
-    key: "kpis-filters-top", label: "KPIs with filters on top", category: "dashboard-filters", highlight: true,
+    key: "kpis-filters-top", label: "KPI con filtros arriba", category: "dashboard-filters", highlight: true,
     objects: [
       o("filterpane", 0, 0, 24, 2),
       o("kpi", 0, 2, 8, 2), o("kpi", 8, 2, 8, 2), o("kpi", 16, 2, 8, 2),
@@ -34,7 +34,7 @@ export const TEMPLATES = [
     ],
   },
   {
-    key: "kpis-filters-side", label: "KPIs with filters on side", category: "dashboard-filters", highlight: false,
+    key: "kpis-filters-side", label: "KPI con filtros al lado", category: "dashboard-filters", highlight: false,
     objects: [
       o("filterpane", 0, 0, 4, 12),
       o("kpi", 4, 0, 7, 2), o("kpi", 11, 0, 7, 2), o("kpi", 18, 0, 6, 2),
@@ -43,7 +43,7 @@ export const TEMPLATES = [
     ],
   },
   {
-    key: "charts-filters-side", label: "Charts with filters on side", category: "analysis-filters", highlight: true,
+    key: "charts-filters-side", label: "Gráficos con filtros al lado", category: "analysis-filters", highlight: true,
     objects: [
       o("filterpane", 0, 0, 4, 12),
       o("bar", 4, 0, 10, 6), o("line", 14, 0, 10, 6),
@@ -51,7 +51,7 @@ export const TEMPLATES = [
     ],
   },
   {
-    key: "kpis-filters-side-table", label: "KPIs with filters on side", category: "analysis-filters", highlight: false,
+    key: "kpis-filters-side-table", label: "KPI y barras con filtros al lado y tabla", category: "analysis-filters", highlight: false,
     objects: [
       o("filterpane", 0, 0, 4, 12),
       o("kpi", 4, 0, 7, 2), o("kpi", 11, 0, 7, 2), o("kpi", 18, 0, 6, 2),
@@ -60,7 +60,7 @@ export const TEMPLATES = [
     ],
   },
   {
-    key: "kpis-filters-top-table", label: "KPIs with filters on top and straight table", category: "report-filters", highlight: true,
+    key: "kpis-filters-top-table", label: "KPI con filtros arriba y tabla simple", category: "report-filters", highlight: true,
     objects: [
       o("filterpane", 0, 0, 24, 2),
       o("kpi", 0, 2, 8, 2), o("kpi", 8, 2, 8, 2), o("kpi", 16, 2, 8, 2),
@@ -68,7 +68,7 @@ export const TEMPLATES = [
     ],
   },
   {
-    key: "five-charts-filters-side", label: "Five charts with filters on side", category: "extended", highlight: true,
+    key: "five-charts-filters-side", label: "Cinco gráficos con filtros al lado", category: "extended", highlight: true,
     objects: [
       o("filterpane", 0, 0, 4, 12),
       o("bar", 4, 0, 10, 4), o("line", 14, 0, 10, 4),

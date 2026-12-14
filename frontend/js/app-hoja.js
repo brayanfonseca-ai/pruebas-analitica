@@ -16,14 +16,20 @@ import {
   CHART_TYPES as BASE_TYPES, GROUPS as BASE_GROUPS, getType as baseGetType, typeIcon, roleLabel, defaultProps, isComplete, PALETTE, PALETTES, themeColor,
 } from "./chart-types.js";
 import { enhanceColorInputs, normHex } from "./color-picker.js";
+import { DASH_TYPES, renderDash, dashPanel, wireDashPanel, stopAnimations } from "./hoja-objetos.js";
+import { setVars, putVar, dropVar, substDeep } from "./hoja-vars.js";
 import {
   buildQuery, mergeSelections, renderChart, renderKpi, renderTable, renderFilterPane, renderText,
-  renderTreemap, renderHeatmap, renderFunnel, renderWaterfall, renderBoxplot, renderHistogram,
+  renderTreemap, renderHeatmap, renderFunnel, renderWaterfall, renderMekko, renderBoxplot, renderDistribution, renderHistogram,
   renderGauge, renderBullet, renderSankey, renderPivot, renderOrg, renderMap, renderWordcloud,
   renderNote, renderButton, renderDivider, renderContainer, renderImage, renderVideo, renderNavMenu,
   esc, fmt,
 } from "./hoja-render.js";
 import { TEMPLATES, TEMPLATE_CATEGORIES, GRID_COLS, GRID_ROWS, layoutThumb } from "./hoja-templates.js";
+import { findPlacement, pushDown, isFree, bottomOf } from "./hoja-layout.js";
+import {
+  isContainer, ensureContainer, findChild, addChild, removeChildFrom, matrixSize, containerPropsHtml, wireContainerProps, renderContainerBody,
+} from "./hoja-containers.js";
 import { renderMlView, ML_FAMILIES, ML_VIEWS, ML_TYPE_DEFS, getMlView, isMlType, runMatches, algoName } from "./ml-views.js";
 
 // Los gráficos de ML se registran aquí también: si el navegador conserva en memoria un
@@ -35,6 +41,7 @@ const getType = (type) => baseGetType(type) || ML_TYPE_DEFS.find((d) => d.type =
 import { EXT_TYPES, loadExtensionTypes, renderExtension } from "./extension-runtime.js";
 import { mountEstrellita } from "./estrellita.js";
 import { openExprStudio } from "./expr-studio.js";
+import { evalTextExpr } from "./text-expr.js";
 import { mountFormatPanel, describeFormat } from "./num-format.js";
 
 const MAX_ROWS = 200;
@@ -104,6 +111,9 @@ export async function render(mount, ctx) {
     tableFilter: "",
   };
   const els = new Map();       // objId -> elemento DOM
+  const childEls = new Map();  // id de hijo de contenedor -> elemento DOM
+  const childIdsOf = new Map(); // id de contenedor -> Set de ids de sus hijos pintados
+  const elFor = (id) => els.get(id) || childEls.get(id);
   const cleanups = new Map();  // objId -> destroy()
   const tokens = new Map();    // objId -> token de la última consulta
 
@@ -237,6 +247,7 @@ export async function render(mount, ctx) {
   }
 
   function openSheet(sheet, { quiet = false } = {}) {
+    stopAnimations();
     destroyAllContent();
     els.forEach((el) => el.remove());
     els.clear();
@@ -349,14 +360,31 @@ export async function render(mount, ctx) {
     st.history.push(JSON.stringify(docOf(st.sheet)));
     if (st.history.length > 60) st.history.shift();
     st.future = [];
+    syncTools();
+  }
+  /** Barra de edición: cortar/copiar/eliminar sin objeto seleccionado, pegar sin portapapeles o deshacer/rehacer
+   *  sin historial se ven deshabilitados (como en Qlik), con el motivo en el title. */
+  function syncTools() {
+    const has = !!(st.selectedId && objById(st.selectedId));
+    const set = (act, on, why) => mount.querySelectorAll(`.ho-tb-ico[data-act="${act}"]`).forEach((b) => {
+      b.disabled = !on;
+      b.dataset.t0 ||= b.title;
+      b.title = on ? b.dataset.t0 : `${b.dataset.t0} · ${why}`;
+    });
+    ["cut", "copy", "delete"].forEach((a) => set(a, has, "selecciona un objeto"));
+    set("paste", !!st.clipboard, "copia o corta un objeto primero");
+    set("undo", st.history.length > 0, "no hay cambios que deshacer");
+    set("redo", st.future.length > 0, "no hay cambios que rehacer");
   }
   function restore(snapshot) {
     const doc = JSON.parse(snapshot);
     Object.assign(st.sheet, doc);
-    if (st.selectedId && !st.sheet.objects.some((o) => o.id === st.selectedId)) st.selectedId = null;
+    if (st.selectedId && !objById(st.selectedId)) st.selectedId = null;
     destroyAllContent();
     els.forEach((el) => el.remove());
     els.clear();
+    childEls.clear();
+    childIdsOf.clear();
     renderTitle();
     relayout();
     renderProps();
@@ -626,6 +654,8 @@ export async function render(mount, ctx) {
     grid.style.height = `${Math.max(totalH, viewH)}px`;
     grid.classList.toggle("extend", !!p.extend);
     grid.classList.toggle("small-list", p.small === "lista");
+    // Fondo de la hoja (Propiedades de hoja): solo el color; la cuadrícula de diseño sigue encima.
+    grid.style.backgroundColor = p.bg || "";
 
     let ext = grid.querySelector(".ho-extend-zone");
     if (st.sheet.props.extend && st.edit) {
@@ -640,7 +670,7 @@ export async function render(mount, ctx) {
     } else if (ext) ext.remove();
 
     const ids = new Set(st.sheet.objects.map((o) => o.id));
-    els.forEach((el, id) => { if (!ids.has(id)) { destroyContent(id); el.remove(); els.delete(id); } });
+    els.forEach((el, id) => { if (!ids.has(id)) { destroyContent(id); disposeChildrenOf(id); el.remove(); els.delete(id); } });
     st.sheet.objects.forEach((o) => {
       let el = els.get(o.id);
       if (!el) { el = createObjEl(o); els.set(o.id, el); grid.appendChild(el); renderContent(o); }
@@ -689,10 +719,27 @@ export async function render(mount, ctx) {
     el.addEventListener("pointerdown", (e) => onObjPointerDown(e, o.id));
     el.querySelector("[data-tool='expand']").addEventListener("click", (e) => { e.stopPropagation(); expandObject(o.id); });
     el.querySelector("[data-tool='menu']").addEventListener("click", (e) => { e.stopPropagation(); openObjMenu(e.currentTarget, o.id); });
+    // Clic derecho sobre el objeto: el mismo menú contextual, en el punto del cursor (como en Qlik).
+    el.addEventListener("contextmenu", (e) => {
+      if (e.target.closest("input, textarea, select")) return;
+      e.preventDefault(); e.stopPropagation();
+      if (st.edit) select(o.id);
+      const pt = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY, width: 0, height: 0 }) };
+      openObjMenu(pt, o.id);
+    });
 
-    // Soltar campos / elementos maestros sobre un objeto existente.
+    // Soltar campos / elementos maestros sobre un objeto existente; tipos de gráfico sobre un contenedor.
+    wireFieldDrop(el, o.id);
+    if (isContainer(o.type)) wireContainerDrop(el, o.id);
+    commentChip(el, o.id);
+    return el;
+  }
+
+  function wireFieldDrop(el, id) {
     el.addEventListener("dragover", (e) => {
       if (!st.edit || !dragPayload || dragPayload.kind === "type") return;
+      const cur = objById(id);
+      if (cur && isContainer(cur.type)) return; // campos sobre un contenedor: lo resuelve la rejilla
       e.preventDefault();
       e.stopPropagation();
       hideGhost();
@@ -702,17 +749,72 @@ export async function render(mount, ctx) {
     el.addEventListener("drop", (e) => {
       el.classList.remove("drop-target");
       if (!st.edit || !dragPayload || dragPayload.kind === "type") return;
+      const cur = objById(id);
+      if (!cur || isContainer(cur.type)) return;
       e.preventDefault();
       e.stopPropagation();
-      const obj = objById(o.id);
-      if (obj) addFromPayload(obj, dragPayload);
+      addFromPayload(cur, dragPayload);
       dragPayload = null;
     });
-    commentChip(el, o.id);
-    return el;
   }
 
-  const objById = (id) => st.sheet?.objects.find((o) => o.id === id) || null;
+  /** Un tipo de gráfico arrastrado desde el panel izquierdo SOBRE un contenedor se añade dentro de él. */
+  function wireContainerDrop(el, id) {
+    const accepts = () => st.edit && dragPayload && dragPayload.kind === "type" && !isContainer(dragPayload.type);
+    const clearMarks = () => {
+      el.classList.remove("drop-into");
+      el.querySelectorAll(".drop-cell").forEach((c) => c.classList.remove("drop-cell"));
+      el.querySelector(".ho-cont-drophint")?.remove();
+    };
+    el.addEventListener("dragover", (e) => {
+      if (!accepts()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      hideGhost();
+      el.classList.add("drop-into");
+      // Contenedor de pestañas: el destino se ve también sobre el cuerpo de la pestaña (no solo en la barra).
+      const parent = objById(id);
+      if (parent?.type === "tabcontainer" && !el.querySelector(".ho-cont-drophint")) {
+        const hint = document.createElement("div");
+        hint.className = "ho-cont-drophint";
+        hint.textContent = `Suelta para añadir «${getType(dragPayload.type)?.label || dragPayload.type}» como pestaña nueva`;
+        (el.querySelector(".ho-cont") || el.querySelector(".ho-obj-inner") || el).appendChild(hint);
+      }
+      const cell = e.target.closest?.("[data-cell]");
+      el.querySelectorAll(".ho-mx-cell.drop-cell").forEach((c) => { if (c !== cell) c.classList.remove("drop-cell"); });
+      cell?.classList.add("drop-cell");
+    });
+    el.addEventListener("dragleave", (e) => { if (!(e.relatedTarget && el.contains(e.relatedTarget))) clearMarks(); });
+    el.addEventListener("drop", (e) => {
+      clearMarks();
+      if (!accepts()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const payload = dragPayload;
+      dragPayload = null;
+      hideGhost();
+      const parent = objById(id);
+      if (!parent) return;
+      const child = { id: uid(), type: payload.type, props: defaultProps(payload.type) };
+      if (isMlType(child.type)) assignMlDefault(child);
+      insertChild(parent, child, containerAt(el, parent, e.clientX, e.clientY, e.target));
+    });
+  }
+
+  /** Posición de soltado dentro de un contenedor: % (diseño) o índice de celda (matriz). */
+  function containerAt(el, parent, clientX, clientY, target) {
+    if (parent.type === "matrixcontainer") {
+      const cell = target?.closest?.("[data-cell]") || document.elementsFromPoint(clientX, clientY).find((x) => x.dataset?.cell != null);
+      return cell ? Number(cell.dataset.cell) : undefined;
+    }
+    const cont = el.querySelector(".ho-cont");
+    if (!cont || parent.type !== "layoutcontainer") return undefined;
+    const r = cont.getBoundingClientRect();
+    return { x: ((clientX - r.left) / r.width) * 100, y: ((clientY - r.top) / r.height) * 100 };
+  }
+
+  const objById = (id) => st.sheet?.objects.find((o) => o.id === id) || findChild(st.sheet?.objects || [], id)?.child || null;
 
   function destroyContent(id) {
     const fn = cleanups.get(id);
@@ -721,6 +823,74 @@ export async function render(mount, ctx) {
   }
   function destroyAllContent() { [...cleanups.keys()].forEach(destroyContent); }
   function rerenderAllContent() { st.sheet?.objects.forEach((o) => renderContent(o)); }
+
+  /* ---------------- Variables y adaptador de los objetos del cuadro de mando (hoja-objetos.js) ---------------- */
+  let varRows = [];            // [{id, name, value}] valores iniciales guardados en la app
+  const VAR_SS = `ds.vars.${ctx.appId}`;
+  function applyVars() {
+    let ses = {};
+    try { ses = JSON.parse(sessionStorage.getItem(VAR_SS) || "{}") || {}; } catch { /* sin valores de sesión */ }
+    setVars(Object.fromEntries(varRows.map((v) => [v.name, Object.hasOwn(ses, v.name) ? ses[v.name] : v.value])));
+    Object.entries(ses).filter(([k]) => !varRows.some((v) => v.name === k)).forEach(([k, v]) => putVar(k, v));
+  }
+  async function loadVariables() {
+    try { varRows = await api.listVariables(ctx.appId); } catch { varRows = []; }
+    applyVars();
+  }
+  const dashHost = {
+    edit: () => st.edit,
+    fields: () => st.fields,
+    sheets: () => st.sheets,
+    sheetId: () => st.sheet?.id,
+    selections: () => st.selections,
+    hasSelections: () => Object.values(st.selections).some((v) => v && v.length),
+    setSelections: (next, opts) => setSelections(next, opts),
+    openSheet: (id) => { const s = st.sheets.find((x) => x.id === id); if (s) openSheet(s); },
+    fieldValues: async (field, sel) => (await api.getFieldValues(ctx.appId, field, sel || {})).values || [],
+    query: (spec) => api.query(ctx.appId, spec),
+    toast: (msg, isErr) => status(msg, !!isErr),
+    alive: (id) => !!objById(id) && !!els.get(id)?.isConnected,
+    repaint: (id) => { const o = objById(id); if (o) renderContent(o); },
+    reload: async () => {
+      status("Recargando datos…");
+      try { await api.runScheduleNow(ctx.appId); } catch (e) { throw new Error(`No se pudieron recargar los datos: ${e.message}`); }
+      await loadFields();
+      rerenderAllContent();
+      status("Datos recargados.");
+    },
+    // Valor en sesión: lo que cambian los usuarios al usar la hoja no se guarda en la app.
+    setVar: (name, value) => {
+      putVar(name, value);
+      let ses = {};
+      try { ses = JSON.parse(sessionStorage.getItem(VAR_SS) || "{}") || {}; } catch { /* nada */ }
+      ses[name] = String(value ?? "");
+      sessionStorage.setItem(VAR_SS, JSON.stringify(ses));
+      rerenderAllContent();
+    },
+    varList: () => varRows.map((v) => ({ ...v })),
+    varCreate: async (name, value) => {
+      const v = await api.createVariable(ctx.appId, { name, value });
+      varRows.push({ id: v.id, name: v.name, value: v.value });
+      applyVars();
+    },
+    varSave: async (id, name, value) => {
+      await api.updateVariable(ctx.appId, id, { value });
+      const row = varRows.find((v) => v.id === id);
+      if (row) row.value = value;
+      try { const ses = JSON.parse(sessionStorage.getItem(VAR_SS) || "{}") || {}; delete ses[name]; sessionStorage.setItem(VAR_SS, JSON.stringify(ses)); } catch { /* nada */ }
+      applyVars();
+      rerenderAllContent();
+    },
+    varRemove: async (id, name) => {
+      await api.deleteVariable(ctx.appId, id);
+      varRows = varRows.filter((v) => v.id !== id);
+      dropVar(name);
+      applyVars();
+      rerenderAllContent();
+    },
+    update: (obj, fn, rerender = true) => updateObjProps(obj, fn, { rerender }),
+    rerenderPane: () => renderProps(),
+  };
 
   function resolveItem(item) {
     if (!item) return null;
@@ -736,10 +906,17 @@ export async function render(mount, ctx) {
     };
   }
 
+  // Dimensión lista para /query (dimension, dimension2, detail): {table, field} y, si es calculada, su expr.
+  function dimRef(d) {
+    const x = { table: d.table, field: d.field };
+    if (d.expr) x.expr = d.expr;
+    return x;
+  }
+
   // Medida lista para /query: simple {table, field, agg} o compuesta (con fórmula y partes).
   function measureSpec(rr, extra = {}) {
     const s = { table: rr.table, field: rr.field, agg: rr.agg || "sum", ...extra };
-    if (rr.formula && rr.parts) { s.formula = rr.formula; s.parts = rr.parts; }
+    if (rr.formula && rr.parts) { s.formula = substDeep(rr.formula); s.parts = substDeep(rr.parts); } // $(variable)
     return s;
   }
 
@@ -754,6 +931,27 @@ export async function render(mount, ctx) {
   }
 
   function itemLabel(item) { return item.label || defaultLabel(item); }
+
+  /**
+   * Nombre para mostrar de un campo en la barra de filtros: la etiqueta de la dimensión maestra que lo usa, o la
+   * etiqueta de la dimensión en algún objeto de la hoja (incluidos los de contenedores); si no hay, el nombre del campo.
+   */
+  function fieldLabel(field) {
+    const m = st.masters.find((x) => x.kind === "dimension" && x.resolved?.field === field);
+    if (m?.name) return m.name;
+    const walk = (objs) => {
+      for (const o of objs || []) {
+        for (const d of o.props?.dims || []) {
+          const r = d && resolveItem(d);
+          if (r && r.field === field) { const l = d.label || r.label; if (l && l !== field) return l; }
+        }
+        const inner = walk(o.props?.children);
+        if (inner) return inner;
+      }
+      return null;
+    };
+    return walk(st.sheet?.objects) || displayOf(field) || field;
+  }
 
   /** Campo «Formato» del panel de propiedades (botón + panel desplegable del módulo de formato). */
   function fmtField(item, kind) {
@@ -776,8 +974,37 @@ export async function render(mount, ctx) {
     return { ...props, measures: (props.measures || []).map(eff), dims: (props.dims || []).map(eff) };
   }
 
+  /** Evalúa un texto «=expresión» (título, subtítulo, nota) con el motor y las selecciones actuales; si falla muestra el texto original. */
+  async function evalText(raw, { strict = false } = {}) {
+    try {
+      // Expresión de texto como en Qlik: 'Ventas ' & Num(Sum(x), '#.##0') (ver text-expr.js).
+      return await evalTextExpr(raw.replace(/^\s*=/, "").trim(), { num: evalNumber, cond: evalCondition });
+    } catch (e) { if (strict) throw e; return raw; }
+  }
+
+  /** Valor numérico de una medida («Sum(Ventas)») o de un número literal. */
+  async function evalNumber(txt) {
+    const t = txt.trim();
+    if (t !== "" && Number.isFinite(Number(t))) return Number(t);
+    const r = await api.parseExpression(ctx.appId, "measure", t);
+    return (await api.query(ctx.appId, { measures: [measureSpec(r)], selections: st.selections })).value;
+  }
+
+  /** Condición de cálculo «<expr> <op> <expr>» (op: >=, <=, <>, !=, =, >, <). Devuelve true/false o null si no se pudo evaluar (el objeto se muestra). */
+  async function evalCondition(cond) {
+    const m = String(cond).replace(/^\s*=/, "").match(/^(.+?)(>=|<=|<>|!=|=|>|<)(.+)$/);
+    try {
+      if (!m) return Number(await evalNumber(String(cond).replace(/^\s*=/, ""))) !== 0;
+      const [a, b] = await Promise.all([evalNumber(m[1]), evalNumber(m[3])]);
+      switch (m[2]) {
+        case ">": return a > b; case "<": return a < b; case ">=": return a >= b; case "<=": return a <= b;
+        case "=": return a === b; default: return a !== b;
+      }
+    } catch { return null; }
+  }
+
   async function renderContent(o) {
-    const el = els.get(o.id);
+    const el = elFor(o.id);
     if (!el) return;
     const inner = el.querySelector(".ho-obj-inner");
     const def = getType(o.type);
@@ -787,7 +1014,8 @@ export async function render(mount, ctx) {
     destroyContent(o.id);
 
     const titleOn = p.showTitles !== false && (p.title || p.subtitle);
-    const footText = [p.showTitles !== false && p.footnote ? esc(p.footnote) : "", p.disclaimerOn && p.disclaimer ? `<span class="ho-obj-disc">${esc(p.disclaimer)}</span>` : ""].filter(Boolean).join(" ");
+    const dynAttr = (t) => (String(t || "").trim().startsWith("=") ? ` data-dyn="${esc(String(t).trim())}"` : "");
+    const footText = [p.showTitles !== false && p.footnote ? `<span${dynAttr(p.footnote)}>${esc(p.footnote)}</span>` : "", p.disclaimerOn && p.disclaimer ? `<span class="ho-obj-disc">${esc(p.disclaimer)}</span>` : ""].filter(Boolean).join(" ");
     // Menú activable: cuando está desactivado, no se muestran las herramientas
     // (expandir / ⋯) al pasar el cursor (coherente con Qlik).
     el.classList.toggle("no-hover-menu", p.hoverMenu === false);
@@ -795,14 +1023,27 @@ export async function render(mount, ctx) {
     const lk = p.look || {};
     const css = (pairs) => pairs.filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => `${k}:${esc(String(v))}`).join(";");
     inner.style.fontFamily = lk.fontFamily && lk.fontFamily !== "auto" ? lk.fontFamily : "";
+    // «Tamaño de letra» / «Espaciado y relleno» de los objetos HTML (tabla, embudo, cascada…): variables CSS en hoja.css.
+    // En los de Chart.js los aplica renderChart.
+    const htmlBody = def && !def.noData && def.render !== "chartjs";
+    inner.dataset.fs = htmlBody && (lk.fontSize === "small" || lk.fontSize === "large") ? lk.fontSize : "";
+    inner.dataset.pad = htmlBody && (lk.padding === "compact" || lk.padding === "spacious") ? lk.padding : "";
+    // «Color» en cascada, histograma, caja, sankey y mapa: sus barras usan var(--ds-accent).
+    if (htmlBody && lk.color) inner.style.setProperty("--ds-accent", lk.color); else inner.style.removeProperty("--ds-accent");
     inner.style.background = lk.bgColor || "";
     const titleCss = css([["font-size", lk.titleSize && `${lk.titleSize}px`], ["color", lk.titleColor], ["font-weight", lk.titleWeight], ["font-style", lk.titleItalic ? "italic" : ""], ["text-align", lk.titleAlign]]);
     const subCss = css([["font-size", lk.subtitleSize && `${lk.subtitleSize}px`], ["color", lk.subtitleColor], ["text-align", lk.titleAlign]]);
     inner.innerHTML = `
-      ${titleOn ? `<div class="ho-obj-head">${p.title ? `<div class="ho-obj-title" style="${titleCss}">${esc(p.title)}</div>` : ""}${p.subtitle ? `<div class="ho-obj-sub" style="${subCss}">${esc(p.subtitle)}</div>` : ""}</div>` : ""}
+      ${titleOn ? `<div class="ho-obj-head">${p.title ? `<div class="ho-obj-title" style="${titleCss}"${dynAttr(p.title)}>${esc(p.title)}</div>` : ""}${p.subtitle ? `<div class="ho-obj-sub" style="${subCss}"${dynAttr(p.subtitle)}>${esc(p.subtitle)}</div>` : ""}</div>` : ""}
       ${!titleOn && st.edit && def && !def.noData && o.type !== "filterpane" ? `<div class="ho-obj-addtitle">⊕ Haz clic para añadir un título</div>` : ""}
       <div class="ho-obj-body"></div>
       ${footText ? `<div class="ho-obj-foot" style="${subCss}">${footText}</div>` : ""}`;
+    // Título, subtítulo y nota que empiezan por «=» son expresiones: se evalúan con el motor.
+    inner.querySelectorAll("[data-dyn]").forEach((node) => {
+      const raw = node.dataset.dyn;
+      if (st.edit) node.title = `Expresión: ${raw}`;
+      evalText(raw).then((txt) => { if (tokens.get(o.id) === token) node.textContent = txt; });
+    });
     const body = inner.querySelector(".ho-obj-body");
     const addTitle = inner.querySelector(".ho-obj-addtitle");
     if (addTitle) addTitle.addEventListener("click", (e) => {
@@ -821,11 +1062,15 @@ export async function render(mount, ctx) {
 
     // Objetos sin datos (cuadro de mando) se dibujan directo.
     const r = def.render;
+    if (DASH_TYPES.has(o.type) && o.type !== "text") {
+      await renderDash(body, o, def, p, dashHost, { stale: () => tokens.get(o.id) !== token });
+      return;
+    }
     if (r === "text") { renderText(body, p); return; }
     if (r === "note") { renderNote(body, p, def); return; }
     if (r === "button") { renderButton(body, p); return; }
     if (r === "divider") { renderDivider(body); return; }
-    if (r === "container") { renderContainer(body, def); return; }
+    if (r === "container") { renderContainerObj(body, o); return; }
     if (r === "image") { renderImage(body, p); return; }
     if (r === "video") { renderVideo(body, p); return; }
     if (r === "navmenu") {
@@ -855,9 +1100,13 @@ export async function render(mount, ctx) {
     // Gráfica personalizada (extensión de Qlik Sense): el runtime arma el hipercubo y llama a su paint().
     if (r === "extension") {
       body.innerHTML = `<div class="ho-obj-loading">Cargando la gráfica personalizada…</div>`;
+      // Formato numérico efectivo (el del elemento o el de la maestra, ya resuelto en `p`), alineado con dims/measures.
+      const dPairs = p.dims.map((d) => [resolveItem(d), d.fmt]).filter(([r]) => r);
+      const mPairs = p.measures.map((m) => [resolveItem(m), m.fmt]).filter(([r]) => r);
       const destroy = await renderExtension(body, def, {
         appId: ctx.appId, objId: o.id, props: p,
-        dims: p.dims.map(resolveItem).filter(Boolean), measures: p.measures.map(resolveItem).filter(Boolean),
+        dims: dPairs.map((x) => x[0]), measures: mPairs.map((x) => x[0]),
+        dimFmts: dPairs.map((x) => x[1]), measureFmts: mPairs.map((x) => x[1]),
         measureSpec, selections: mergeSelections(st.selections, p.filters), interactive: !st.edit,
         onSelect: (field, value) => toggleSelection(field, value), isStale: () => tokens.get(o.id) !== token,
       });
@@ -867,6 +1116,15 @@ export async function render(mount, ctx) {
     body.innerHTML = `<div class="ho-obj-loading">Calculando…</div>`;
 
     try {
+      // Módulos adicionales → Condición de cálculo: si no se cumple, se muestra el mensaje en vez de los datos.
+      if (p.addons?.calcCond && r !== "filterpane") {
+        const ok = await evalCondition(p.addons.calcCond);
+        if (tokens.get(o.id) !== token) return;
+        if (ok === false) {
+          body.innerHTML = `<div class="ho-obj-msg">${esc(p.addons.calcMsg || "Condición de cálculo no cumplida")}</div>`;
+          return;
+        }
+      }
       // Panel de filtrado: valores con estado asociativo.
       if (r === "filterpane") {
         const lists = await Promise.all(p.dims.map(async (d) => {
@@ -878,7 +1136,8 @@ export async function render(mount, ctx) {
           } catch (e) { return { label: rr.label || rr.field, field: rr.field, values: [], error: e.message }; }
         }));
         if (tokens.get(o.id) !== token) return;
-        renderFilterPane(body, lists, { interactive: !st.edit, onToggle: toggleSelection });
+        const fpDestroy = renderFilterPane(body, lists, { interactive: !st.edit, onToggle: toggleSelection });
+        if (fpDestroy) cleanups.set(o.id, fpDestroy);
         return;
       }
 
@@ -918,42 +1177,90 @@ export async function render(mount, ctx) {
         return;
       }
 
+      // --- Mekko: columnas de ancho variable (dim 1) apiladas al 100 % por la dim 2 ---
+      if (r === "mekko") {
+        const meas = resolveItem(p.measures[0]);
+        const wMeas = p.measures[1] ? resolveItem(p.measures[1]) : null;
+        const dim0 = { table: dimFields[0].table, field: dimFields[0].field };
+        const segNames = []; const byCol = new Map();
+        const colOrder = [];
+        const take = (res, seg) => (res.labels || []).forEach((lab, i) => {
+          const key = String(lab);
+          if (!byCol.has(key)) { byCol.set(key, { label: key, key, width: 0, segs: [] }); colOrder.push(key); }
+          byCol.get(key).segs.push({ name: seg, v: Number(res.values[i]) || 0 });
+        });
+        if (dimFields[1]) {
+          const segVals = (await api.getFieldValues(ctx.appId, dimFields[1].field, sel)).values.map((v) => v.value).slice(0, 12);
+          for (const sv of segVals) {
+            const res = await api.query(ctx.appId, { dimension: dim0, measures: [measureSpec(meas)], selections: { ...sel, [dimFields[1].field]: [sv] } });
+            segNames.push(String(sv));
+            take(res, String(sv));
+          }
+        } else {
+          const res = await api.query(ctx.appId, { dimension: dim0, measures: [measureSpec(meas)], selections: sel });
+          segNames.push(itemLabel(p.measures[0]));
+          take(res, itemLabel(p.measures[0]));
+        }
+        let widthOf = null;
+        if (wMeas) {
+          const wr = await api.query(ctx.appId, { dimension: dim0, measures: [measureSpec(wMeas)], selections: sel });
+          widthOf = new Map((wr.labels || []).map((l, i) => [String(l), Number(wr.values[i]) || 0]));
+        }
+        if (tokens.get(o.id) !== token) return;
+        let cols = colOrder.map((k) => byCol.get(k));
+        cols.forEach((c) => { c.width = widthOf ? (widthOf.get(c.key) ?? 0) : c.segs.reduce((a, s) => a + Math.max(0, s.v), 0); });
+        // Orden y límite del objeto (por defecto, la columna más ancha primero, como en Qlik).
+        const by = p.sort?.by;
+        if (by === "dim") cols.sort((a, b) => (p.sort.dir === "desc" ? -1 : 1) * a.label.localeCompare(b.label, "es", { numeric: true }));
+        else cols.sort((a, b) => (by === "measure" && p.sort.dir === "asc" ? -1 : 1) * (b.width - a.width));
+        const lim = Number(p.addons?.limit) || 0;
+        if (lim > 0) cols = cols.slice(0, lim);
+        const destroy = renderMekko(body, p, { cols, segNames }, {
+          onSelect: !st.edit ? (v) => toggleSelection(dimFields[0].field, v) : null,
+          selectedValues: st.selections[dimFields[0].field] || [],
+        });
+        if (destroy) cleanups.set(o.id, destroy);
+        return;
+      }
+
       // --- Dos dimensiones: heatmap / pivot / gridchart ---
       if ((r === "heatmap" || r === "pivot") && dimFields.length >= 2) {
         const meas = resolveItem(p.measures[0]);
         const grid = {}; const xs = new Set(); const ys = new Set(); let max = 0;
-        // Consulta por cada valor de la 2ª dimensión (filtro) agrupando por la 1ª.
-        const yVals = (await api.getFieldValues(ctx.appId, dimFields[1].field, sel)).values.map((v) => v.value);
-        for (const yv of yVals.slice(0, 40)) {
-          const s2 = { ...sel, [dimFields[1].field]: [yv] };
-          const res = await api.query(ctx.appId, {
-            dimension: { table: dimFields[0].table, field: dimFields[0].field },
-            measures: [measureSpec(meas)], selections: s2,
-          });
-          (res.labels || []).forEach((xl, i) => { xs.add(String(xl)); ys.add(String(yv)); const val = res.values[i]; grid[`${yv}|${xl}`] = val; if (val > max) max = val; });
-        }
+        // UNA consulta con dos dimensiones: labels = 1.ª (filas), labels2 = 2.ª (columnas), matrix[0][i][j] = medida.
+        const res = await api.query(ctx.appId, {
+          dimension: dimRef(dimFields[0]), dimension2: dimRef(dimFields[1]),
+          measures: [measureSpec(meas)], selections: sel,
+        });
         if (tokens.get(o.id) !== token) return;
-        if (r === "heatmap") renderHeatmap(body, { xs: [...xs], ys: [...ys], grid, max });
-        else renderPivot(body, { rows: [...ys], cols: [...xs], grid, rowLabel: itemLabel(p.dims[1]) });
+        const mx = res.matrix?.[0] || [];
+        (res.labels || []).forEach((xl, i) => (res.labels2 || []).slice(0, 40).forEach((yv, j) => {
+          const val = mx[i]?.[j];
+          if (val == null) return;
+          xs.add(String(xl)); ys.add(String(yv)); grid[`${yv}|${xl}`] = val; if (val > max) max = val;
+        }));
+        if (r === "heatmap") renderHeatmap(body, { xs: [...xs], ys: [...ys], grid, max, color: p.look?.color });
+        else {
+          // Tabla dinámica: la 1.ª dimensión («Fila») va en filas y la 2.ª («Columna») en columnas.
+          const byRow = {};
+          for (const yv of ys) for (const xl of xs) byRow[`${xl}|${yv}`] = grid[`${yv}|${xl}`];
+          renderPivot(body, { rows: [...xs], cols: [...ys], grid: byRow, rowLabel: itemLabel(p.dims[0]), fmt: p.measures[0]?.fmt });
+        }
         return;
       }
 
       // --- Orgchart / red: dos dimensiones como pares (nodo, padre) ---
       if (r === "orgchart") {
+        // UNA consulta nodo × padre: el padre de cada nodo es su primer valor con filas.
         const res = await api.query(ctx.appId, {
-          dimension: { table: dimFields[0].table, field: dimFields[0].field },
+          dimension: dimRef(dimFields[0]), dimension2: dimRef(dimFields[1]),
           measures: [{ table: dimFields[0].table, field: dimFields[0].field, agg: "count" }], selections: sel,
         });
-        const pairs = [];
-        for (const nodeVal of (res.labels || [])) {
-          const parents = (await api.query(ctx.appId, {
-            dimension: { table: dimFields[1].table, field: dimFields[1].field },
-            measures: [{ table: dimFields[1].table, field: dimFields[1].field, agg: "count" }],
-            selections: { ...sel, [dimFields[0].field]: [nodeVal] },
-          })).labels || [];
-          pairs.push([String(nodeVal), parents.length ? String(parents[0]) : ""]);
-        }
         if (tokens.get(o.id) !== token) return;
+        const pairs = (res.labels || []).map((nodeVal, i) => {
+          const j = (res.matrix?.[0]?.[i] || []).findIndex((v) => v != null);
+          return [String(nodeVal), j >= 0 ? String(res.labels2[j]) : ""];
+        });
         renderOrg(body, pairs);
         return;
       }
@@ -962,16 +1269,16 @@ export async function render(mount, ctx) {
       if (r === "sankey") {
         const meas = resolveItem(p.measures[0]);
         const flows = [];
-        const origins = (await api.getFieldValues(ctx.appId, dimFields[0].field, sel)).values.map((v) => v.value);
-        for (const og of origins.slice(0, 30)) {
-          const res = await api.query(ctx.appId, {
-            dimension: { table: dimFields[1].table, field: dimFields[1].field },
-            measures: [measureSpec(meas)],
-            selections: { ...sel, [dimFields[0].field]: [og] },
-          });
-          (res.labels || []).forEach((dst, i) => { if (res.values[i]) flows.push({ from: String(og), to: String(dst), value: res.values[i] }); });
-        }
+        // UNA consulta origen × destino: matrix[0][i][j] es el flujo de labels[i] a labels2[j].
+        const res = await api.query(ctx.appId, {
+          dimension: dimRef(dimFields[0]), dimension2: dimRef(dimFields[1]),
+          measures: [measureSpec(meas)], selections: sel,
+        });
         if (tokens.get(o.id) !== token) return;
+        (res.labels || []).slice(0, 30).forEach((og, i) => (res.labels2 || []).forEach((dst, j) => {
+          const v = res.matrix?.[0]?.[i]?.[j];
+          if (v) flows.push({ from: String(og), to: String(dst), value: v });
+        }));
         flows.sort((a, b) => b.value - a.value);
         renderSankey(body, flows.slice(0, 40));
         return;
@@ -980,18 +1287,36 @@ export async function render(mount, ctx) {
       // --- Boxplot: resumen estadístico por grupo (min/q1/med/q3/max) ---
       if (r === "box") {
         const meas = resolveItem(p.measures[0]);
-        const groups = (await api.getFieldValues(ctx.appId, dimFields[0].field, sel)).values.map((v) => v.value);
-        const items = [];
-        for (const g of groups.slice(0, 20)) {
-          const s2 = { ...sel, [dimFields[0].field]: [g] };
-          const [mn, q1, md, q3, mx] = await Promise.all(["min", "avg", "avg", "avg", "max"].map((agg) =>
-            api.query(ctx.appId, { measures: [{ table: meas.table, field: meas.field, agg }], selections: s2 }).then((x) => x.value)));
-          items.push({ label: String(g), min: mn, q1: (mn + md) / 2, med: md, q3: (md + mx) / 2, max: mx });
-        }
+        // Estadística real en el servidor (UNA consulta): la medida se evalúa por cada valor del campo de detalle
+        // (2.ª dimensión, opcional) o por fila si no hay detalle.
+        const res = await api.queryDistribution(ctx.appId, {
+          dimension: dimRef(dimFields[0]), detail: dimFields[1] ? dimRef(dimFields[1]) : undefined,
+          measures: [measureSpec(meas)], selections: sel, chart_type: "box",
+        });
         if (tokens.get(o.id) !== token) return;
-        const lo = Math.min(...items.map((b) => b.min), 0);
-        const hi = Math.max(...items.map((b) => b.max), 1);
-        renderBoxplot(body, { items, lo, hi });
+        const items = (res.groups || []).slice(0, 20).map((g) => ({
+          label: String(g.label), count: g.count, min: g.min, q1: g.q1, med: g.median, q3: g.q3, max: g.max,
+          mean: g.mean, wl: g.whiskerLow, wh: g.whiskerHigh, outliers: g.outliers || [],
+        }));
+        const lo = Math.min(...items.flatMap((b) => [b.min]), 0);
+        const hi = Math.max(...items.flatMap((b) => [b.max]), 1);
+        renderBoxplot(body, { items, lo, hi, fmt: p.measures[0]?.fmt });
+        return;
+      }
+
+      // --- Distribución: un punto por valor del campo de detalle (o por fila) dentro de cada grupo ---
+      if (r === "distribution") {
+        const meas = resolveItem(p.measures[0]);
+        const res = await api.queryDistribution(ctx.appId, {
+          dimension: dimRef(dimFields[0]), detail: dimFields[1] ? dimRef(dimFields[1]) : undefined,
+          measures: [measureSpec(meas)], selections: sel, chart_type: "distribution",
+        });
+        if (tokens.get(o.id) !== token) return;
+        const groups = (res.groups || []).slice(0, 30).map((g) => ({
+          label: String(g.label), count: g.count, min: g.min, med: g.median, max: g.max, points: g.points || [],
+        }));
+        const dnDestroy = renderDistribution(body, { groups, color: p.look?.color, fmt: p.measures[0]?.fmt, basis: res.basis });
+        if (dnDestroy) cleanups.set(o.id, dnDestroy);
         return;
       }
 
@@ -1008,8 +1333,9 @@ export async function render(mount, ctx) {
       if (r === "table" || r === "pivot") {
         let totals = null;
         if (p.look.totals !== false && p.measures.length) {
-          totals = await Promise.all(spec.measures.map((m) =>
-            api.query(ctx.appId, { measures: [m], selections: spec.selections }).then((x) => x.value).catch(() => null)));
+          // Una sola consulta sin dimensión devuelve el total de todas las medidas (values[i] = medida i).
+          totals = await api.query(ctx.appId, { measures: spec.measures, selections: spec.selections })
+            .then((x) => spec.measures.map((_, i) => x.values?.[i] ?? null)).catch(() => null);
           if (tokens.get(o.id) !== token) return;
         }
         renderTable(body, p, result, totals, { onSelect, selectedValues, dimLabel: itemLabel(p.dims[0]), measureLabels: p.measures.map(itemLabel) });
@@ -1017,10 +1343,18 @@ export async function render(mount, ctx) {
       }
       if (r === "treemap") { renderTreemap(body, p, result); return; }
       if (r === "funnel") { renderFunnel(body, p, result); return; }
-      if (r === "waterfall") { renderWaterfall(body, p, result); return; }
+      if (r === "waterfall") {
+        const wfDestroy = renderWaterfall(body, p, result, { onSelect, selectedValues });
+        if (wfDestroy) cleanups.set(o.id, wfDestroy);
+        return;
+      }
       if (r === "bullet") { renderBullet(body, p, result); return; }
-      if (r === "map") { renderMap(body, p, result); return; }
-      if (r === "wordcloud") { renderWordcloud(body, result); return; }
+      if (r === "map") {
+        const mapDestroy = renderMap(body, p, result, { onSelect, selectedValues });
+        if (mapDestroy) cleanups.set(o.id, mapDestroy);
+        return;
+      }
+      if (r === "wordcloud") { renderWordcloud(body, result, p); return; }
 
       // chartjs: barras, línea, área, tarta, dona, combinado, dispersión, radar, mekko
       const destroy = renderChart(body, def, p, result, { onSelect, selectedValues });
@@ -1062,12 +1396,291 @@ export async function render(mount, ctx) {
     });
   }
 
+  /* ---------------- Contenedores: hijos, soltar dentro y sacar ---------------- */
+  function markSelected() {
+    const f = (el, oid) => el.classList.toggle("selected", st.edit && oid === st.selectedId);
+    els.forEach(f);
+    childEls.forEach(f);
+  }
+
+  function disposeChildrenOf(parentId) {
+    (childIdsOf.get(parentId) || []).forEach((cid) => { destroyContent(cid); childEls.delete(cid); });
+    childIdsOf.delete(parentId);
+  }
+
+  /** Funciones que el módulo de contenedores necesita de la hoja (historial, guardado, montar hijos…). */
+  function containerHelpers(o) {
+    return {
+      edit: st.edit, esc, getType, typeIcon,
+      mountChild,
+      disposeChild: (id) => { destroyContent(id); childEls.delete(id); },
+      mutate: (fn, refreshProps = false) => { pushHistory(); fn(); renderContent(o); if (refreshProps) renderProps(); scheduleSave(); },
+      save: () => scheduleSave(),
+      select: (id) => select(id),
+      removeChild: (id) => removeChildById(id),
+      extract: (id) => extractChild(id),
+    };
+  }
+
+  function renderContainerObj(body, o) {
+    disposeChildrenOf(o.id);
+    renderContainerBody(body, o, containerHelpers(o));
+  }
+
+  /** Monta un hijo en `host` con el mismo contenido (renderContent) que un objeto de la hoja. */
+  function mountChild(child, host, parent) {
+    if (!child.props) child.props = defaultProps(child.type);
+    const free = parent.type === "layoutcontainer";
+    const el = document.createElement("div");
+    el.className = `ho-obj ho-child${free ? " ho-child-free" : ""}`;
+    el.dataset.id = child.id;
+    el.dataset.parent = parent.id;
+    el.innerHTML = `
+      <div class="ho-obj-inner"></div>
+      <div class="ho-obj-tools">
+        <button class="ho-obj-tool" data-tool="expand" title="Pantalla completa">⤢</button>
+        ${st.edit ? `<button class="ho-obj-tool" data-tool="out" title="Sacar a la hoja">⤴</button><button class="ho-obj-tool" data-tool="del" title="Quitar del contenedor">✕</button>` : ""}
+      </div>
+      ${free && st.edit ? ["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((h) => `<span class="ho-handle h-${h}" data-h="${h}"></span>`).join("") : ""}`;
+    el.addEventListener("pointerdown", (e) => onChildPointerDown(e, child.id));
+    el.querySelector("[data-tool='expand']").addEventListener("click", (e) => { e.stopPropagation(); expandObject(child.id); });
+    el.querySelector("[data-tool='out']")?.addEventListener("click", (e) => { e.stopPropagation(); extractChild(child.id); });
+    el.querySelector("[data-tool='del']")?.addEventListener("click", (e) => { e.stopPropagation(); removeChildById(child.id); });
+    wireFieldDrop(el, child.id);
+    host.appendChild(el);
+    childEls.set(child.id, el);
+    if (!childIdsOf.has(parent.id)) childIdsOf.set(parent.id, new Set());
+    childIdsOf.get(parent.id).add(child.id);
+    el.classList.toggle("selected", st.edit && st.selectedId === child.id);
+    renderContent(child);
+    return el;
+  }
+
+  /** Añade un hijo nuevo a un contenedor y lo deja seleccionado. */
+  function insertChild(parent, child, at) {
+    pushHistory();
+    const label = getType(child.type)?.label || child.type;
+    addChild(parent, child, { at, label });
+    st.selectedId = child.id;
+    st.accordion = "datos";
+    renderContent(parent);
+    markSelected();
+    renderProps();
+    scheduleSave();
+    status(`«${label}» añadido dentro de «${getType(parent.type)?.label}».`);
+  }
+
+  function removeChildById(id) {
+    const hit = findChild(st.sheet.objects, id);
+    if (!hit) return;
+    pushHistory();
+    removeChildFrom(hit.parent, id);
+    destroyContent(id);
+    childEls.delete(id);
+    if (st.selectedId === id) st.selectedId = hit.parent.id;
+    renderContent(hit.parent);
+    markSelected();
+    renderProps();
+    scheduleSave();
+  }
+
+  /** Mueve un objeto de la hoja al interior de un contenedor. */
+  function moveIntoContainer(objId, parentId, at) {
+    const obj = st.sheet.objects.find((o) => o.id === objId);
+    const parent = st.sheet.objects.find((o) => o.id === parentId);
+    if (!obj || !parent || obj === parent || isContainer(obj.type) || !isContainer(parent.type)) return false;
+    pushHistory();
+    st.sheet.objects = st.sheet.objects.filter((o) => o !== obj);
+    destroyContent(objId);
+    els.get(objId)?.remove();
+    els.delete(objId);
+    addChild(parent, { id: obj.id, type: obj.type, props: obj.props }, { at, label: getType(obj.type)?.label });
+    st.selectedId = obj.id;
+    relayout();
+    renderContent(parent);
+    markSelected();
+    renderProps();
+    scheduleSave();
+    status(`«${getType(obj.type)?.label}» movido dentro de «${getType(parent.type)?.label}».`);
+    return true;
+  }
+
+  /** Mueve un hijo de un contenedor a otro. */
+  function transferChild(id, toId, at) {
+    const hit = findChild(st.sheet.objects, id);
+    const to = st.sheet.objects.find((o) => o.id === toId);
+    if (!hit || !to || to === hit.parent || !isContainer(to.type)) return false;
+    pushHistory();
+    const c = removeChildFrom(hit.parent, id);
+    destroyContent(id);
+    childEls.delete(id);
+    delete c.x; delete c.y; delete c.w; delete c.h;
+    addChild(to, c, { at, label: getType(c.type)?.label });
+    st.selectedId = id;
+    renderContent(hit.parent);
+    renderContent(to);
+    markSelected();
+    renderProps();
+    scheduleSave();
+    return true;
+  }
+
+  /** Coloca un objeto nuevo en la rejilla (hueco más cercano, o encogido, o alargando la hoja). */
+  function placeNew(want, ignoreId) {
+    return findPlacement(st.sheet.objects, want, {
+      cols: cols(), maxRows: MAX_ROWS, visibleRows: baseRows(), minW: MIN_W, minH: MIN_H, snap: snap(), ignoreId,
+    });
+  }
+  /** Si la colocación sobrepasa la hoja, activa «Ampliar hoja» (props.extend) para que crezca hacia abajo. */
+  function ensureExtend(place) {
+    if (place?.extends && !st.sheet.props.extend) st.sheet.props.extend = true;
+  }
+  const placeNote = (pl) => (pl.mode === "exact" ? "" : pl.mode === "shrunk" ? "Se ajusta al hueco libre" : pl.mode === "extended" ? "Se amplía la hoja" : "Hueco libre más cercano")
+    + (pl.mode !== "extended" && pl.extends ? " · se amplía la hoja" : "");
+
+  /** Saca un hijo del contenedor y lo deja como objeto de la hoja (junto al contenedor, o en `place`). */
+  function extractChild(id, place) {
+    const hit = findChild(st.sheet.objects, id);
+    if (!hit) return;
+    const { parent, child } = hit;
+    const def = getType(child.type);
+    const pl = place || placeNew({ x: parent.x, y: parent.y + parent.h, w: def.size.w, h: def.size.h });
+    if (!pl) { status("No hay espacio en la hoja para sacar el objeto.", true); return; }
+    pushHistory();
+    removeChildFrom(parent, id);
+    destroyContent(id);
+    childEls.delete(id);
+    ensureExtend(pl);
+    const obj = { id: child.id, type: child.type, props: child.props, ...pl.rect };
+    st.sheet.objects.push(obj);
+    st.selectedId = obj.id;
+    renderContent(parent);
+    relayout();
+    markSelected();
+    renderProps();
+    scheduleSave();
+    status(`«${def.label}» sacado del contenedor.`);
+  }
+
+  /** Arrastrar / redimensionar un hijo dentro de su contenedor, o sacarlo arrastrándolo fuera. */
+  function onChildPointerDown(e, id) {
+    if (!st.edit || e.button !== 0) return;
+    if (e.target.closest(".ho-obj-tool, .ho-empty-add, input, select, textarea, .ho-obj-addtitle")) return;
+    e.stopPropagation();
+    select(id);
+    const hit = findChild(st.sheet.objects, id);
+    const el = childEls.get(id);
+    const cont = els.get(hit?.parent.id)?.querySelector(".ho-cont");
+    if (!hit || !el || !cont) return;
+    const { parent, child } = hit;
+    const free = parent.type === "layoutcontainer";
+    const matrix = parent.type === "matrixcontainer";
+    const handle = free ? e.target.closest(".ho-handle")?.dataset.h || null : null;
+    const cr = cont.getBoundingClientRect();
+    const er = el.getBoundingClientRect();
+    const start = free ? { x: child.x, y: child.y, w: child.w, h: child.h } : null;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const r1 = (v) => Math.round(v * 10) / 10;
+    let moved = false;
+    let cand = start ? { ...start } : null;
+    let outPlace = null;
+    let outTarget = null;   // otro contenedor bajo el puntero
+    let cellIdx = null;
+    let lastEv = e;
+    const clearMarks = () => {
+      hideGhost();
+      grid.querySelectorAll(".drop-into, .drop-cell").forEach((x) => x.classList.remove("drop-into", "drop-cell"));
+    };
+    try { el.setPointerCapture(e.pointerId); } catch { /* sin captura */ }
+
+    const move = (ev) => {
+      lastEv = ev;
+      const dx = ev.clientX - sx;
+      const dy = ev.clientY - sy;
+      if (!moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+      moved = true;
+      el.classList.add("dragging");
+      const outside = !handle && (ev.clientX < cr.left - 8 || ev.clientX > cr.right + 8 || ev.clientY < cr.top - 8 || ev.clientY > cr.bottom + 8);
+      clearMarks();
+      outPlace = null; outTarget = null; cellIdx = null;
+      if (!free) el.style.transform = `translate(${dx}px, ${dy}px)`;
+      if (outside) {
+        const under = document.elementsFromPoint(ev.clientX, ev.clientY).map((x) => x.closest?.(".ho-obj:not(.ho-child)")).find((x) => x && x.dataset.id !== parent.id);
+        const other = under && isContainer(objById(under.dataset.id)?.type) ? under : null;
+        if (other) { outTarget = other.dataset.id; other.classList.add("drop-into"); return; }
+        const g = grid.getBoundingClientRect();
+        if (ev.clientX < g.left || ev.clientX > g.right || ev.clientY < g.top || ev.clientY > g.bottom) return;
+        const { cx, cy, colW } = cellFromEvent(ev);
+        outPlace = placeNew({ x: cx, y: cy, w: Math.max(MIN_W, Math.round(er.width / colW)), h: Math.max(MIN_H, Math.round(er.height / rowH)) });
+        if (outPlace) showGhost(outPlace.rect, true, getType(child.type).label, placeNote(outPlace), "Sacar del contenedor");
+        return;
+      }
+      if (free) {
+        const pdx = (dx / cr.width) * 100;
+        const pdy = (dy / cr.height) * 100;
+        const MINP = 8;
+        const r = { ...start };
+        if (!handle) { r.x = clamp(start.x + pdx, 0, 100 - start.w); r.y = clamp(start.y + pdy, 0, 100 - start.h); }
+        else {
+          if (handle.includes("e")) r.w = clamp(start.w + pdx, MINP, 100 - start.x);
+          if (handle.includes("s")) r.h = clamp(start.h + pdy, MINP, 100 - start.y);
+          if (handle.includes("w")) { const nx = clamp(start.x + pdx, 0, start.x + start.w - MINP); r.w = start.w + (start.x - nx); r.x = nx; }
+          if (handle.includes("n")) { const ny = clamp(start.y + pdy, 0, start.y + start.h - MINP); r.h = start.h + (start.y - ny); r.y = ny; }
+        }
+        cand = { x: r1(r.x), y: r1(r.y), w: r1(r.w), h: r1(r.h) };
+        el.style.left = `${cand.x}%`; el.style.top = `${cand.y}%`; el.style.width = `${cand.w}%`; el.style.height = `${cand.h}%`;
+      } else if (matrix) {
+        const cell = document.elementsFromPoint(ev.clientX, ev.clientY).find((x) => x.classList?.contains("ho-mx-cell") && cont.contains(x));
+        if (cell) { cellIdx = Number(cell.dataset.cell); cell.classList.add("drop-cell"); }
+      }
+    };
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      el.classList.remove("dragging");
+      el.style.transform = "";
+      const target = outTarget;
+      const place = outPlace;
+      const idx = cellIdx;
+      clearMarks();
+      if (!moved) return;
+      if (target) { transferChild(id, target, containerAt(els.get(target), objById(target), lastEv.clientX, lastEv.clientY, null)); return; }
+      if (place) { extractChild(id, place); return; }
+      if (free && cand && (cand.x !== start.x || cand.y !== start.y || cand.w !== start.w || cand.h !== start.h)) {
+        pushHistory();
+        Object.assign(child, cand);
+        renderContent(parent);
+        scheduleSave();
+      } else if (matrix && idx != null) {
+        const kids = ensureContainer(parent);
+        const from = kids.findIndex((c) => c.id === id);
+        const to = Math.min(idx, kids.length - 1);
+        if (from >= 0 && to !== from) {
+          pushHistory();
+          const [c] = kids.splice(from, 1);
+          kids.splice(to, 0, c);
+          renderContent(parent);
+          scheduleSave();
+        }
+      } else if (free) placeLayoutChildEl(el, child);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  }
+  function placeLayoutChildEl(el, c) {
+    el.style.left = `${c.x}%`; el.style.top = `${c.y}%`; el.style.width = `${c.w}%`; el.style.height = `${c.h}%`;
+  }
+
   /* ---------------- Selección del objeto, mover y redimensionar ---------------- */
   function select(id) {
     if (!st.edit) return;
     if (st.selectedId === id) return;
     st.selectedId = id;
-    els.forEach((el, oid) => el.classList.toggle("selected", oid === id));
+    markSelected();
     if (id) st.accordion = st.accordion || "datos";
     renderProps();
   }
@@ -1088,9 +1701,13 @@ export async function render(mount, ctx) {
     const sn = snap();
     let moved = false;
     let cand = { ...start };
+    let pushed = new Map();
+    let intoId = null;
+    let lastEv = e;
 
     try { el.setPointerCapture(e.pointerId); } catch { /* puntero no capturable: seguimos sin captura */ }
     const move = (ev) => {
+      lastEv = ev;
       const dxPx = ev.clientX - sx;
       const dyPx = ev.clientY - sy;
       if (!moved && Math.abs(dxPx) < 4 && Math.abs(dyPx) < 4) return;
@@ -1105,25 +1722,55 @@ export async function render(mount, ctx) {
         if (handle.includes("w")) { const w = Math.max(MIN_W, start.w - dx); r.x = start.x + (start.w - w); r.w = w; }
         if (handle.includes("n")) { const h = Math.max(MIN_H, start.h - dy); r.y = start.y + (start.h - h); r.h = h; }
       }
-      const ok = fits(r, id);
-      el.classList.toggle("invalid", !ok);
-      if (ok) cand = r;
-      placeEl(el, ok ? r : cand);
-      el.querySelector(".ho-obj-size").textContent = `(${(ok ? r : cand).x},${(ok ? r : cand).y}) ${(ok ? r : cand).w} x ${(ok ? r : cand).h}`;
+      // Nunca se sale de la rejilla ni se rechaza: se ajusta al borde y los objetos que chocan bajan.
+      const C = cols();
+      r.w = Math.min(r.w, C);
+      r.x = Math.max(0, Math.min(r.x, C - r.w));
+      r.y = Math.max(0, Math.min(r.y, MAX_ROWS - r.h));
+      cand = r;
       el.classList.add("dragging");
+      grid.querySelectorAll(".ho-obj.drop-into").forEach((x) => x.classList.remove("drop-into"));
+      // Un objeto (no contenedor) arrastrado sobre un contenedor se meterá dentro.
+      intoId = null;
+      if (!handle && !isContainer(obj.type)) {
+        const under = document.elementsFromPoint(ev.clientX, ev.clientY).map((x) => x.closest?.(".ho-obj:not(.ho-child)")).find((x) => x && x.dataset.id !== id && isContainer(objById(x.dataset.id)?.type));
+        if (under) { intoId = under.dataset.id; under.classList.add("drop-into"); }
+      }
+      pushed = intoId ? new Map() : pushDown(st.sheet.objects, id, r, { maxRows: MAX_ROWS });
+      previewPush();
+      placeEl(el, r);
+      el.classList.toggle("pushing", pushed.size > 0);
+      el.querySelector(".ho-obj-size").textContent = intoId ? "Soltar dentro del contenedor" : `(${r.x},${r.y}) ${r.w} x ${r.h}${pushed.size ? ` · empuja ${pushed.size}` : ""}`;
+    };
+    // Vista previa de los objetos que bajan para dejar sitio.
+    const previewPush = () => {
+      st.sheet.objects.forEach((o) => {
+        if (o.id === id) return;
+        const p = pushed.get(o.id);
+        const oel = els.get(o.id);
+        if (oel) placeEl(oel, p ? { ...o, ...p } : o);
+      });
     };
     const up = () => {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", up);
-      el.classList.remove("dragging", "invalid");
+      el.classList.remove("dragging", "pushing");
+      grid.querySelectorAll(".ho-obj.drop-into").forEach((x) => x.classList.remove("drop-into"));
       if (!moved) return;
+      if (intoId) {
+        pushed = new Map(); previewPush(); placeEl(el, obj);
+        moveIntoContainer(id, intoId, containerAt(els.get(intoId), objById(intoId), lastEv.clientX, lastEv.clientY, null));
+        return;
+      }
       if (cand.x !== start.x || cand.y !== start.y || cand.w !== start.w || cand.h !== start.h) {
         pushHistory();
         Object.assign(obj, cand);
+        pushed.forEach((p, oid) => { const o = objById(oid); if (o) Object.assign(o, p); });
+        if (bottomOf(st.sheet.objects) > baseRows() && !st.sheet.props.extend) { st.sheet.props.extend = true; status("La hoja se amplió hacia abajo para dar sitio."); }
         relayout();
         scheduleSave();
-      } else placeEl(el, obj);
+      } else { pushed = new Map(); previewPush(); placeEl(el, obj); }
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
@@ -1139,18 +1786,21 @@ export async function render(mount, ctx) {
 
   /* ---------------- Soltar gráficos desde el catálogo ---------------- */
   let ghost = null;
-  function showGhost(rect, ok, label) {
+  function showGhost(rect, ok, label, note = "", title = "Crear nuevo gráfico") {
     if (!ghost) {
       ghost = document.createElement("div");
       ghost.className = "ho-ghost";
       grid.appendChild(ghost);
     }
     ghost.classList.toggle("bad", !ok);
-    ghost.innerHTML = ok ? `<span>${svg("plus")}</span><strong>Crear nuevo gráfico</strong><em>${esc(label)}</em>` : `<strong>No hay espacio libre aquí</strong>`;
+    ghost.innerHTML = ok
+      ? `<span>${svg("plus")}</span><strong>${esc(title)}</strong><em>${esc(label)} · ${rect.w}×${rect.h}</em>${note ? `<small>${esc(note)}</small>` : ""}`
+      : `<strong>No hay espacio en la hoja</strong>`;
     placeEl(ghost, rect);
   }
   function hideGhost() { ghost?.remove(); ghost = null; }
 
+  /** Colocación del objeto que se arrastra desde el panel: {rect, mode, extends} (ver hoja-layout.js) o null. */
   function dropRect(e) {
     if (!dragPayload) return null;
     const { cx, cy } = cellFromEvent(e);
@@ -1161,32 +1811,30 @@ export async function render(mount, ctx) {
       ({ w, h } = def.size);
     } else if (isMeasureLike(dragPayload)) { w = 6; h = 4; }
     else { w = 4; h = 6; }
-    const rows = rowsShown();
     let y = cy;
-    if (st.sheet.props.extend && cy >= rows) y = maxBottom();
-    const sn = snap();
-    const C = cols();
-    const x = Math.floor(Math.min(cx, C - Math.min(w, C)) / sn) * sn;
-    y = Math.floor(y / sn) * sn;
-    return findFit(x, y, w, h) || { x, y, w, h, bad: true };
+    if (st.sheet.props.extend && cy >= rowsShown()) y = maxBottom();
+    return placeNew({ x: cx, y, w, h });
   }
 
   grid.addEventListener("dragover", (e) => {
     if (!st.edit || !st.sheet || !dragPayload) return;
     e.preventDefault();
-    const r = dropRect(e);
+    const pl = dropRect(e);
     const label = dragPayload.kind === "type" ? getType(dragPayload.type).label : dragPayload.label;
-    showGhost(r, !r.bad, label);
+    if (pl) showGhost(pl.rect, true, label, placeNote(pl)); else showGhost({ x: 0, y: 0, w: cols(), h: 2 }, false, label);
   });
   grid.addEventListener("dragleave", (e) => { if (e.target === grid) hideGhost(); });
   grid.addEventListener("drop", (e) => {
     if (!st.edit || !st.sheet || !dragPayload) return;
     e.preventDefault();
-    const r = dropRect(e);
+    const pl = dropRect(e);
     hideGhost();
     const payload = dragPayload;
     dragPayload = null;
-    if (!r || r.bad) { status("No hay espacio libre en esa posición. Reduzca o mueva otros objetos.", true); return; }
+    if (!pl) { status("La hoja ha llegado a su límite de filas; no se puede añadir más.", true); return; }
+    const r = pl.rect;
+    ensureExtend(pl);
+    if (pl.mode !== "exact") status(pl.mode === "shrunk" ? `Colocado en el hueco libre (${r.w}×${r.h}).` : pl.extends ? "La hoja se amplió hacia abajo para colocar el objeto." : "Colocado en el hueco libre más cercano.");
     let obj;
     if (payload.kind === "type") {
       obj = { id: uid(), type: payload.type, x: r.x, y: r.y, w: r.w, h: r.h, props: defaultProps(payload.type) };
@@ -1490,12 +2138,21 @@ export async function render(mount, ctx) {
   /* ---------------- Portapapeles ---------------- */
   function copySel() {
     const o = objById(st.selectedId);
-    if (o) { st.clipboard = clone(o); status("Objeto copiado."); }
+    if (!o) return;
+    st.clipboard = clone(o);
+    if (findChild(st.sheet.objects, o.id)) {   // hijo de contenedor: al pegar será un objeto de la hoja
+      const sz = getType(o.type)?.size || { w: 8, h: 6 };
+      Object.assign(st.clipboard, { w: sz.w, h: sz.h });
+      delete st.clipboard.x; delete st.clipboard.y; delete st.clipboard.tab;
+    }
+    status("Objeto copiado.");
+    syncTools();
   }
   function cutSel() { copySel(); deleteSel(); }
   function deleteSel() {
     const o = objById(st.selectedId);
     if (!o) return;
+    if (findChild(st.sheet.objects, o.id)) { removeChildById(o.id); return; }
     pushHistory();
     st.sheet.objects = st.sheet.objects.filter((x) => x.id !== o.id);
     st.selectedId = null;
@@ -1506,19 +2163,13 @@ export async function render(mount, ctx) {
   function paste() {
     if (!st.clipboard || !st.sheet) return;
     const c = st.clipboard;
-    let rect = null;
-    const limit = st.sheet.props.extend ? MAX_ROWS : GRID_ROWS;
-    const C = cols();
-    for (let y = 0; y < limit && !rect; y++) {
-      for (let x = 0; x <= C - Math.min(c.w, C) && !rect; x++) {
-        const r = { x, y, w: c.w, h: c.h };
-        if (fits(r)) rect = r;
-      }
-    }
-    if (!rect) rect = findFit(0, st.sheet.props.extend ? maxBottom() : 0, c.w, c.h);
-    if (!rect) { status("No hay espacio libre para pegar. Active «Ampliar hoja» o libere espacio.", true); return; }
+    const pl = placeNew({ x: 0, y: 0, w: c.w, h: c.h });
+    if (!pl) { status("La hoja ha llegado a su límite de filas; no se puede pegar.", true); return; }
+    ensureExtend(pl);
     pushHistory();
-    const obj = { ...clone(c), id: uid(), ...rect };
+    const obj = { ...clone(c), id: uid(), ...pl.rect };
+    // Los hijos de un contenedor copiado necesitan ids propios.
+    if (Array.isArray(obj.props?.children)) obj.props.children.forEach((k) => { k.id = uid(); });
     st.sheet.objects.push(obj);
     st.selectedId = obj.id;
     relayout();
@@ -1702,6 +2353,7 @@ export async function render(mount, ctx) {
      ====================================================================== */
   function renderProps() {
     const pane = $("#hoProps");
+    syncTools();
     if (!st.edit || !st.sheet) { pane.innerHTML = ""; return; }
     const obj = objById(st.selectedId);
     if (!obj) { renderSheetProps(pane); return; }
@@ -1714,12 +2366,12 @@ export async function render(mount, ctx) {
       <input type="checkbox" id="${id}" ${checked ? "checked" : ""} /><span class="ho-switch"></span>
     </label>${hint ? `<p class="ho-p-hint">${esc(hint)}</p>` : ""}`;
 
-  const fxInput = (id, label, value, { disabled = false, ph = "" } = {}) => `
+  const fxInput = (id, label, value, { disabled = false, ph = "", styleLink = "" } = {}) => `
     <div class="ho-p-field">
-      <label class="ho-p-label" for="${id}">${esc(label)}</label>
+      <label class="ho-p-label" for="${id}">${esc(label)}${styleLink ? `<button type="button" class="ho-style-link" data-open-styles="${esc(styleLink)}" title="Abrir Aspecto → Estilos para cambiar el tipo de letra, tamaño, color y alineación">Aa · Estilo ${styleLink === "subtitle" ? "del subtítulo" : "del título"}</button>` : ""}</label>
       <div class="ho-fx-input">
         <input id="${id}" value="${esc(value || "")}" placeholder="${esc(ph)}" />
-        <button class="ho-fx" type="button" ${disabled ? "disabled" : ""} title="Expresiones en este campo: ${SOON}">f<sub>x</sub></button>
+        <button class="ho-fx" type="button" data-fx-for="${id}" ${disabled ? "disabled" : ""} title="${disabled ? "No disponible para este campo" : "Escribir una expresión (=…) en este campo"}">f<sub>x</sub></button>
       </div>
     </div>`;
 
@@ -1772,7 +2424,13 @@ export async function render(mount, ctx) {
             <option value="cuadricula" ${p.small === "cuadricula" ? "selected" : ""}>Vista de cuadrícula</option>
           </select></div>
         ${toggle("sExtend", "Ampliar hoja", !!p.extend)}
+        <div class="ho-p-field"><label class="ho-p-label" for="sBg">Color de fondo de la hoja</label>
+          <input type="color" id="sBg" value="${esc(p.bg || "#eef2f8")}" />
+          ${p.bg ? `<button type="button" class="ho-btn small" id="sBgReset" title="Quitar el color propio y volver al fondo del tema">Usar el fondo del tema</button>` : `<p class="ho-p-hint">Sin color propio: se usa el fondo del tema.</p>`}</div>
       </div>`;
+    enhanceColorInputs(pane, PALETTE);
+    pane.querySelector("#sBg").addEventListener("change", (e) => { pushHistory(); p.bg = e.target.value; relayout(); renderSheetProps(pane); scheduleSave(); });
+    pane.querySelector("#sBgReset")?.addEventListener("click", () => { pushHistory(); delete p.bg; relayout(); renderSheetProps(pane); scheduleSave(); });
 
     const title = pane.querySelector("#sTitle");
     title.addEventListener("change", () => {
@@ -1833,8 +2491,14 @@ export async function render(mount, ctx) {
     });
   }
 
+  /** «Colores»: tarta, bloques y embudo van por dimensión salvo que se elija «Un solo color»; el resto, al revés (como en Qlik). */
+  const byDimOf = (o) => (["pie", "block", "funnel", "wordcloud"].includes(o.type) ? o.props.look?.byDimension !== false : !!o.props.look?.byDimension);
+
   function renderObjectProps(pane, obj) {
     const def = getType(obj.type);
+    // Ejes, líneas de referencia, formas y barra de desplazamiento los dibuja Chart.js: los gráficos HTML
+    // (cascada, histograma, caja, distribución…) no los ofrecen para no mostrar opciones sin efecto.
+    const cjsAxes = !!def.axes && def.render === "chartjs";
     const p = obj.props;
     const complete = isComplete(def, p);
     const sec = (key, label, content) => `
@@ -1939,6 +2603,7 @@ export async function render(mount, ctx) {
         <button class="ho-add-btn" data-add-filter ${complete ? "" : "disabled"}>Añadir</button>
       </div>`;
     const datos = def.ml ? `<div id="mlDatos"><p class="ho-p-hint">Cargando experimentos de ML…</p></div>`
+      : isContainer(obj.type) ? containerPropsHtml(obj, containerHelpers(obj))
       : def.noData ? `<p class="ho-p-hint">Este objeto no usa datos.</p>` : `${roleBlock("dimension", "Dimensiones")}${roleBlock("measure", "Medidas")}${filtersBlock}`;
 
     // ---------- Ordenar ----------
@@ -1948,7 +2613,7 @@ export async function render(mount, ctx) {
       : `
         <div class="ho-p-field"><label class="ho-p-label">Ordenar por</label>
           <select id="pSortBy">
-            <option value="auto" ${sort.by === "auto" ? "selected" : ""}>Automático (orden del motor)</option>
+            <option value="auto" ${sort.by === "auto" ? "selected" : ""}>Automático (fechas y números de menor a mayor)</option>
             <option value="dim" ${sort.by === "dim" ? "selected" : ""}>${esc(itemLabel(p.dims[0] || {}))} (dimensión)</option>
             <option value="measure" ${sort.by === "measure" ? "selected" : ""}>${esc(itemLabel(p.measures[0] || {}))} (medida)</option>
           </select></div>
@@ -1965,19 +2630,23 @@ export async function render(mount, ctx) {
             <select id="pLimitMode"><option value="0" ${!p.addons?.limit ? "selected" : ""}>Sin limitación</option><option value="n" ${p.addons?.limit ? "selected" : ""}>Valores fijos (Top N)</option></select></div>
           ${p.addons?.limit ? `<div class="ho-p-field"><label class="ho-p-label" for="pLimit">Número de valores</label><input id="pLimit" type="number" min="1" max="500" value="${Number(p.addons.limit)}" /></div>` : ""}
           <p class="ho-p-hint">La limitación se aplica sobre el orden elegido en «Ordenar».</p>
-          <label class="ho-check"><input type="checkbox" id="pIncludeZero" ${p.addons?.includeZero ? "checked" : ""}/> Incluir valores cero</label>
-          <p class="ho-p-hint">Con esta opción se muestran también las dimensiones cuyo valor de medida es 0 o nulo.</p>
+          <label class="ho-check"><input type="checkbox" id="pIncludeZero" ${p.addons?.includeZero !== false ? "checked" : ""}/> Incluir valores cero</label>
+          <p class="ho-p-hint">Si lo desactivas, se ocultan las dimensiones cuyo valor de medida es 0 o nulo.</p>
           <div class="ho-p-field"><label class="ho-p-label" for="pCalcCond">Condición de cálculo (expresión)</label>
             <div class="ho-fx-input"><input id="pCalcCond" value="${esc(p.addons?.calcCond || "")}" placeholder="p. ej. Count(Pedido) > 10" /></div></div>
           <div class="ho-p-field"><label class="ho-p-label" for="pCalcMsg">Mensaje mostrado</label>
             <input id="pCalcMsg" value="${esc(p.addons?.calcMsg || "")}" placeholder="Condición de cálculo no cumplida" /></div>
           <p class="ho-p-hint">Si la condición no se cumple, el objeto muestra el mensaje en vez de los datos.</p>`) +
-        (def.axes ? sub("reflines", "Líneas de referencia", `
+        (cjsAxes ? sub("reflines", "Líneas de referencia", `
           <div class="ho-role-sublabel">Líneas de referencia (valor)</div>
           ${refs.map((r, i) => `
             <div class="ho-ref"><input type="color" value="${esc(r.color || "#b54848")}" data-ref-color="${i}" title="Color" />
               <input data-ref-label="${i}" value="${esc(r.label || "")}" placeholder="Etiqueta" />
               <input data-ref-value="${i}" type="number" value="${esc(r.value)}" placeholder="Valor" />
+              <select data-ref-show="${i}" title="Texto de la línea" aria-label="Texto de la línea">
+                <option value="both" ${!r.show || r.show === "both" ? "selected" : ""}>Etiqueta y valor</option>
+                <option value="label" ${r.show === "label" ? "selected" : ""}>Solo etiqueta</option>
+                <option value="value" ${r.show === "value" ? "selected" : ""}>Solo valor</option></select>
               <button class="ho-mini" data-ref-del="${i}" title="Quitar">✕</button></div>`).join("")}
           <button class="ho-add-btn" data-ref-add>Añadir línea de referencia</button>
           <div class="ho-role-sublabel">Líneas de referencia por dimensión</div>
@@ -1987,7 +2656,7 @@ export async function render(mount, ctx) {
               <input data-dimref-value="${i}" value="${esc(r.value || "")}" placeholder="Valor de dimensión" />
               <button class="ho-mini" data-dimref-del="${i}" title="Quitar">✕</button></div>`).join("")}
           <button class="ho-add-btn" data-dimref-add>Añadir línea por dimensión</button>`) : "") +
-        sub("formas", "Formas", `
+        (!cjsAxes ? "" : sub("formas", "Formas", `
           ${(p.addons?.shapes || []).map((s, i) => `
             <div class="ho-ref"><select data-shape-kind="${i}">
                 <option value="rect" ${s.kind === "rect" ? "selected" : ""}>Rectángulo</option>
@@ -1997,7 +2666,7 @@ export async function render(mount, ctx) {
               <input data-shape-to="${i}" type="number" value="${esc(s.to ?? "")}" placeholder="Hasta" />
               <button class="ho-mini" data-shape-del="${i}" title="Quitar">✕</button></div>`).join("")}
           <button class="ho-add-btn" data-shape-add>Añadir forma</button>
-          <p class="ho-p-hint">Resalta un rango de valores con una banda o rectángulo de color.</p>`);
+          <p class="ho-p-hint">Resalta un rango de valores con una banda o rectángulo de color.</p>`));
 
     // ---------- Aspecto ----------
     const look = p.look;
@@ -2020,13 +2689,31 @@ export async function render(mount, ctx) {
       if (k === "mlPalette") pres.push(`<div class="ho-p-field"><label class="ho-p-label">Paleta de colores</label><select data-look-sel="mlPalette">
           <option value="datasense" ${look.mlPalette !== "sense" ? "selected" : ""}>PROTHEO (azul, verde, ocre…)</option>
           <option value="sense" ${look.mlPalette === "sense" ? "selected" : ""}>Sense (verde, azul, naranja…)</option></select></div>`);
+      if (k === "waterfall") {
+        // Como el Waterfall de Qlik: colores de subida / bajada / total, subtotales intermedios y barra de total final.
+        const wc = (key, label, d0) => `<div class="ho-st-cell"><label class="ho-p-label">${label}</label><div class="ho-st-color">
+          <input type="color" data-look-txt="${key}" value="${esc(normHex(look[key]) || d0)}" title="${label}" />
+          ${look[key] ? `<button class="ho-mini" data-look-reset="${key}" title="Volver al color automático">↺</button>` : ""}</div></div>`;
+        pres.push(`<div class="ho-p-label">Colores de las barras</div><div class="ho-st-row">${wc("wfUp", "Subida", "#3d9a6b")}${wc("wfDown", "Bajada", "#c0504d")}${wc("wfTotalColor", "Total", normHex(themeColor(look.color)) || "#0f2a52")}</div>
+          <label class="ho-check"><input type="checkbox" data-look-chk="wfTotal" ${look.wfTotal !== false ? "checked" : ""}/> Mostrar barra de total final</label>
+          <div class="ho-p-field"><label class="ho-p-label" for="pWfSub">Subtotales después de (valores separados por coma)</label>
+            <input id="pWfSub" data-look-txt="wfSubtotals" value="${esc(look.wfSubtotals || "")}" placeholder="p. ej. Norte, Sur" /></div>
+          <div class="ho-p-field"><label class="ho-p-label">Título del eje X</label><input data-look-txt="xTitle" value="${esc(look.xTitle || "")}" /></div>
+          <div class="ho-p-field"><label class="ho-p-label">Título del eje Y</label><input data-look-txt="yTitle" value="${esc(look.yTitle || "")}" /></div>`);
+      }
+      if (k === "mekko") pres.push(`<div class="ho-p-field"><label class="ho-p-label">Título del eje X</label><input data-look-txt="xTitle" value="${esc(look.xTitle || "")}" /></div>
+          <p class="ho-p-hint">Ancho de cada columna: la segunda medida o, si no hay, el total de la columna. Cada columna se apila al 100 % por la segunda dimensión.</p>`);
       if (k === "totals") pres.push(`<label class="ho-check"><input type="checkbox" data-look-chk="totals" ${look.totals !== false ? "checked" : ""}/> Mostrar totales (calculados por el motor)</label>`);
     });
     // Presentación común a los gráficos con datos (etiquetas de valores, barra
     // de desplazamiento y espaciado), independientes del tipo concreto.
     if (!def.noData && obj.type !== "filterpane" && obj.type !== "kpi") {
-      pres.push(`<label class="ho-check"><input type="checkbox" data-look-chk="valueLabels" ${look.valueLabels ? "checked" : ""}/> Mostrar etiquetas de valores</label>`);
-      if (def.axes) {
+      // Etiquetas de valores: Chart.js (apagadas por defecto) y bloques/embudo (encendidas por defecto).
+      const vlDefOn = ["block", "funnel", "waterfall", "variance", "mekko"].includes(obj.type);
+      if (def.render === "chartjs" || vlDefOn) {
+        pres.push(`<label class="ho-check"><input type="checkbox" data-look-chk="valueLabels" ${(vlDefOn ? look.valueLabels !== false : look.valueLabels) ? "checked" : ""}/> Mostrar etiquetas de valores</label>`);
+      }
+      if (cjsAxes) {
         pres.push(`<label class="ho-check"><input type="checkbox" data-look-chk="scrollbar" ${look.scrollbar ? "checked" : ""}/> Barra de desplazamiento</label>`);
       }
       pres.push(`<div class="ho-p-field"><label class="ho-p-label">Tamaño de letra</label>
@@ -2045,8 +2732,8 @@ export async function render(mount, ctx) {
     const aspecto =
       sub("general", "General", `
         ${toggle("pShowTitles", "Mostrar títulos", p.showTitles !== false)}
-        ${fxInput("pTitle", "Título", p.title)}
-        ${fxInput("pSubtitle", "Subtítulo", p.subtitle)}
+        ${fxInput("pTitle", "Título", p.title, { styleLink: def.noData ? "" : "title" })}
+        ${fxInput("pSubtitle", "Subtítulo", p.subtitle, { styleLink: def.noData ? "" : "subtitle" })}
         ${fxInput("pFootnote", "Nota a pie de página", p.footnote)}
         ${obj.type === "text" ? `<div class="ho-p-field"><label class="ho-p-label" for="pText">Texto</label><textarea id="pText" rows="5">${esc(p.text || "")}</textarea></div>` : ""}
         ${toggle("pShowDetails", "Mostrar detalles", p.showDetails !== false, "Permite a los usuarios ver las dimensiones y medidas del objeto.")}
@@ -2054,30 +2741,42 @@ export async function render(mount, ctx) {
         ${def.noData ? "" : toggle("pDisclaimerOn", "Mostrar exención de responsabilidad", !!p.disclaimerOn)}
         ${!def.noData && p.disclaimerOn ? `<div class="ho-p-field"><label class="ho-p-label" for="pDisclaimer">Texto de exención</label><textarea id="pDisclaimer" rows="2">${esc(p.disclaimer || "")}</textarea></div>` : ""}`) +
       (pres.length ? sub("presentacion", "Presentación", pres.join("")) : "") +
-      (def.noData ? "" : sub("colores", "Colores y leyenda", `
+      // Las tablas y el organigrama no usan el color del objeto ni leyenda: sin esta sección.
+      (def.noData || ["table", "pivot", "annotationtable", "orgchart"].includes(obj.type) ? "" : sub("colores", "Colores y leyenda", `
         ${def.palette ? `<div class="ho-p-field"><label class="ho-p-label" for="pColorBy">Colores</label><select id="pColorBy">
-          <option value="single" ${!look.byDimension ? "selected" : ""}>Un solo color</option>
-          <option value="dimension" ${look.byDimension ? "selected" : ""}>Por dimensión</option></select></div>` : ""}
-        ${!def.palette || !look.byDimension ? `<div class="ho-p-field"><label class="ho-p-label">Color</label>
+          <option value="single" ${!byDimOf(obj) ? "selected" : ""}>Un solo color</option>
+          <option value="dimension" ${byDimOf(obj) ? "selected" : ""}>Por dimensión</option></select></div>` : ""}
+        ${!def.palette || !byDimOf(obj) ? `<div class="ho-p-field"><label class="ho-p-label">Color</label>
           <input type="color" id="pColor" value="${esc(normHex(themeColor(look.color)) || PALETTE[0])}" title="Color" /></div>` : ""}
-        ${def.palette || def.legend ? `<div class="ho-p-field"><label class="ho-p-label">${def.palette && look.byDimension ? "Paleta" : "Paleta (cuando hay varias medidas)"}</label><select data-look-sel="palette">
+        ${def.palette || def.legend ? `<div class="ho-p-field"><label class="ho-p-label">${def.palette && byDimOf(obj) ? "Paleta" : "Paleta (cuando hay varias medidas)"}</label><select data-look-sel="palette">
           ${Object.entries(PALETTES).map(([k, v]) => `<option value="${k}" ${(look.palette || "protheo") === k ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</select>
           <div class="ho-colors">${PALETTES[look.palette || "protheo"]?.colors.slice(0, 10).map((c) => `<span class="ho-swatch" style="background:${c};cursor:default" title="${c}"></span>`).join("") || ""}</div></div>` : ""}
         ${def.legend ? `${toggle("pLegend", "Mostrar leyenda", look.legend !== false)}
           <div class="ho-p-field"><label class="ho-p-label">Posición de la leyenda</label><select data-look-sel="legendPos">
             ${[["auto", "Automático"], ["right", "Derecha"], ["bottom", "Abajo"], ["left", "Izquierda"], ["top", "Arriba"]].map(([v, l]) => `<option value="${v}" ${(look.legendPos || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}`)) +
       (def.noData ? "" : sub("estilos", "Estilos", stylesPane(look, obj, def))) +
-      (def.axes ? sub("ejex", "Eje X", `
+      (cjsAxes ? sub("ejex", "Eje X", `
           <label class="ho-check"><input type="checkbox" data-look-chk="xLabels" ${look.xLabels !== false ? "checked" : ""}/> Mostrar etiquetas</label>
+          <label class="ho-check"><input type="checkbox" data-look-chk="xGrid" ${look.xGrid === true ? "checked" : ""}/> Mostrar cuadrícula</label>
           <div class="ho-p-field"><label class="ho-p-label">Título del eje</label><input data-look-txt="xTitle" value="${esc(look.xTitle || "")}" /></div>`) +
         sub("ejey", "Eje Y", `
           <label class="ho-check"><input type="checkbox" data-look-chk="yLabels" ${look.yLabels !== false ? "checked" : ""}/> Mostrar etiquetas</label>
-          <div class="ho-p-field"><label class="ho-p-label">Título del eje</label><input data-look-txt="yTitle" value="${esc(look.yTitle || "")}" /></div>`) : "") +
-      (def.noData || obj.type === "filterpane" || obj.type === "kpi" ? "" : sub("tooltip", "Información sobre herramientas", `
+          <label class="ho-check"><input type="checkbox" data-look-chk="yGrid" ${look.yGrid !== false ? "checked" : ""}/> Mostrar cuadrícula</label>
+          <div class="ho-p-field"><label class="ho-p-label">Título del eje</label><input data-look-txt="yTitle" value="${esc(look.yTitle || "")}" /></div>
+          <div class="ho-st-row"><div class="ho-st-cell"><label class="ho-p-label">Mínimo</label><input type="number" data-look-txt="yMin" value="${esc(look.yMin ?? "")}" placeholder="Auto" /></div>
+            <div class="ho-st-cell"><label class="ho-p-label">Máximo</label><input type="number" data-look-txt="yMax" value="${esc(look.yMax ?? "")}" placeholder="Auto" /></div></div>
+          <p class="ho-p-hint">Rango del eje de valores. Déjalo vacío para que sea automático.</p>`) : "") +
+      // Solo Chart.js tiene tooltip configurable; los gráficos HTML muestran siempre el valor en el title del elemento.
+      (def.noData || def.render !== "chartjs" ? "" : sub("tooltip", "Información sobre herramientas", `
         <label class="ho-check"><input type="checkbox" data-look-chk="tooltip" ${look.tooltip !== false ? "checked" : ""}/> Mostrar información al pasar el cursor</label>`));
 
+    // Objetos interactivos del cuadro de mando: su configuración propia va primero y abierta al seleccionarlos.
+    const isDash = DASH_TYPES.has(obj.type);
+    if (isDash && st.dashAccFor !== obj.id) { st.dashAccFor = obj.id; st.accordion = "objeto"; }
     pane.innerHTML = `
       <div class="ho-p-head">${typeIcon(def.icon)}<span>${esc(def.label)}</span></div>
+      ${(() => { const up = findChild(st.sheet.objects, obj.id); return up ? `<button type="button" class="ho-add-btn ghost ho-up-parent" data-up-parent="${esc(up.parent.id)}">◂ Volver a «${esc(getType(up.parent.type)?.label || "contenedor")}»</button>` : ""; })()}
+      ${DASH_TYPES.has(obj.type) ? sec("objeto", "Configuración", dashPanel(obj, def, dashHost)) : ""}
       ${sec("datos", "Datos", datos)}
       ${sec("ordenar", "Ordenar", ordenar)}
       ${sec("modulos", "Módulos adicionales", modulos)}
@@ -2098,6 +2797,10 @@ export async function render(mount, ctx) {
       ${look[key] ? `<button class="ho-mini" data-look-reset="${key}" title="Volver al color automático">↺</button>` : ""}</div></div>`;
     const row = (title, inner) => `<div class="ho-st-group"><div class="ho-st-title">${title}</div><div class="ho-st-row">${inner}</div></div>`;
     const isKpi = obj.type === "kpi", isTable = obj.type === "table" || obj.type === "pivot";
+    // Solo los estilos que el render aplica: ejes, etiquetas de valores y leyenda son de Chart.js; la tabla simple usa
+    // «Texto de las celdas» y «Cabecera». El resto de gráficos HTML escala con Presentación → Tamaño de letra.
+    const cjs = def.render === "chartjs";
+    const svgAx = ["waterfall", "variance", "mekko"].includes(obj.type);   // dibujan sus ejes en SVG con estos mismos estilos
     return `
       <div class="ho-p-field"><label class="ho-p-label">Tipo de letra</label><select data-look-sel="fontFamily">
         ${FONTS.map(([v, l]) => `<option value="${v}" ${(look.fontFamily || "auto") === v ? "selected" : ""} style="font-family:${v === "auto" ? "inherit" : v}">${l}</option>`).join("")}</select></div>
@@ -2107,10 +2810,10 @@ export async function render(mount, ctx) {
         ${[["", "Auto"], ["left", "Izquierda"], ["center", "Centro"], ["right", "Derecha"]].map(([v, l]) => `<option value="${v}" ${(look.titleAlign || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>`)}
       ${row("Subtítulo y nota al pie", size("subtitleSize", "Tamaño") + color("subtitleColor", "Color", "#5b6b85"))}
       ${isKpi ? row("Valor del KPI", size("kpiSize", "Tamaño", [16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72])) : ""}
-      ${row(isTable ? "Texto de las celdas" : isKpi ? "Etiqueta de la medida" : "Etiquetas de los ejes", size("axisLabelSize", "Tamaño") + color("axisLabelColor", "Color", "#334155"))}
-      ${def.axes || isTable ? row(isTable ? "Cabecera" : "Títulos de los ejes", size("axisTitleSize", "Tamaño") + color("axisTitleColor", "Color", "#334155")) : ""}
-      ${!isKpi && !isTable ? row("Etiquetas de valores", size("valueLabelSize", "Tamaño") + color("valueLabelColor", "Color", "#334155")) : ""}
-      ${def.legend ? row("Leyenda", size("legendSize", "Tamaño") + color("legendColor", "Color", "#334155")) : ""}
+      ${(cjs && (def.axes || obj.type === "radar")) || svgAx || isKpi || obj.type === "table" ? row(isTable ? "Texto de las celdas" : isKpi ? "Etiqueta de la medida" : "Etiquetas de los ejes", size("axisLabelSize", "Tamaño") + color("axisLabelColor", "Color", "#334155")) : ""}
+      ${(def.axes && cjs) || svgAx || obj.type === "table" ? row(isTable ? "Cabecera" : "Títulos de los ejes", size("axisTitleSize", "Tamaño") + color("axisTitleColor", "Color", "#334155")) : ""}
+      ${cjs || svgAx ? row("Etiquetas de valores", size("valueLabelSize", "Tamaño") + color("valueLabelColor", "Color", "#334155")) : ""}
+      ${def.legend && cjs ? row("Leyenda", size("legendSize", "Tamaño") + color("legendColor", "Color", "#334155")) : ""}
       ${row("Fondo del objeto", color("bgColor", "Color", "#ffffff"))}`;
   }
 
@@ -2180,6 +2883,9 @@ export async function render(mount, ctx) {
       rerenderPane();
     }));
     if (def.ml) wireMlDatos(pane, obj);
+    if (DASH_TYPES.has(obj.type)) wireDashPanel(pane, obj, def, dashHost);
+    if (isContainer(obj.type)) wireContainerProps(pane, obj, containerHelpers(obj));
+    pane.querySelector("[data-up-parent]")?.addEventListener("click", (e) => select(e.currentTarget.dataset.upParent));
 
     // Datos
     pane.querySelectorAll("[data-add-kind]").forEach((b) => b.addEventListener("click", () => openCatalog(b, obj.id, b.dataset.addKind)));
@@ -2300,7 +3006,7 @@ export async function render(mount, ctx) {
       updateObjProps(obj, () => { p.addons.refLines.splice(Number(b.dataset.refDel), 1); });
       rerenderPane();
     }));
-    ["label", "value", "color"].forEach((k) => pane.querySelectorAll(`[data-ref-${k}]`).forEach((inp) =>
+    ["label", "value", "color", "show"].forEach((k) => pane.querySelectorAll(`[data-ref-${k}]`).forEach((inp) =>
       inp.addEventListener("change", () => {
         const i = Number(inp.getAttribute(`data-ref-${k}`));
         updateObjProps(obj, () => { p.addons.refLines[i][k] = k === "value" ? Number(inp.value) : inp.value; });
@@ -2356,6 +3062,34 @@ export async function render(mount, ctx) {
     bindText("pSubtitle", "subtitle");
     bindText("pFootnote", "footnote");
     bindText("pText", "text");
+    // fx de Título / Subtítulo / Nota: editor de expresiones; al aceptar escribe «=expresión» en el campo.
+    pane.querySelectorAll("[data-fx-for]").forEach((b) => b.addEventListener("click", () => {
+      const input = pane.querySelector(`#${b.dataset.fxFor}`);
+      if (!input) return;
+      const cur = String(input.value || "").trim();
+      // Modo TEXTO (como el fx de Título en Qlik): expresión de cadena, sin tipo ni formato numérico.
+      // Un texto sin «=» se propone como literal entre comillas.
+      const TXT_TITLES = { pTitle: "Expresión del título", pSubtitle: "Expresión del subtítulo", pFootnote: "Expresión de la nota a pie de página" };
+      const initial = cur.startsWith("=") ? cur.slice(1).trim() : cur ? `'${cur.replace(/'/g, "''")}'` : "";
+      openTextExpression(TXT_TITLES[b.dataset.fxFor] || "Expresión de texto", initial, async (expr) => {
+        // Se escribe en las propiedades del objeto vigente (el panel pudo repintarse mientras el editor estaba abierto).
+        const key = { pTitle: "title", pSubtitle: "subtitle", pFootnote: "footnote" }[b.dataset.fxFor];
+        const cur = objById(obj.id) || obj;
+        if (key) { updateObjProps(cur, (pp) => { pp[key] = `=${expr}`; }); renderProps(); return; }
+        input.value = `=${expr}`;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    }));
+    // «Aa Estilo»: abre Aspecto → Estilos (como el acceso al panel de estilos de Qlik) y deja a la vista el grupo Título/Subtítulo.
+    pane.querySelectorAll("[data-open-styles]").forEach((b) => b.addEventListener("click", (e) => {
+      e.preventDefault();
+      st.accordion = "aspecto"; st.sub.estilos = true;
+      rerenderPane();
+      const grp = pane.querySelectorAll(".ho-st-group")[b.dataset.openStyles === "subtitle" ? 1 : 0];
+      grp?.scrollIntoView({ block: "center" });
+      grp?.classList.add("flash");
+      setTimeout(() => grp?.classList.remove("flash"), 1600);
+    }));
     pane.querySelector("#pShowTitles")?.addEventListener("change", (e) => { updateObjProps(obj, () => { p.showTitles = e.target.checked; }); rerenderPane(); });
     pane.querySelector("#pShowDetails")?.addEventListener("change", (e) => { updateObjProps(obj, () => { p.showDetails = e.target.checked; }, { rerender: false }); rerenderPane(); });
     pane.querySelector("#pHoverMenu")?.addEventListener("change", (e) => { updateObjProps(obj, () => { p.hoverMenu = e.target.checked; }, { rerender: false }); rerenderPane(); });
@@ -2458,7 +3192,7 @@ export async function render(mount, ctx) {
   on(document, "pointerdown", (e) => { if (!pop.hidden && !pop.contains(e.target)) closePop(); });
 
   function openMenu(anchor, items) {
-    pop.innerHTML = `<div class="ho-menu">${items.map((it, i) => `<button class="ho-menu-item ${it.danger ? "danger" : ""}" data-mi="${i}" ${it.disabled ? "disabled" : ""}>${esc(it.label)}</button>`).join("")}</div>`;
+    pop.innerHTML = `<div class="ho-menu">${items.map((it, i) => `<button class="ho-menu-item ${it.danger ? "danger" : ""}" data-mi="${i}" ${it.disabled ? `disabled title="${esc(it.title || "No disponible")}"` : ""}>${esc(it.label)}</button>`).join("")}</div>`;
     placePop(anchor);
     pop.style.width = "200px";
     pop.querySelectorAll("[data-mi]").forEach((b) => b.addEventListener("click", () => { closePop(); items[Number(b.dataset.mi)].fn(); }));
@@ -2477,9 +3211,61 @@ export async function render(mount, ctx) {
       openInfo(def.label, lines.length ? lines : ["Sin datos asignados."]);
     };
     const nCm = (st.comments || []).filter((c) => c.object_id === id && !c.resolved).length;
+    // «Ver datos» y «Descargar» (como en Qlik): la misma consulta dimensión + medidas que dibuja el objeto.
+    const hasData = !def.noData && def.render !== "filterpane" && !String(o.type).startsWith("ml-") && o.props.measures.length > 0;
+    const noDataWhy = "Este objeto no tiene medidas que mostrar como tabla";
+    const fetchData = async () => {
+      const spec = buildQuery(def, withFormats(o.props), resolveItem, st.selections);
+      if (!spec) throw new Error("Completa las dimensiones y medidas del objeto.");
+      return { spec, res: await api.query(ctx.appId, spec) };
+    };
+    const dimLabel = o.props.dims[0] ? itemLabel(o.props.dims[0]) : "";
+    const measureLabels = o.props.measures.map(itemLabel);
+    const viewData = async () => {
+      openModalHtml(`<div class="ho-modal-head"><h3>Datos · ${esc(o.props.title || def.label)}</h3><button class="ho-x" data-close>✕</button></div>
+        <div class="ho-modal-body"><div id="vdHost" style="position:relative;flex:none;height:min(60vh,520px);min-height:220px">Cargando datos…</div></div>`, "wide");
+      const host = modal.querySelector("#vdHost");
+      try {
+        const { res } = await fetchData();
+        if (!host.isConnected) return;
+        host.innerHTML = "";
+        if (res.labels) renderTable(host, { ...o.props, look: { ...(o.props.look || {}), totals: false } }, res, null, { dimLabel, measureLabels });
+        else host.innerHTML = `<table class="ho-table"><tr><th>${esc(measureLabels[0] || "Valor")}</th></tr><tr><td>${esc(fmt(res.value))}</td></tr></table>`;
+      } catch (e) { host.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+    };
+    const fileName = (ext) => `${String(o.props.title || def.label).replace(/^=/, "").replace(/[^\p{L}\p{N} _-]+/gu, "").trim() || "objeto"}.${ext}`;
+    const download = (href, name) => { const a = document.createElement("a"); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+    const downloadCsv = async () => {
+      try {
+        const { res } = await fetchData();
+        const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const rows = res.labels
+          ? [[dimLabel, ...measureLabels], ...res.labels.map((l, i) => [l, ...res.series.map((s) => s.values[i])])]
+          : [[measureLabels[0] || "Valor"], [res.value]];
+        const csv = "\uFEFF" + rows.map((r) => r.map(q).join(";")).join("\r\n");
+        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        download(url, fileName("csv"));
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        status("Datos descargados.");
+      } catch (e) { status(e.message, true); }
+    };
+    const canvas = elFor(id)?.querySelector(".ho-obj-body canvas, canvas");
+    const downloadPng = () => {
+      const c = document.createElement("canvas");
+      c.width = canvas.width; c.height = canvas.height;
+      const g = c.getContext("2d");
+      g.fillStyle = getComputedStyle(elFor(id)).backgroundColor || "#fff";
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(canvas, 0, 0);
+      download(c.toDataURL("image/png"), fileName("png"));
+      status("Imagen descargada.");
+    };
     openMenu(anchor, [
       ...(o.props.showDetails !== false ? [{ label: "Ver detalles", fn: details }] : []),
       { label: "Pantalla completa", fn: () => expandObject(id) },
+      { label: "Ver datos", fn: viewData, disabled: !hasData, title: noDataWhy },
+      { label: "Descargar datos (CSV)", fn: downloadCsv, disabled: !hasData, title: noDataWhy },
+      { label: "Descargar como imagen (PNG)", fn: downloadPng, disabled: !canvas, title: "Solo los gráficos dibujados en lienzo (barras, líneas, tarta, combinado, dispersión…) se descargan como imagen" },
       ...(!ctx.embed ? [{ label: nCm ? `Comentarios (${nCm})` : "Comentarios", fn: () => openComments(id) }] : []),
       ...(st.edit ? [
         { label: "Copiar", fn: () => { select(id); copySel(); } },
@@ -2641,6 +3427,15 @@ export async function render(mount, ctx) {
     openExprStudio({
       host: studioHost, appId: ctx.appId, kind, mode: "expr", initial, fields: st.fields,
       onApply: async (expr, resolved, format) => { closeModal(); await onOk(expr, resolved, format); },
+    });
+  }
+
+  /** fx de Título / Subtítulo / Nota: editor de expresiones en modo texto (se prueba con evalText). */
+  function openTextExpression(title, initial, onOk) {
+    openExprStudio({
+      host: studioHost, appId: ctx.appId, kind: "measure", mode: "text", title, initial, fields: st.fields,
+      evalText: (expr) => evalText(expr, { strict: true }),
+      onApply: async (expr) => { closeModal(); await onOk(expr); },
     });
   }
 
@@ -2821,8 +3616,8 @@ export async function render(mount, ctx) {
       <span class="ho-sel-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/></svg>Filtros</span>
       <div class="ho-sel-chips">
         ${entries.length ? entries.map(([f, v]) => `
-          <span class="ho-sel-chip" data-sel-open="${esc(f)}" role="button" tabindex="0" aria-haspopup="listbox" title="${esc(f)}: ${esc(v.map(fmt).join(", "))} · clic para cambiar la selección"><span class="ho-sel-field">${esc(f)}</span><span class="ho-sel-vals">${esc(v.length > 2 ? `${v.length} valores` : v.map(fmt).join(", "))}</span>
-            <button data-sel-clear="${esc(f)}" title="Quitar este filtro" aria-label="Quitar filtro ${esc(f)}">✕</button></span>`).join("") : `<span class="ho-sel-none">Sin filtros: haz clic en un gráfico o en un filtro para explorar.</span>`}
+          <span class="ho-sel-chip" data-sel-open="${esc(f)}" role="button" tabindex="0" aria-haspopup="listbox" title="${esc(fieldLabel(f))}: ${esc(v.map(fmt).join(", "))} · clic para cambiar la selección"><span class="ho-sel-field">${esc(fieldLabel(f))}</span><span class="ho-sel-vals">${esc(v.length > 2 ? `${v.length} valores` : v.map(fmt).join(", "))}</span>
+            <button data-sel-clear="${esc(f)}" title="Quitar este filtro" aria-label="Quitar filtro ${esc(fieldLabel(f))}">✕</button></span>`).join("") : `<span class="ho-sel-none">Sin filtros: haz clic en un gráfico o en un filtro para explorar.</span>`}
       </div>
       <div class="ho-sel-hist">
         <button class="ho-sel-ico" data-sel="back" ${st.selBack.length ? "" : "disabled"} title="Deshacer filtro">↶</button>
@@ -2871,9 +3666,9 @@ export async function render(mount, ctx) {
     el.className = "ho-selpop";
     el.setAttribute("role", "listbox");
     el.innerHTML = `
-      <div class="ho-selpop-head"><span class="ho-selpop-title">${esc(field)}</span>
+      <div class="ho-selpop-head"><span class="ho-selpop-title">${esc(fieldLabel(field))}</span>
         <button class="ho-selpop-x" data-pop="clear" title="Quitar este filtro">Quitar</button></div>
-      <input class="ho-selpop-search" placeholder="Buscar" aria-label="Buscar en ${esc(field)}" />
+      <input class="ho-selpop-search" placeholder="Buscar" aria-label="Buscar en ${esc(fieldLabel(field))}" />
       <div class="ho-selpop-list"><div class="ho-selpop-empty">Cargando…</div></div>`;
     document.body.appendChild(el);
     const r = anchor.getBoundingClientRect();
@@ -3059,7 +3854,7 @@ export async function render(mount, ctx) {
   /* ======================================================================
      Carga inicial (al final: todas las funciones y constantes ya existen)
      ====================================================================== */
-  await Promise.all([loadFields(), loadMasters()]);
+  await Promise.all([loadFields(), loadMasters(), loadVariables()]);
   try { st.sheets = await api.listSheets(ctx.appId); } catch (e) { st.sheets = []; status(`No se pudieron cargar las hojas: ${e.message}`, true); }
   // ?sheet=<id> (p. ej. al venir de "Asociar a" en Experimentos de ML) gana sobre la última abierta.
   const wanted = ctx.sheetId || new URLSearchParams(location.search).get("sheet");

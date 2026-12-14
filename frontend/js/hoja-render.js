@@ -4,6 +4,7 @@
 
 import { PALETTE, themeColor, paletteOf } from "./chart-types.js";
 import { formatValue } from "./num-format.js";
+import { subst, substDeep } from "./hoja-vars.js";
 
 const NF = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
 export const fmt = (v) =>
@@ -76,7 +77,7 @@ export function buildQuery(def, props, resolve, selections) {
       if (!r) return null;
       const spec = { table: r.table, field: r.field, agg: r.agg || "sum", label: m.label || r.label || r.field };
       // Medida compuesta (aritmética entre agregaciones, Count DISTINCT…): el motor necesita la fórmula y sus partes.
-      if (r.formula && r.parts) { spec.formula = r.formula; spec.parts = r.parts; }
+      if (r.formula && r.parts) { spec.formula = substDeep(r.formula); spec.parts = substDeep(r.parts); } // $(variable)
       return spec;
     })
     .filter(Boolean);
@@ -114,6 +115,8 @@ function shape(result) {
 export function applySortLimit(result, props) {
   const { labels, series } = shape(result);
   let idx = labels.map((_, i) => i);
+  // «Incluir valores cero» desactivado: se ocultan las dimensiones cuyas medidas son todas 0 o nulas.
+  if (props.addons?.includeZero === false) idx = idx.filter((i) => series.some((s) => Number(s.values[i]) !== 0 && s.values[i] != null));
   const { by, dir } = props.sort || {};
   const sign = dir === "desc" ? -1 : 1;
   if (by === "dim") {
@@ -126,6 +129,13 @@ export function applySortLimit(result, props) {
     idx.sort((a, b) => sign * ((series[0].values[a] ?? 0) - (series[0].values[b] ?? 0)));
   } else if (by === "auto" && props._autoSortMeasure) {
     idx.sort((a, b) => (series[0].values[b] ?? 0) - (series[0].values[a] ?? 0));
+  } else if ((!by || by === "auto") && labels.length > 1) {
+    // Sin orden elegido, como en Qlik: una dimensión de fechas (AAAA-MM-DD…) o de números va en orden ascendente
+    // (antes quedaba en el orden de carga y la línea de tiempo saltaba de un mes a otro).
+    const iso = labels.every((l) => l == null || /^\d{4}-\d{2}(-\d{2})?/.test(String(l)));
+    const num = !iso && labels.every((l) => l == null || (String(l).trim() !== "" && Number.isFinite(Number(l))));
+    if (iso) idx.sort((a, b) => String(labels[a] ?? "").localeCompare(String(labels[b] ?? "")));
+    else if (num) idx.sort((a, b) => Number(labels[a]) - Number(labels[b]));
   }
   const limit = Number(props.addons?.limit) || 0;
   if (limit > 0) idx = idx.slice(0, limit);
@@ -138,7 +148,7 @@ export function applySortLimit(result, props) {
 /* --------------------------------------------------------------------------
    Plugin de líneas de referencia (Módulos adicionales)
    -------------------------------------------------------------------------- */
-function refLinesPlugin(lines, horizontal) {
+function refLinesPlugin(lines, horizontal, measureFmt) {
   return {
     id: "dsRefLines",
     afterDatasetsDraw(chart) {
@@ -146,6 +156,7 @@ function refLinesPlugin(lines, horizontal) {
       const { ctx, chartArea } = chart;
       const scale = horizontal ? chart.scales.x : chart.scales.y;
       if (!scale) return;
+      chart._dsRefBoxes = [];   // cajas de texto de las líneas: las etiquetas de valor de las barras las esquivan
       lines.forEach((l) => {
         const v = Number(l.value);
         if (!Number.isFinite(v)) return;
@@ -160,10 +171,73 @@ function refLinesPlugin(lines, horizontal) {
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = l.color || "#c0392b";
-        ctx.font = "11px Segoe UI, sans-serif";
-        const text = `${l.label ? l.label + ": " : ""}${fmt(v)}`;
-        if (horizontal) ctx.fillText(text, pos + 4, chartArea.top + 12);
-        else ctx.fillText(text, chartArea.right - ctx.measureText(text).width - 4, pos - 4);
+        ctx.font = "600 11px Segoe UI, sans-serif";
+        // «Mostrar»: etiqueta, valor o ambos (por defecto, ambos). Sin etiqueta escrita se cae al valor.
+        const show = l.show === "label" || l.show === "value" ? l.show : "both";
+        const valTxt = fmtShort(v, measureFmt);
+        const parts = [];
+        if (show !== "value" && l.label) parts.push(l.label);
+        if (show !== "label" || !l.label) parts.push(valTxt);
+        const text = parts.join(": ");
+        const w = ctx.measureText(text).width, h = 13;
+        const box = horizontal
+          ? { x: pos + 4, y: chartArea.top + 2, w, h }
+          : { x: chartArea.right - w - 6, y: pos - h - 3, w, h };
+        // Sobre el borde superior no cabe: se pone debajo de la línea.
+        if (box.y < chartArea.top) box.y = pos + 3;
+        const dark = document.documentElement.getAttribute("data-theme") === "dark";
+        ctx.fillStyle = dark ? "rgba(11,16,34,.85)" : "rgba(255,255,255,.88)";
+        ctx.fillRect(box.x - 2, box.y - 1, box.w + 4, box.h + 2);
+        ctx.fillStyle = l.color || "#c0392b";
+        ctx.textBaseline = "top";
+        ctx.fillText(text, box.x, box.y);
+        chart._dsRefBoxes.push({ x: box.x - 2, y: box.y - 1, w: box.w + 4, h: box.h + 2 });
+        ctx.restore();
+      });
+    },
+  };
+}
+
+/** Líneas de referencia por dimensión (sobre la categoría con ese valor) y formas (banda/rectángulo sobre un rango de valores). */
+function shapesPlugin(addons, horizontal) {
+  return {
+    id: "dsShapes",
+    beforeDatasetsDraw(chart) {
+      const shapes = addons?.shapes || [];
+      const vs = horizontal ? chart.scales.x : chart.scales.y;
+      if (!shapes.length || !vs) return;
+      const { ctx, chartArea: a } = chart;
+      shapes.forEach((s) => {
+        const from = Number(s.from), to = Number(s.to);
+        if (!Number.isFinite(from) || !Number.isFinite(to) || from === to) return;
+        const p1 = vs.getPixelForValue(Math.min(from, to)), p2 = vs.getPixelForValue(Math.max(from, to));
+        const x = horizontal ? Math.min(p1, p2) : a.left, y = horizontal ? a.top : Math.min(p1, p2);
+        const w = horizontal ? Math.abs(p2 - p1) : a.right - a.left, h = horizontal ? a.bottom - a.top : Math.abs(p2 - p1);
+        ctx.save();
+        ctx.fillStyle = s.color || "#d9bf6f";
+        if (s.kind === "rect") { ctx.strokeStyle = s.color || "#d9bf6f"; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w, h); ctx.globalAlpha = 0.12; }
+        else ctx.globalAlpha = 0.28;
+        ctx.fillRect(x, y, w, h);
+        ctx.restore();
+      });
+    },
+    afterDatasetsDraw(chart) {
+      const lines = addons?.dimRefLines || [];
+      const cs = horizontal ? chart.scales.y : chart.scales.x;
+      if (!lines.length || !cs) return;
+      const { ctx, chartArea: a } = chart;
+      const labels = chart.data.labels || [];
+      lines.forEach((l) => {
+        const i = labels.findIndex((x) => String(x) === String(l.value));
+        if (i < 0) return;
+        const pos = cs.getPixelForValue(i);
+        ctx.save();
+        ctx.strokeStyle = l.color || "#1f5fbf"; ctx.fillStyle = l.color || "#1f5fbf";
+        ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.beginPath();
+        if (horizontal) { ctx.moveTo(a.left, pos); ctx.lineTo(a.right, pos); } else { ctx.moveTo(pos, a.top); ctx.lineTo(pos, a.bottom); }
+        ctx.stroke(); ctx.setLineDash([]); ctx.font = "11px Segoe UI, sans-serif";
+        const text = l.label || String(l.value);
+        if (horizontal) ctx.fillText(text, a.right - ctx.measureText(text).width - 4, pos - 4); else ctx.fillText(text, pos + 4, a.top + 12);
         ctx.restore();
       });
     },
@@ -227,7 +301,8 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
   } else if (def.type === "pie") {
     datasets = [{
       data: data.series[0].values,
-      backgroundColor: data.labels.map((_, i) => withAlpha(dimColor(i), dim(i))),
+      // Por defecto, por dimensión (como en Qlik); «Un solo color» (byDimension === false) pinta todos los sectores igual.
+      backgroundColor: data.labels.map((_, i) => withAlpha(look.byDimension === false ? themeColor(look.color) : dimColor(i), dim(i))),
       borderColor: "#fff",
       borderWidth: 1,
     }];
@@ -285,24 +360,32 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
   const mF = (i) => props.measures?.[i]?.fmt;
   const valTick = (v) => (typeof v === "number" ? fmtShort(v, mF(0)) : v);
   // Eje de categorías: sin girar el texto; Chart.js salta etiquetas cuando no caben.
-  const catTicks = { autoSkip: true, autoSkipPadding: 12, maxRotation: 0, minRotation: 0 };
+  // autoSkipPadding 20: con 12 las fechas largas (AAAA-MM-DD) quedaban pegadas sin espacio entre ellas.
+  const catTicks = { autoSkip: true, autoSkipPadding: 20, maxRotation: 0, minRotation: 0 };
   if (def.type === "radar") {
     return _finishChart(canvas, { type: "radar", data: { labels: viewLabels, datasets },
       options: { responsive: true, maintainAspectRatio: false,
         plugins: { legend: { display: showLegend, labels: { boxWidth: 10, font: fnt(legFs), color: tx.leg } } },
         scales: { r: { ticks: { font: fnt(axFs - 1), color: tx.ax }, pointLabels: { font: fnt(axFs), color: tx.ax } } } } });
   }
+  // Rango del eje de valores (Eje Y → Rango): mínimo y máximo personalizados.
+  const valueRange = {};
+  if (look.yMin !== undefined && look.yMin !== "" && Number.isFinite(Number(look.yMin))) { valueRange.min = Number(look.yMin); valueRange.beginAtZero = false; }
+  if (look.yMax !== undefined && look.yMax !== "" && Number.isFinite(Number(look.yMax))) valueRange.max = Number(look.yMax);
   const axisScales = def.axes
     ? {
         x: {
           stacked: look.barMode === "stacked",
           ticks: { display: look.xLabels !== false, font: fnt(axFs), color: tx.ax, ...(horizontal ? { callback: valTick, maxTicksLimit: 6 } : catTicks) },
           title: { display: !!look.xTitle, text: look.xTitle, font: fnt(axTitleFs), color: tx.axTitle },
-          grid: { display: false },
+          grid: { display: look.xGrid === true },
+          ...(horizontal ? valueRange : {}),
         },
         y: {
           stacked: look.barMode === "stacked",
           beginAtZero: true,
+          grid: { display: look.yGrid !== false },
+          ...(!horizontal ? valueRange : {}),
           ticks: { display: look.yLabels !== false, font: fnt(axFs), color: tx.ax, ...(!horizontal ? { callback: valTick, maxTicksLimit: 6 } : { autoSkip: true }) },
           title: { display: !!look.yTitle, text: look.yTitle, font: fnt(axTitleFs), color: tx.axTitle },
         },
@@ -353,7 +436,8 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
       },
     },
     plugins: [
-      refLinesPlugin(props.addons?.refLines, horizontal),
+      refLinesPlugin(props.addons?.refLines, horizontal, props.measures?.[0]?.fmt),
+      shapesPlugin(props.addons, horizontal),
       trendPlugin(props.measures, horizontal),
       valueLabelsPlugin(look.valueLabels && !isLineArea(def, look), props.measures, vl),
     ],
@@ -424,13 +508,14 @@ function valueLabelsPlugin(on, measures, vl = {}) {
       const { ctx } = chart;
       const area = chart.chartArea || { top: 0, bottom: 0, left: 0, right: 0 };
       const horiz = chart.options.indexAxis === "y";
-      const drawn = [];   // cajas ya pintadas: una etiqueta que pisa a otra no se dibuja
+      const drawn = [...(chart._dsRefBoxes || [])];   // cajas ya pintadas (incluidas las de líneas de referencia): una etiqueta que pisa a otra no se dibuja
       const fits = (b) => !drawn.some((d) => b.x < d.x + d.w && b.x + b.w > d.x && b.y < d.y + d.h && b.y + b.h > d.y);
       chart.data.datasets.forEach((ds, si) => {
         const meta = chart.getDatasetMeta(si);
         if (!meta || meta.hidden) return;
         const mode = measures?.[si]?.fmt;
-        const label = (x) => fmtShort(x, mode);
+        // Dispersión: cada punto es {x, y, label}; como en Qlik, la etiqueta es el valor de la dimensión (burbuja).
+        const label = (x) => (x && typeof x === "object" ? String(x.label ?? fmtShort(x.y, mode)) : fmtShort(x, mode));
         ctx.save();
         // El color se lee en cada pintado: al cambiar de tema, theme.js repinta y las etiquetas lo siguen.
         const dark = document.documentElement.getAttribute("data-theme") === "dark";
@@ -491,6 +576,11 @@ function valueLabelsPlugin(on, measures, vl = {}) {
               if (!fits(box)) return;
             }
             drawn.push(box);
+          }
+          // Dentro de una barra (p. ej. desplazada por la etiqueta de una línea de referencia): texto blanco sin halo.
+          if (meta.type === "bar" && !horiz && y > el.y && el.base > y && !vl.color) {
+            ctx.save(); ctx.fillStyle = "#fff"; ctx.fillText(txt, x, y); ctx.restore();
+            return;
           }
           ctx.strokeText(txt, x, y);
           ctx.fillText(txt, x, y);
@@ -577,7 +667,8 @@ export function renderFilterPane(host, lists, { onToggle, interactive }) {
   host.innerHTML = `<div class="ho-fp">${lists.map((l, li) => `
     <div class="ho-fp-list" data-li="${li}">
       <div class="ho-fp-head">
-        <span class="ho-fp-title">${esc(l.label)}</span>
+        <span class="ho-fp-title" title="${esc(l.label)}">${esc(l.label)}</span>
+        <span class="ho-fp-count">${(() => { const n = (l.values || []).filter((v) => v.state === "selected").length; return n ? `${n} sel.` : ""; })()}</span>
         <input class="ho-fp-search" placeholder="Buscar" aria-label="Buscar en ${esc(l.label)}" />
       </div>
       <div class="ho-fp-values">
@@ -596,18 +687,51 @@ export function renderFilterPane(host, lists, { onToggle, interactive }) {
       });
     });
     search.addEventListener("mousedown", (e) => e.stopPropagation());
+    // En modo compacto, el encabezado despliega/oculta la lista (como en Qlik con poco ancho).
+    listEl.querySelector(".ho-fp-head").addEventListener("click", (e) => {
+      if (!root.classList.contains("compact") || e.target.closest(".ho-fp-search")) return;
+      const open = !listEl.classList.contains("open");
+      root.querySelectorAll(".ho-fp-list.open").forEach((x) => x.classList.remove("open"));
+      listEl.classList.toggle("open", open);
+    });
     if (!interactive) return;
     listEl.querySelectorAll(".ho-fp-val").forEach((el) =>
       el.addEventListener("click", () => onToggle(l.field, l.values[Number(el.dataset.vi)].value)));
   });
-  return null;
+
+  // Ancho reducido: con varias listas se colapsan a encabezados desplegables (una abierta a la vez) y los valores
+  // largos se ajustan en varias líneas en vez de cortarse («Cen…»). El texto completo sigue en el tooltip.
+  const root = host.querySelector(".ho-fp");
+  const apply = () => {
+    const w = host.clientWidth, n = lists.length;
+    const narrow = w / n < 210;
+    root.classList.toggle("wrap", narrow || w < 260);
+    const compact = narrow && n > 1;
+    if (compact !== root.classList.contains("compact")) {
+      root.classList.toggle("compact", compact);
+      if (compact && !root.querySelector(".ho-fp-list.open")) root.querySelector(".ho-fp-list")?.classList.add("open");
+    }
+  };
+  apply();
+  let ro = null;
+  if (typeof ResizeObserver !== "undefined") { ro = new ResizeObserver(apply); ro.observe(host); }
+  return () => ro?.disconnect();
 }
 
 /* --------------------------------------------------------------------------
    Texto
    -------------------------------------------------------------------------- */
 export function renderText(host, props) {
-  host.innerHTML = `<div class="ho-text" style="text-align:${esc(props.look?.textAlign || "left")};">${esc(props.text || "").replace(/\n/g, "<br>")}</div>`;
+  const d = props.dash || {};
+  const css = [`text-align:${esc(props.look?.textAlign || "left")}`];
+  if (Number(d.fontSize) > 0) css.push(`font-size:${Number(d.fontSize)}px`);
+  if (d.bold) css.push("font-weight:700");
+  if (d.italic) css.push("font-style:italic");
+  if (d.color) css.push(`color:${esc(d.color)}`);
+  const txt = String(props.text ?? "");
+  host.innerHTML = txt.trim()
+    ? `<div class="ho-text" style="${css.join(";")}">${esc(subst(txt)).replace(/\n/g, "<br>")}</div>`
+    : `<div class="ho-placeholder"><strong>Texto vacío</strong><span>Escribe el texto en Propiedades › Aspecto › General. Puedes usar $(variable).</span></div>`;
   return null;
 }
 
@@ -620,6 +744,13 @@ export function renderText(host, props) {
 import { PALETTE as _PAL } from "./chart-types.js";
 
 function _c(i) { return _PAL[i % _PAL.length]; }
+/** Colores de bloques y embudo según Aspecto → Colores: por dimensión con la paleta elegida (por defecto) o un solo color. */
+function _cOf(props) {
+  const look = props?.look || {};
+  if (look.byDimension === false) { const c = themeColor(look.color); return () => c; }
+  const pal = paletteOf(look.palette);
+  return (i) => pal[i % pal.length];
+}
 
 /**
  * Squarified treemap: reparte áreas (ya escaladas a w·h, ordenadas de mayor a menor) en el rectángulo
@@ -667,10 +798,11 @@ export function renderTreemap(host, props, result) {
   const pctTxt = (p) => `${p.toLocaleString("es-CO", { maximumFractionDigits: 1 })} %`;
   // Treemap «squarified» (Bruls et al.): el área de cada bloque es proporcional a su valor, en % del contenedor.
   const rects = squarify(items.map((it) => it.v / total * 10000), 0, 0, 100, 100);
+  const col = _cOf(props);
   box.innerHTML = items.map((it, k) => {
     const pct = (it.v / total) * 100, r = rects[k];
     const small = r.w < 9 || r.h < 9;
-    return `<div class="ho-tm-cell" style="position:absolute;left:${r.x}%;top:${r.y}%;width:${r.w}%;height:${r.h}%;box-sizing:border-box;border:1px solid rgba(255,255,255,.65);background:${_c(it.i)}" title="${esc(it.l)}: ${esc(show(it.v))} (${pctTxt(pct)})">
+    return `<div class="ho-tm-cell" style="position:absolute;left:${r.x}%;top:${r.y}%;width:${r.w}%;height:${r.h}%;box-sizing:border-box;border:1px solid rgba(255,255,255,.65);background:${col(it.i)}" title="${esc(it.l)}: ${esc(show(it.v))} (${pctTxt(pct)})">
       ${small ? "" : `<span>${esc(it.l)}</span><small>${props.look?.valueLabels !== false ? `${esc(show(it.v))} · ${pctTxt(pct)}` : pctTxt(pct)}</small>`}</div>`;
   }).join("");
   return null;
@@ -680,11 +812,13 @@ export function renderTreemap(host, props, result) {
 export function renderHeatmap(host, matrix) {
   // matrix: {xs, ys, grid: {`y|x`: value}, max}
   const { xs, ys, grid, max } = matrix;
+  // Aspecto → Color del objeto: la intensidad de cada celda es ese color con más o menos opacidad (antes, verde fijo).
+  const base = matrix.color ? themeColor(matrix.color) : "#0a8f3c";
   host.innerHTML = `<div class="ho-heatmap"><table><thead><tr><th></th>${xs.map((x) => `<th>${esc(x)}</th>`).join("")}</tr></thead>
     <tbody>${ys.map((y) => `<tr><th>${esc(y)}</th>${xs.map((x) => {
       const v = grid[`${y}|${x}`];
       const a = v == null ? 0 : 0.15 + 0.85 * (v / (max || 1));
-      return `<td style="background:rgba(10,143,60,${v == null ? 0 : a})" title="${esc(y)} · ${esc(x)}: ${fmt(v)}">${v == null ? "" : fmt(v)}</td>`;
+      return `<td style="background:${v == null ? "transparent" : withAlpha(base, a)}" title="${esc(y)} · ${esc(x)}: ${fmt(v)}">${v == null ? "" : fmt(v)}</td>`;
     }).join("")}</tr>`).join("")}</tbody></table></div>`;
   return null;
 }
@@ -694,42 +828,226 @@ export function renderFunnel(host, props, result) {
   const d = applySortLimit(result, props);
   const vals = d.series[0].values.map((v) => Number(v) || 0);
   const max = Math.max(...vals, 1);
+  const col = _cOf(props);
   host.innerHTML = `<div class="ho-funnel">${d.labels.map((l, i) => `
     <div class="ho-funnel-row"><span class="ho-funnel-label">${esc(l)}</span>
-      <span class="ho-funnel-bar" style="width:${(vals[i] / max) * 100}%; background:${_c(i)}">${props.look?.valueLabels !== false ? fmt(vals[i]) : ""}</span></div>`).join("")}</div>`;
+      <span class="ho-funnel-bar" style="width:${(vals[i] / max) * 100}%; background:${col(i)}">${props.look?.valueLabels !== false ? esc(fmtAs(vals[i], props.measures?.[0]?.fmt)) : ""}</span></div>`).join("")}</div>`;
   return null;
 }
 
 /* --- Waterfall / cascada --- */
-export function renderWaterfall(host, props, result) {
-  const d = applySortLimit(result, props);
-  const vals = d.series[0].values.map((v) => Number(v) || 0);
-  let run = 0;
-  const steps = vals.map((v, i) => { const start = run; run += v; return { l: d.labels[i], v, start, end: run }; });
-  const lo = Math.min(0, ...steps.map((s) => Math.min(s.start, s.end)));
-  const hi = Math.max(0, ...steps.map((s) => Math.max(s.start, s.end)));
+/** Marcas «redondas» del eje de valores entre lo y hi (≈ n marcas). */
+function niceTicks(lo, hi, n = 5) {
   const span = (hi - lo) || 1;
-  host.innerHTML = `<div class="ho-waterfall">${steps.map((s) => {
-    const bottom = ((Math.min(s.start, s.end) - lo) / span) * 100;
-    const h = (Math.abs(s.v) / span) * 100;
-    return `<div class="ho-wf-col"><div class="ho-wf-bar ${s.v >= 0 ? "up" : "down"}" style="bottom:${bottom}%; height:${h}%" title="${esc(s.l)}: ${fmt(s.v)}"></div><span>${esc(s.l)}</span></div>`;
-  }).join("")}</div>`;
-  return null;
+  const raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || mag * 10;
+  const out = [];
+  const top = Math.ceil(hi / step - 1e-9) * step;   // la última marca cubre el valor más alto
+  for (let t = Math.floor(lo / step) * step; t <= top + step * 0.001; t += step) out.push(Math.abs(t) < step * 1e-9 ? 0 : t);
+  return out;
+}
+
+/**
+ * Cascada (Waterfall de Qlik): cada paso de la dimensión suma o resta al acumulado; con «Subtotales» se intercala
+ * una barra con el acumulado tras los pasos indicados y, con «Total», una barra final. Dibuja ejes, rejilla,
+ * etiquetas de valor y conectores en SVG; sube/baja/total tienen color propio (look.wfUp / wfDown / wfTotalColor).
+ */
+export function renderWaterfall(host, props, result, { onSelect, selectedValues = [] } = {}) {
+  const d = applySortLimit(result, props);
+  const look = props.look || {};
+  const mf = props.measures?.[0]?.fmt;
+  const cUp = themeColor(look.wfUp || "#3d9a6b"), cDown = themeColor(look.wfDown || "#c0504d");
+  const cTot = themeColor(look.wfTotalColor || look.color || "#0f2a52");
+  const subSet = new Set(String(look.wfSubtotals || "").split(",").map((s) => s.trim()).filter(Boolean));
+  const bars = [];
+  let run = 0;
+  d.series[0].values.forEach((raw, i) => {
+    const v = Number(raw) || 0, start = run; run += v;
+    bars.push({ l: String(d.labels[i]), key: d.labels[i], v, start, end: run, kind: v >= 0 ? "up" : "down" });
+    if (subSet.has(String(d.labels[i])) && i < d.labels.length - 1) bars.push({ l: `Subtotal ${d.labels[i]}`, v: run, start: 0, end: run, kind: "sub" });
+  });
+  if (look.wfTotal !== false && bars.length) bars.push({ l: "Total", v: run, start: 0, end: run, kind: "total" });
+  if (!bars.length) { host.innerHTML = `<div class="ho-obj-msg">Sin datos.</div>`; return null; }
+
+  const draw = () => {
+    const W = Math.max(160, host.clientWidth), H = Math.max(120, host.clientHeight);
+    const fs = { small: 10, large: 13 }[look.fontSize] || 11;
+    const lo0 = Math.min(0, ...bars.map((b) => Math.min(b.start, b.end))), hi0 = Math.max(0, ...bars.map((b) => Math.max(b.start, b.end)));
+    const ticks = niceTicks(lo0, hi0, H < 220 ? 3 : 5);
+    const lo = Math.min(lo0, ticks[0]), hi = Math.max(hi0, ticks[ticks.length - 1]);
+    const tickTxt = ticks.map((t) => fmtShort(t, mf));
+    const padL = Math.min(110, Math.max(36, Math.max(...tickTxt.map((t) => t.length)) * (fs * 0.62) + 12)) + (look.yTitle ? 16 : 0);
+    const slot0 = (W - padL - 8) / bars.length;
+    const rotate = slot0 < Math.max(...bars.map((b) => b.l.length)) * fs * 0.58 && slot0 < 90;
+    const maxLab = Math.max(...bars.map((b) => b.l.length));
+    const padB = (rotate ? Math.min(70, 14 + maxLab * fs * 0.42) : 22) + (look.xTitle ? 16 : 0);
+    const padT = 16, x0 = padL, x1 = W - 8, y0 = padT, y1 = H - padB;
+    const slot = (x1 - x0) / bars.length, bw = Math.min(64, slot * 0.7);
+    const Y = (v) => y1 - ((v - lo) / ((hi - lo) || 1)) * (y1 - y0);
+    const showVals = look.valueLabels !== false;
+    const dark = document.documentElement.getAttribute("data-theme") === "dark";
+    const ink = look.axisLabelColor || (dark ? "#cbd5e1" : "#475569"), grid = dark ? "rgba(148,163,184,.22)" : "#e5e7eb";
+    const font = `font-size:${Number(look.axisLabelSize) || fs}px;${look.fontFamily && look.fontFamily !== "auto" ? `font-family:${esc(look.fontFamily)};` : ""}`;
+    const colOf = (b) => (b.kind === "up" ? cUp : b.kind === "down" ? cDown : cTot);
+    const rows = [];
+    ticks.forEach((t, k) => rows.push(`<line x1="${x0}" x2="${x1}" y1="${Y(t)}" y2="${Y(t)}" stroke="${t === 0 ? ink : grid}" stroke-width="${t === 0 ? 1 : 1}" ${t === 0 ? "" : 'stroke-dasharray="0"'}/>
+      <text x="${x0 - 6}" y="${Y(t) + 3.5}" text-anchor="end" fill="${ink}" style="${font}">${esc(tickTxt[k])}</text>`));
+    bars.forEach((b, i) => {
+      const cx = x0 + slot * i + slot / 2, top = Y(Math.max(b.start, b.end)), bot = Y(Math.min(b.start, b.end));
+      const h = Math.max(1, bot - top);
+      const next = bars[i + 1];
+      const dim = selectedValues.length && b.key !== undefined && !selectedValues.includes(b.key) ? ' opacity=".35"' : "";
+      const tip = `${b.l}: ${fmtAs(b.kind === "up" || b.kind === "down" ? b.v : b.end, mf)}${b.kind === "up" || b.kind === "down" ? ` (acumulado ${fmtAs(b.end, mf)})` : ""}`;
+      rows.push(`<g class="ho-wf-bar ${b.kind}" data-i="${i}"${dim} style="${onSelect && b.key !== undefined ? "cursor:pointer" : ""}"><title>${esc(tip)}</title>
+        <rect x="${cx - bw / 2}" y="${top}" width="${bw}" height="${h}" rx="2" fill="${colOf(b)}"/></g>`);
+      if (next) rows.push(`<line x1="${cx + bw / 2}" x2="${x0 + slot * (i + 1) + slot / 2 - Math.min(64, slot * 0.7) / 2}" y1="${Y(b.end)}" y2="${Y(b.end)}" stroke="${ink}" stroke-opacity=".55" stroke-dasharray="3 3"/>`);
+      if (showVals) {
+        const txt = (b.kind === "down" ? "" : b.kind === "up" ? "+" : "") + fmtShort(b.kind === "sub" || b.kind === "total" ? b.end : b.v, mf);
+        // Subidas y totales encima de la barra, bajadas debajo; sin sitio fuera, dentro de la barra en blanco.
+        const vfs = Number(look.valueLabelSize) || fs;
+        let ty = b.kind === "down" ? bot + vfs + 2 : top - 4, fill = look.valueLabelColor || ink;
+        if ((b.kind !== "down" && ty - vfs < 0) || (b.kind === "down" && ty > y1 - 1)) {
+          ty = b.kind === "down" ? bot - 4 : top + vfs + 2;
+          if (h > vfs + 4) fill = "#fff";
+        }
+        rows.push(`<text x="${cx}" y="${ty}" text-anchor="middle" fill="${fill}" style="font-size:${vfs}px;font-weight:600">${esc(txt)}</text>`);
+      }
+      const lab = b.l.length > 18 && !rotate ? `${b.l.slice(0, 17)}…` : b.l;
+      rows.push(rotate
+        ? `<text transform="translate(${cx + 3},${y1 + 10}) rotate(-40)" text-anchor="end" fill="${ink}" style="${font}"><title>${esc(b.l)}</title>${esc(b.l.length > 22 ? `${b.l.slice(0, 21)}…` : b.l)}</text>`
+        : `<text x="${cx}" y="${y1 + 14}" text-anchor="middle" fill="${ink}" style="${font}"><title>${esc(b.l)}</title>${esc(lab)}</text>`);
+    });
+    if (look.xTitle) rows.push(`<text x="${(x0 + x1) / 2}" y="${H - 4}" text-anchor="middle" fill="${look.axisTitleColor || ink}" style="font-size:${Number(look.axisTitleSize) || fs + 1}px;font-weight:600">${esc(look.xTitle)}</text>`);
+    if (look.yTitle) rows.push(`<text transform="translate(11,${(y0 + y1) / 2}) rotate(-90)" text-anchor="middle" fill="${look.axisTitleColor || ink}" style="font-size:${Number(look.axisTitleSize) || fs + 1}px;font-weight:600">${esc(look.yTitle)}</text>`);
+    host.innerHTML = `<div class="ho-waterfall"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Gráfico en cascada">${rows.join("")}</svg></div>`;
+    if (onSelect) host.querySelectorAll(".ho-wf-bar").forEach((g) => g.addEventListener("click", () => {
+      const b = bars[Number(g.dataset.i)];
+      if (b && b.key !== undefined) onSelect(b.key);
+    }));
+  };
+  draw();
+  let ro = null, lastW = host.clientWidth, lastH = host.clientHeight;
+  if (typeof ResizeObserver !== "undefined") {
+    ro = new ResizeObserver(() => { if (host.clientWidth !== lastW || host.clientHeight !== lastH) { lastW = host.clientWidth; lastH = host.clientHeight; draw(); } });
+    ro.observe(host);
+  }
+  return () => ro?.disconnect();
+}
+
+/**
+ * Mekko / Marimekko (Qlik): columnas de ANCHO VARIABLE (proporcional a la medida de ancho, o al total de la columna)
+ * y cada columna apilada al 100 % por la segunda dimensión.
+ * data = {cols: [{label, key, width, segs: [{name, v}]}], segNames: [...], widthLabel, valueLabel}
+ */
+export function renderMekko(host, props, data, { onSelect, selectedValues = [] } = {}) {
+  const look = props.look || {};
+  const mf = props.measures?.[0]?.fmt, wf = props.measures?.[1]?.fmt || mf;
+  const pal = paletteOf(look.palette);
+  const single = data.segNames.length <= 1;
+  const segColor = (i) => (single ? themeColor(look.color) : pal[i % pal.length]);
+  const cols = data.cols.filter((c) => c.width > 0);
+  if (!cols.length) { host.innerHTML = `<div class="ho-obj-msg">Sin datos.</div>`; return null; }
+  const totalW = cols.reduce((a, c) => a + c.width, 0) || 1;
+  const showLegend = !single && look.legend !== false;
+
+  const draw = () => {
+    const W = Math.max(200, host.clientWidth), fs = { small: 10, large: 13 }[look.fontSize] || 11;
+    const legH = showLegend ? 24 : 0;
+    const H = Math.max(120, host.clientHeight - legH);
+    const dark = document.documentElement.getAttribute("data-theme") === "dark";
+    const ink = look.axisLabelColor || (dark ? "#cbd5e1" : "#475569");
+    const padL = 38, padR = 8, padT = 8, padB = 34 + (look.xTitle ? 14 : 0);
+    const x0 = padL, x1 = W - padR, y0 = padT, y1 = H - padB, gap = 2;
+    const usable = x1 - x0 - gap * (cols.length - 1);
+    const Y = (pct) => y1 - (pct / 100) * (y1 - y0);
+    const font = `font-size:${Number(look.axisLabelSize) || fs}px;`;
+    const out = [];
+    [0, 25, 50, 75, 100].forEach((t) => out.push(`<line x1="${x0}" x2="${x1}" y1="${Y(t)}" y2="${Y(t)}" stroke="${dark ? "rgba(148,163,184,.2)" : "#e5e7eb"}"/><text x="${x0 - 5}" y="${Y(t) + 3.5}" text-anchor="end" fill="${ink}" style="${font}">${t} %</text>`));
+    let cx = x0;
+    cols.forEach((c) => {
+      const w = Math.max(2, (c.width / totalW) * usable);
+      const sum = c.segs.reduce((a, s) => a + Math.max(0, s.v), 0) || 1;
+      let acc = 0;
+      const dim = selectedValues.length && !selectedValues.includes(c.key) ? ' opacity=".35"' : "";
+      out.push(`<g class="ho-mekko-col" data-key="${esc(c.key)}"${dim} style="${onSelect ? "cursor:pointer" : ""}">`);
+      c.segs.forEach((s) => {
+        const pct = (Math.max(0, s.v) / sum) * 100, top = Y(acc + pct), h = Math.max(0, Y(acc) - top);
+        acc += pct;
+        if (h <= 0) return;
+        const si = data.segNames.indexOf(s.name);
+        const tip = `${c.label}${single ? "" : ` · ${s.name}`}: ${fmtAs(s.v, mf)} (${pct.toLocaleString("es-CO", { maximumFractionDigits: 1 })} % de la columna; ancho ${fmtAs(c.width, wf)})`;
+        out.push(`<rect class="ho-mekko-seg" x="${cx}" y="${top}" width="${w}" height="${h}" fill="${segColor(si < 0 ? 0 : si)}" stroke="${dark ? "#0b1022" : "#fff"}" stroke-width="1"><title>${esc(tip)}</title></rect>`);
+        if (look.valueLabels !== false && w > 38 && h > 15) {
+          out.push(`<text x="${cx + w / 2}" y="${top + h / 2 + 4}" text-anchor="middle" fill="#fff" style="font-size:${Number(look.valueLabelSize) || fs}px;font-weight:600;pointer-events:none">${pct.toLocaleString("es-CO", { maximumFractionDigits: 0 })} %</text>`);
+        }
+      });
+      const maxCh = Math.max(3, Math.floor(w / (fs * 0.58)));
+      const lab = c.label.length > maxCh ? `${c.label.slice(0, Math.max(1, maxCh - 1))}…` : c.label;
+      out.push(`<text x="${cx + w / 2}" y="${y1 + 14}" text-anchor="middle" fill="${ink}" style="${font}"><title>${esc(c.label)}</title>${esc(lab)}</text>`);
+      const share = `${((c.width / totalW) * 100).toLocaleString("es-CO", { maximumFractionDigits: 0 })} %`;
+      if (w > 30) out.push(`<text x="${cx + w / 2}" y="${y1 + 27}" text-anchor="middle" fill="${ink}" fill-opacity=".7" style="font-size:${fs - 1}px">${share}</text>`);
+      out.push(`</g>`);
+      cx += w + gap;
+    });
+    if (look.xTitle) out.push(`<text x="${(x0 + x1) / 2}" y="${H - 3}" text-anchor="middle" fill="${look.axisTitleColor || ink}" style="font-size:${Number(look.axisTitleSize) || fs + 1}px;font-weight:600">${esc(look.xTitle)}</text>`);
+    host.innerHTML = `<div class="ho-mekko"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Gráfico mekko">${out.join("")}</svg>
+      ${showLegend ? `<div class="ho-mekko-legend">${data.segNames.map((n, i) => `<span><i style="background:${segColor(i)}"></i>${esc(n)}</span>`).join("")}</div>` : ""}</div>`;
+    if (onSelect) host.querySelectorAll(".ho-mekko-col").forEach((g) => g.addEventListener("click", () => onSelect(g.dataset.key)));
+  };
+  draw();
+  let ro = null, lw = host.clientWidth, lh = host.clientHeight;
+  if (typeof ResizeObserver !== "undefined") {
+    ro = new ResizeObserver(() => { if (host.clientWidth !== lw || host.clientHeight !== lh) { lw = host.clientWidth; lh = host.clientHeight; draw(); } });
+    ro.observe(host);
+  }
+  return () => ro?.disconnect();
 }
 
 /* --- Boxplot (resumen por grupo calculado por el motor: min/q1/med/q3/max) --- */
 export function renderBoxplot(host, stats) {
-  // stats: [{label, min, q1, med, q3, max}], global {lo, hi}
-  const { items, lo, hi } = stats;
+  // stats: items [{label, count, min, q1, med, q3, max, wl, wh, outliers[]}] (cuartiles reales del servidor), {lo, hi, fmt}
+  const { items, lo, hi, fmt: mode } = stats;
+  if (!items.length) { host.innerHTML = `<div class="ho-obj-msg">Sin datos.</div>`; return null; }
   const span = (hi - lo) || 1;
   const pos = (v) => ((v - lo) / span) * 100;
-  host.innerHTML = `<div class="ho-box">${items.map((b) => `
-    <div class="ho-box-col" title="${esc(b.label)}  min ${fmt(b.min)} · Q1 ${fmt(b.q1)} · mediana ${fmt(b.med)} · Q3 ${fmt(b.q3)} · max ${fmt(b.max)}">
+  const show = (v) => fmtAs(v, mode);
+  // Los bigotes llegan hasta el dato más lejano dentro de 1,5×IQR; lo que queda fuera se dibuja como punto (atípico).
+  host.innerHTML = `<div class="ho-box-wrap"><div class="ho-box-axis"><span>${esc(show(hi))}</span><span>${esc(show(lo))}</span></div>
+    <div class="ho-box">${items.map((b) => {
+      const wl = b.wl ?? b.min, wh = b.wh ?? b.max;
+      return `
+    <div class="ho-box-col" title="${esc(b.label)} (${esc(fmt(b.count))} valores)  min ${esc(show(b.min))} · Q1 ${esc(show(b.q1))} · mediana ${esc(show(b.med))} · Q3 ${esc(show(b.q3))} · max ${esc(show(b.max))}${b.outliers.length ? ` · ${b.outliers.length} atípicos` : ""}">
       <div class="ho-box-plot">
-        <div class="ho-box-whisker" style="bottom:${pos(b.min)}%; height:${pos(b.max) - pos(b.min)}%"></div>
+        <div class="ho-box-whisker" style="bottom:${pos(wl)}%; height:${pos(wh) - pos(wl)}%"></div>
         <div class="ho-box-iqr" style="bottom:${pos(b.q1)}%; height:${Math.max(1, pos(b.q3) - pos(b.q1))}%"></div>
         <div class="ho-box-med" style="bottom:${pos(b.med)}%"></div>
-      </div><span>${esc(b.label)}</span></div>`).join("")}</div>`;
+        ${b.outliers.map((v) => `<div class="ho-box-out" style="bottom:${pos(v)}%" title="${esc(show(v))}"></div>`).join("")}
+      </div><span>${esc(b.label)}</span></div>`;
+    }).join("")}</div></div>`;
+  return null;
+}
+
+/* --- Distribución (como el Distribution plot de Qlik): un punto por valor dentro de cada grupo, sobre un eje común --- */
+export function renderDistribution(host, data) {
+  // data: {groups:[{label, count, min, med, max, points[]}], color, fmt}
+  const { groups, color, fmt: mode } = data;
+  const all = groups.flatMap((g) => g.points);
+  if (!all.length) { host.innerHTML = `<div class="ho-obj-msg">Sin datos.</div>`; return null; }
+  const lo = Math.min(...all), hi = Math.max(...all);
+  const span = (hi - lo) || 1;
+  const pos = (v) => 2 + ((v - lo) / span) * 96;
+  const show = (v) => fmtAs(v, mode);
+  const base = color ? themeColor(color) : "";
+  const style = base ? ` style="--ds-accent:${esc(base)}"` : "";
+  // Jitter vertical determinista (no aleatorio: el dibujo no cambia entre repintados).
+  const jit = (i) => ((i * 37) % 17) / 17;
+  host.innerHTML = `<div class="ho-dist"${style}>${groups.map((g) => `
+    <div class="ho-dist-row" title="${esc(g.label)}: ${esc(fmt(g.count))} valores · min ${esc(show(g.min))} · mediana ${esc(show(g.med))} · max ${esc(show(g.max))}">
+      <span class="ho-dist-label">${esc(g.label)}</span>
+      <div class="ho-dist-track"><div class="ho-dist-med" style="left:${pos(g.med)}%"></div>${g.points.map((v, i) =>
+        `<i class="ho-dist-dot" style="left:${pos(v)}%;top:${12 + jit(i) * 76}%" title="${esc(show(v))}"></i>`).join("")}</div>
+    </div>`).join("")}
+    <div class="ho-dist-axis"><span></span><div><em>${esc(show(lo))}</em><em>${esc(show(hi))}</em></div></div></div>`;
   return null;
 }
 
@@ -752,15 +1070,19 @@ export function renderHistogram(host, values) {
 /* --- Gauge / indicador (escalar) --- */
 export function renderGauge(host, props, scalar) {
   const val = Number(scalar) || 0;
+  const mode = props.measures?.[0]?.fmt;
+  // Una medida en % (ratio 0–1) no debe medirse contra 100: el máximo por defecto es 100 % (=1).
+  const isPct = mode === "percent" || (mode && typeof mode === "object" && mode.type === "percent");
   const min = Number(props.look?.gaugeMin) || 0;
-  const max = Number(props.look?.gaugeMax) || Math.max(val * 1.25, 100);
+  const max = Number(props.look?.gaugeMax) || Math.max(val * 1.25, isPct && Math.abs(val) <= 1.5 ? 1 : 100);
   const frac = Math.max(0, Math.min(1, (val - min) / ((max - min) || 1)));
-  const ang = -90 + frac * 180;
+  // La aguja recorre el arco de izquierda (180°) a derecha (360°), igual que el relleno.
+  const ang = -180 + frac * 180;
   host.innerHTML = `<div class="ho-gauge">
     <svg viewBox="0 0 120 70"><path d="M10 60 A50 50 0 0 1 110 60" fill="none" stroke="#e3e6ea" stroke-width="12"/>
       <path d="M10 60 A50 50 0 0 1 110 60" fill="none" stroke="${esc(props.look?.color || _PAL[0])}" stroke-width="12" stroke-dasharray="${frac * 157} 999"/>
       <line x1="60" y1="60" x2="${60 + 42 * Math.cos((ang) * Math.PI / 180)}" y2="${60 + 42 * Math.sin((ang) * Math.PI / 180)}" stroke="#333" stroke-width="2"/></svg>
-    <div class="ho-gauge-val">${fmt(val)}</div></div>`;
+    <div class="ho-gauge-val">${esc(fmtAs(val, mode))}</div></div>`;
   return null;
 }
 
@@ -772,7 +1094,7 @@ export function renderBullet(host, props, result) {
   host.innerHTML = `<div class="ho-bullet">${d.labels.map((l, i) => `
     <div class="ho-bullet-row"><span class="ho-bullet-label">${esc(l)}</span>
       <div class="ho-bullet-track"><div class="ho-bullet-fill" style="width:${(vals[i] / max) * 100}%; background:${esc(props.look?.color || _PAL[0])}"></div></div>
-      <span class="ho-bullet-val">${fmt(vals[i])}</span></div>`).join("")}</div>`;
+      <span class="ho-bullet-val">${esc(fmtAs(vals[i], props.measures?.[0]?.fmt))}</span></div>`).join("")}</div>`;
   return null;
 }
 
@@ -790,9 +1112,9 @@ export function renderSankey(host, flows) {
 
 /* --- Pivot (2 dims + medida) --- */
 export function renderPivot(host, pivot) {
-  const { rows, cols, grid, rowLabel } = pivot;
+  const { rows, cols, grid, rowLabel, fmt: mode } = pivot;
   host.innerHTML = `<div class="ho-table-wrap"><table class="ho-table"><thead><tr><th>${esc(rowLabel)}</th>${cols.map((c) => `<th class="num">${esc(c)}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map((r) => `<tr><td>${esc(r)}</td>${cols.map((c) => `<td class="num">${fmt(grid[`${r}|${c}`])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    <tbody>${rows.map((r) => `<tr><td>${esc(r)}</td>${cols.map((c) => `<td class="num">${esc(fmtAs(grid[`${r}|${c}`], mode))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   return null;
 }
 
@@ -802,31 +1124,107 @@ export function renderOrg(host, pairs) {
   const children = {};
   const all = new Set();
   pairs.forEach(([node, parent]) => { all.add(node); (children[parent] = children[parent] || []).push(node); });
-  const roots = [...all].filter((n) => !pairs.some(([c]) => c === n && pairs.find(([x, p]) => x === n && p))) ;
-  const top = pairs.filter(([, p]) => !all.has(p) || p == null || p === "").map(([n]) => n);
-  const seedRoots = top.length ? [...new Set(top)] : [...new Set(pairs.map(([, p]) => p))].slice(0, 1);
-  const node = (n, depth) => `<div class="ho-org-node" style="margin-left:${depth * 18}px">${esc(n)}</div>${(children[n] || []).map((c) => node(c, depth + 1)).join("")}`;
+  // Raíces: los padres que no son nodos (p. ej. la región de cada vendedor) y los nodos sin padre.
+  const extParents = [...new Set(pairs.map(([, p]) => p).filter((p) => p != null && p !== "" && !all.has(p)))];
+  const orphans = [...new Set(pairs.filter(([, p]) => p == null || p === "").map(([n]) => n))];
+  const seedRoots = extParents.length || orphans.length ? [...extParents, ...orphans] : [...new Set(pairs.map(([, p]) => p))].slice(0, 1);
+  const node = (n, depth) => `<div class="ho-org-node" style="margin-left:${depth * 18}px">${esc(n)}</div>${depth > 12 ? "" : (children[n] || []).map((c) => node(c, depth + 1)).join("")}`;
   host.innerHTML = `<div class="ho-org">${seedRoots.map((r) => node(r, 0)).join("")}</div>`;
   return null;
 }
 
-/* --- Mapa (sin tiles: lista de ubicaciones con barra proporcional) --- */
-export function renderMap(host, props, result) {
+/* --- Mapa: Leaflet (CDN, como Chart.js) con burbujas por ubicación + leyenda + lista con barras --- */
+let _leafletP = null;
+function loadLeaflet() {
+  if (window.L && window.L.map) return Promise.resolve(window.L);
+  if (_leafletP) return _leafletP;
+  _leafletP = new Promise((resolve, reject) => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet"; css.href = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css";
+    document.head.appendChild(css);
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js";
+    s.onload = () => resolve(window.L);
+    s.onerror = () => { _leafletP = null; reject(new Error("No se pudo cargar la biblioteca del mapa (Leaflet).")); };
+    document.head.appendChild(s);
+  });
+  return _leafletP;
+}
+
+/**
+ * Mapa de burbujas: la dimensión es la ubicación (ciudad o departamento de Colombia, país, o «lat, lng»), el tamaño de
+ * la burbuja es la medida. Las coordenadas salen de la tabla embebida de map-geo.js; las ubicaciones que no se
+ * reconocen se listan aparte (sin coordenadas). Devuelve la función que destruye el mapa.
+ */
+export function renderMap(host, props, result, { onSelect, selectedValues = [] } = {}) {
   const d = applySortLimit(result, props);
+  const look = props.look || {};
+  const mf = props.measures?.[0]?.fmt;
   const vals = d.series[0].values.map((v) => Number(v) || 0);
-  const max = Math.max(...vals, 1);
-  host.innerHTML = `<div class="ho-map"><div class="ho-map-note">🗺 Mapa (vista de lista; los tiles geográficos llegan después)</div>
-    ${d.labels.map((l, i) => `<div class="ho-map-row"><span>${esc(l)}</span><span class="ho-map-bar" style="width:${(vals[i] / max) * 100}%"></span><em>${fmt(vals[i])}</em></div>`).join("")}</div>`;
-  return null;
+  const max = Math.max(...vals.map(Math.abs), 1);
+  const color = themeColor(look.color);
+  const rows = d.labels.map((l, i) => ({ label: String(l), v: vals[i], geo: null }));
+  host.innerHTML = `<div class="ho-map2"><div class="ho-map-stage"><div class="ho-map-canvas"><div class="ho-obj-loading">Cargando el mapa…</div></div></div>
+    <div class="ho-map-side"></div></div>`;
+  const root = host.querySelector(".ho-map2");
+  const side = host.querySelector(".ho-map-side");
+  let map = null, ro = null, dead = false;
+
+  import("./map-geo.js").then(({ locate }) => {
+    rows.forEach((r) => { r.geo = locate(r.label); });
+    const miss = rows.filter((r) => !r.geo);
+    side.innerHTML = `<div class="ho-map-sidehead">Ubicaciones${miss.length ? ` <small>${miss.length} sin coordenadas</small>` : ""}</div>` +
+      rows.map((r, i) => `<div class="ho-map-row${r.geo ? "" : " nogeo"}${selectedValues.length && !selectedValues.includes(r.label) ? " dim" : ""}" data-i="${i}" title="${esc(r.label)}: ${esc(fmtAs(r.v, mf))}${r.geo ? "" : " (sin coordenadas conocidas)"}">
+        <span>${esc(r.label)}</span><span class="ho-map-bar" style="width:${(Math.abs(r.v) / max) * 100}%${look.color ? `;background:${esc(color)}` : ""}"></span><em>${esc(fmtShort(r.v, mf))}</em></div>`).join("");
+    if (onSelect) side.querySelectorAll(".ho-map-row").forEach((el) => el.addEventListener("click", () => onSelect(rows[Number(el.dataset.i)].label)));
+    return loadLeaflet();
+  }).then((L) => {
+    if (dead || !L) return;
+    const canvas = host.querySelector(".ho-map-canvas");
+    canvas.innerHTML = "";
+    map = L.map(canvas, { zoomControl: true, worldCopyJump: true, minZoom: 2 }).setView([4.6, -74.1], 5);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(map);
+    const pts = [];
+    rows.filter((r) => r.geo).forEach((r) => {
+      const rad = 6 + Math.sqrt(Math.abs(r.v) / max) * 24;
+      const dim = selectedValues.length && !selectedValues.includes(r.label);
+      const m = L.circleMarker([r.geo.lat, r.geo.lng], { radius: rad, color: "#ffffff", weight: 1.5, fillColor: color, fillOpacity: dim ? 0.2 : 0.62 }).addTo(map);
+      m.bindTooltip(`<strong>${esc(r.label)}</strong><br>${esc(d.series[0].label || "Valor")}: ${esc(fmtAs(r.v, mf))}`, { direction: "top", offset: [0, -rad * 0.6] });
+      if (onSelect) m.on("click", () => onSelect(r.label));
+      pts.push([r.geo.lat, r.geo.lng]);
+    });
+    if (pts.length === 1) map.setView(pts[0], 6);
+    // Margen inferior extra: la leyenda (abajo a la izquierda) no debe tapar ninguna burbuja.
+    else if (pts.length) map.fitBounds(pts, { paddingTopLeft: [40, 36], paddingBottomRight: [36, 120], maxZoom: 8 });
+    // Leyenda: color y escala de tamaños (mínimo, intermedio y máximo de la medida).
+    const legend = document.createElement("div");
+    legend.className = "ho-map-legend";
+    const steps = [max, max / 2, max / 8].map((v) => ({ v, r: 6 + Math.sqrt(v / max) * 24 }));
+    legend.innerHTML = `<div class="ho-map-legt">${esc(d.series[0].label || "Medida")}</div>
+      <div class="ho-map-legbub">${steps.map((s) => `<span><i style="width:${s.r * 2}px;height:${s.r * 2}px;background:${esc(color)}"></i><small>${esc(fmtShort(s.v, mf))}</small></span>`).join("")}</div>
+      ${pts.length ? "" : `<div class="ho-map-legnote">Ninguna ubicación tiene coordenadas conocidas.</div>`}`;
+    canvas.appendChild(legend);
+    ["mousedown", "dblclick", "wheel", "pointerdown"].forEach((ev) => legend.addEventListener(ev, (e) => e.stopPropagation()));
+    const fit = () => { root.classList.toggle("narrow", root.clientWidth < 560); map.invalidateSize(); };
+    fit();
+    if (typeof ResizeObserver !== "undefined") { ro = new ResizeObserver(fit); ro.observe(root); }
+  }).catch((e) => {
+    if (dead) return;
+    const c = host.querySelector(".ho-map-canvas");
+    if (c) c.innerHTML = `<div class="ho-obj-msg err">${esc(e.message)}</div>`;
+  });
+
+  return () => { dead = true; ro?.disconnect(); try { map?.remove(); } catch { /* ya destruido */ } };
 }
 
 /* --- Nube de palabras --- */
-export function renderWordcloud(host, result) {
+export function renderWordcloud(host, result, props) {
   const d = applySortLimit(result, { sort: { by: "measure", dir: "desc" }, look: {} });
+  const _c = _cOf(props);   // Aspecto → Colores / Paleta (sin props: paleta base)
   const vals = d.series[0].values.map((v) => Number(v) || 0);
   const max = Math.max(...vals, 1);
   host.innerHTML = `<div class="ho-cloud">${d.labels.map((l, i) => `
-    <span class="ho-cloud-word" style="font-size:${12 + (vals[i] / max) * 30}px; color:${_c(i)}" title="${esc(l)}: ${fmt(vals[i])}">${esc(l)}</span>`).join(" ")}</div>`;
+    <span class="ho-cloud-word" style="font-size:calc(${12 + (vals[i] / max) * 30}px * var(--ho-fs, 1)); color:${_c(i)}" title="${esc(l)}: ${fmt(vals[i])}">${esc(l)}</span>`).join(" ")}</div>`;
   return null;
 }
 

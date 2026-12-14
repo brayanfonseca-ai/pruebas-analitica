@@ -95,13 +95,13 @@ export const contextTools: ContextTool[] = [
     name: "get_field_values",
     title: "Valores de un campo",
     description:
-      "Obtiene los valores distintos de un campo. Devuelve {field, values:[{value,state}]}. POST /api/v1/apps/{appId}/fields/values con {field}.",
+      "Obtiene los valores distintos de un campo con su estado asociativo (como Qlik). Devuelve {field, values:[{value,state}]} con state = selected (seleccionado), possible (compatible con las selecciones de los otros campos), alternative (el campo tiene seleccion y el valor la cambiaria sin romper las demas) o excluded (incompatible con las selecciones de otros campos, tambien de otras tablas asociadas por un campo comun). Sin 'selections' todos son possible. POST /api/v1/apps/{appId}/fields/values con {field, selections?}.",
     inputShape: fieldValuesShape,
     handler: async (args) =>
       toToolText(
         await post(
           `/api/v1/apps/${encodeURIComponent(String(args.appId))}/fields/values`,
-          { field: String(args.field) },
+          { field: String(args.field), ...(args.selections !== undefined ? { selections: args.selections } : {}) },
         ),
       ),
   },

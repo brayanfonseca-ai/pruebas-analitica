@@ -52,6 +52,7 @@ model App {
   tables         DataTable[]
   sheets         AppSheet[]
   master_items   MasterItem[]
+  variables      AppVariable[]
   script         Script?
   script_history ScriptVersion[]
   associations   Association[]
@@ -211,6 +212,22 @@ model CollectionItem {
   @@id([collection_id, app_id])
   @@index([app_id])
   @@map("collection_items")
+}
+
+/// Variables de la app: valor de texto/número que leen y escriben los objetos del cuadro de mando y que las medidas usan con $(nombre).
+model AppVariable {
+  id          String  @id
+  app_id      String
+  name        String
+  value       String  @default("")
+  description String?
+  created_at  String
+  updated_at  String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@unique([app_id, name])
+  @@map("app_variables")
 }
 
 /// Medidas y dimensiones maestras (kind: dimension | measure; restricción CHECK en la migración).
