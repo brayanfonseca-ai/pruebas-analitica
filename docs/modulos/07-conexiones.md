@@ -8,7 +8,7 @@ Conectar a fuentes externas y traer datos de verdad. Catálogo amplio de conecto
 - **Conexiones realizadas** (panel *Añadir datos* del Editor de carga): es el stack de TODAS las conexiones creadas, en cualquier aplicación o desde el hub. Cada tarjeta muestra el conector, un resumen (base · workgroup · región, bucket, host…) y la app donde se creó. Al crear una conexión nueva aparece aquí y se abre su selector de datos.
 - **Selector de datos** (ventana emergente casi a pantalla completa al pulsar una conexión, estilo Power Query):
   1. **Explorador**: bases de datos y tablas con su número de campos (Athena), tablas/vistas (JDBC) o archivos CSV/Excel (S3), con buscador.
-  2. **Extracción**: desplegable **Todo** · **Parcial** (primeras N filas) · **Muestra aleatoria** (N filas al azar), con la **cantidad** libre. Consulta SQL propia opcional (sección plegable).
+  2. **Extracción**: desplegable **Todo** (no en Athena: allí lo cubre **Big data**) · **Parcial** (primeras N filas) · **Muestra aleatoria** (N filas al azar), con la **cantidad** libre (se oculta con Big data y con Todo, que traen todas las filas). Consulta SQL propia opcional (sección plegable).
      **Máximo por extracción: 200.000 filas** (`DATASENSE_CONN_MAX_ROWS` en `.env`). Con **Todo**, Athena y las bases SQL
      cuentan antes las filas (`SELECT count(*) FROM (…)`, segundos); si se pasan, se avisa sin descargar nada y hay que
      elegir **Parcial** o una consulta que traiga un periodo (p. ej. un año o un mes) o los datos agrupados. Motivo:
@@ -49,8 +49,17 @@ Para tablas de millones de filas que no caben en una carga normal (tope de 200.0
 
 ### A nivel de usuario
 - En el **selector de datos**, el desplegable **Extracción** de una conexión Athena tiene la opción
-  **«Big data: toda la tabla por segmentos (sin límite)»**. La *Cantidad de filas* se desactiva. Al pie se lee
-  «Se cargará: toda la tabla, por segmentos y en segundo plano».
+  **«Big data: toda la tabla por segmentos (sin límite)»**. En Athena **no existe la opción «Todo (sin límite)»**:
+  Big data ya trae todo. Con Big data el campo *Cantidad de filas* se **oculta** (en Parcial y Muestra sigue visible).
+  Al pie se lee «Se cargará: toda la tabla, por segmentos y en segundo plano».
+- **Script de datos**: la sentencia de una carga big data no lleva `LIMIT`. Va precedida de la marca
+  `-- #bigdata Carga completa por segmentos (sin LIMIT)…`, que es lo que distingue una sentencia big data de un `SELECT`
+  normal. Se inserta/actualiza **antes** de mostrar «Tus datos están listos» (sin esperar a reabrir el editor):
+  si el script es el auto-generado se refresca entero; si es propio, el bloque de la tabla se añade (o sustituye al
+  anterior de esa tabla) y, si no había cambios sin guardar, se guarda como versión nueva «Carga big data de …».
+  Si cerraste la ventana de carga, el script se actualiza igual al terminar la descarga.
+- **Ejecutar script** con una sentencia `#bigdata` (o sobre una tabla ya cargada como big data) **relanza la carga
+  completa por segmentos** en segundo plano; nunca ejecuta un `SELECT` con límite en memoria.
 - **Validar extracción** trae solo una página de 1.000 filas para revisar las columnas; la tabla completa llega al pulsar
   **Cargar datos**.
 - **Los pasos de Transformar no se aplican** en big data (columnas calculadas, filtro, tipos…). Para acotar o preparar los
@@ -81,14 +90,21 @@ Para tablas de millones de filas que no caben en una carga normal (tope de 200.0
 - `engine/BigTables` (DuckDB embebido, JDBC `jdbc:duckdb:`): lee `read_parquet('…/segmento-*.parquet')` sobre el disco sin
   cargarlo en memoria. `query()` traduce medidas simples de una sola tabla; devuelve `null` si hay medidas compuestas o
   dimensión con expresión, y entonces la consulta se calcula sobre la muestra. También calcula los valores de los filtros sobre todas las filas.
-- `ScriptController`: al ejecutar el script, una tabla grande (`bigTables.isBig`) relanza `bigLoads.start(…)` con los
-  parámetros guardados en `table_sources`.
+- `ScriptController`: al ejecutar el script, una tabla grande (`bigTables.isBig`) o cuyo bloque lleva la marca `#bigdata`
+  (`isBigMarked`) relanza `bigLoads.start(…)` con los parámetros guardados en `table_sources`.
+- Causas raíz corregidas (script big data): (1) `LoadScripts.mode()` no conocía `big` y lo trataba como `partial` con
+  `limit` 1000 (el asistente lo manda siempre), por eso el script auto-generado y «Ver script/Insertar script» traían
+  `LIMIT 1000`; ahora `big` es un modo sin límite y `BigLoadService.start` guarda `mode: big` sin `limit`. (2)
+  `doBigLoad` (`app-editor.js`) nunca tocaba el Script de datos (la carga normal sí lo hace con `getScript`), así que
+  solo aparecía al reabrir el editor; ahora `syncBigScript` lo actualiza al terminar, con o sin la ventana abierta, y
+  el trabajo devuelve `script` (la sentencia real). (3) `Extraction.limited` y `POST …/load` rechazan `mode: big` (no
+  se puede bajar a memoria por error).
 - `AppCopier` copia también las carpetas `*.big` al publicar o duplicar una app; al borrar la tabla o la app se borran sus
   segmentos.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| POST | `/api/v1/apps/{appId}/connections/{connId}/big-load` | Encola la carga (`{table\|query, database, tableName}`; ignora `maxRows` y `transform`). Responde al momento con el trabajo `{id, state, step, table_name, segments_done, segments_total, bytes, rows, columns, table_id, message, created_at, finished_at}`. Solo Athena; 400 si no |
+| POST | `/api/v1/apps/{appId}/connections/{connId}/big-load` | Encola la carga (`{table\|query, database, tableName}`; ignora `maxRows` y `transform`). Responde al momento con el trabajo `{id, state, step, table_name, segments_done, segments_total, bytes, rows, columns, table_id, script, message, created_at, finished_at}` (`script` = sentencia SQL de la carga, sin `LIMIT` y con la marca `#bigdata`; solo viene al terminar). Solo Athena; 400 si no |
 | GET | `/api/v1/apps/{appId}/connections/big-loads` | Cargas de la app, la más reciente primero |
 | GET | `/api/v1/apps/{appId}/connections/big-loads/{jobId}` | Avance de una carga |
 | DELETE | `/api/v1/apps/{appId}/connections/big-loads/{jobId}` | Cancela una carga en cola o en curso (la tabla anterior se conserva) |

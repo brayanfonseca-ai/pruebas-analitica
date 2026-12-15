@@ -46,6 +46,9 @@ public final class Extraction {
      */
     static Map<String, Object> limited(ConnectionExecutor exec, Map<String, Object> config, Map<String, Object> params) {
         Map<String, Object> p = params == null ? new LinkedHashMap<>() : new LinkedHashMap<>(params);
+        // Big data no se trae a memoria: lo carga BigLoadService por segmentos (sin esta guarda bajaría la tabla entera).
+        if ("big".equals(LoadScripts.mode(p)))
+            throw new IllegalArgumentException("El modo big data carga la tabla completa por segmentos en segundo plano (POST /big-load); no se puede traer en memoria.");
         long total = check(exec, config, p);
         if ("all".equals(LoadScripts.mode(p)) && total < 0 && SQL.contains(exec.type())) {
             p.put("mode", "partial");

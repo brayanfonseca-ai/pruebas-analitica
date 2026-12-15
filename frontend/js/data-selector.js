@@ -55,11 +55,11 @@ export function openDataSelector(conn, host) {
         <div class="ed-ds-form2">
           <label class="ed-field ed-ds-f-obj"><span>${isS3 ? "Archivo" : "Tabla"}</span><input id="dsObject" placeholder="${isS3 ? "carpeta/archivo.csv" : "Selecciona en el explorador o escribe"}" /></label>
           ${isSql ? `<label class="ed-field"><span>Extracción</span><select id="dsMode">
-              <option value="all">Todo (sin límite)</option>
+              ${conn.connector === "athena" ? "" : `<option value="all">Todo (sin límite)</option>`}
               <option value="partial" selected>Parcial (primeras N filas)</option>
               <option value="sample">Muestra aleatoria (N filas)</option>
               ${conn.connector === "athena" ? `<option value="big">Big data: toda la tabla por segmentos (sin límite)</option>` : ""}</select></label>
-            <label class="ed-field"><span>Cantidad de filas</span><input id="dsLimit" type="number" min="1" step="1" value="1000" /></label>` : ""}
+            <label class="ed-field" id="dsLimitBox"><span>Cantidad de filas</span><input id="dsLimit" type="number" min="1" step="1" value="1000" /></label>` : ""}
           <label class="ed-field"><span>Tabla destino en el modelo</span><input id="dsTarget" placeholder="(mismo nombre)" /></label>
         </div>
         ${isSql ? `<details class="ed-ds-sql" id="dsSqlBox"><summary>Consulta SQL propia <em>(opcional: reemplaza la tabla elegida)</em></summary>
@@ -95,7 +95,11 @@ export function openDataSelector(conn, host) {
     if (st.useQuery && st.query.trim()) p.query = st.query.trim();
     else if (st.object) { if (isS3) p.key = st.object; else p.table = st.object; }
     if (conn.connector === "athena" && st.database) p.database = st.database;
-    if (isSql) { p.mode = st.mode; p.limit = Math.max(1, Number(st.limit) || 1000); }
+    if (isSql) {
+      p.mode = st.mode;
+      // Big data y «Todo» traen todas las filas: no llevan límite (si no, el script y la carga heredaban LIMIT 1000).
+      if (st.mode !== "big" && st.mode !== "all") p.limit = Math.max(1, Number(st.limit) || 1000);
+    }
     if (st.target.trim()) p.tableName = st.target.trim();
     if (withTransform && tfActive()) p.transform = JSON.parse(JSON.stringify(st.tf));
     return p;
@@ -192,8 +196,9 @@ export function openDataSelector(conn, host) {
     setStatus("Extrayendo una muestra de la fuente…");
     work.innerHTML = `<div class="ed-ds-loading"><span class="ed-load-spinner"></span>Consultando ${esc(conn.name)}…</div>`;
     try {
-      // Big data: la vista previa trae una página de filas; la tabla completa se carga después por segmentos.
-      const r = await previewConnection(conn.id, p.mode === "big" ? { ...p, mode: "partial", limit: 1000 } : p);
+      // Big data: el backend trae solo una página de filas para la vista previa, pero el script que devuelve ya es el
+      // de la carga completa (sin LIMIT, marcado #bigdata); la tabla entera se carga después por segmentos.
+      const r = await previewConnection(conn.id, p);
       if (!r.ok) {
         setStatus("La extracción falló.", "err");
         work.innerHTML = `<p class="ed-ds-err">${esc(r.message)}</p>`;
@@ -448,7 +453,8 @@ export function openDataSelector(conn, host) {
       if (p.query) { st.useQuery = true; st.query = p.query; if (q("#dsQuery")) q("#dsQuery").value = p.query; if (q("#dsSqlBox")) q("#dsSqlBox").open = true; }
       else { st.useQuery = false; st.object = p.table || p.key || st.object; q("#dsObject").value = st.object; }
       if (p.database && conn.connector === "athena") { st.database = p.database; if (q("#dsDb")) q("#dsDb").value = p.database; }
-      if (p.mode && isSql) { st.mode = p.mode; q("#dsMode").value = p.mode; q("#dsLimit").disabled = p.mode === "all" || p.mode === "big"; }
+      // En Athena «sin LIMIT» es big data (ya no existe la opción «Todo»).
+      if (p.mode && isSql) { st.mode = conn.connector === "athena" && p.mode === "all" ? "big" : p.mode; q("#dsMode").value = st.mode; syncLimitBox(); }
       if (p.limit && isSql) { st.limit = p.limit; q("#dsLimit").value = p.limit; }
       if (p.tableName) { st.target = p.tableName; q("#dsTarget").value = p.tableName; }
       const t = p.transform || {};
@@ -466,8 +472,14 @@ export function openDataSelector(conn, host) {
   q("#dsValidate").addEventListener("click", validate);
   q("#dsObject").addEventListener("change", (e) => { st.object = e.target.value.trim(); invalidate("Cambiaste la tabla: vuelve a validar."); });
   q("#dsTarget").addEventListener("input", (e) => { st.target = e.target.value; changed({ redraw: false }); });
+  /** Big data y «Todo» traen todas las filas: el campo «Cantidad de filas» no aplica y se oculta. */
+  const syncLimitBox = () => {
+    const box = q("#dsLimitBox");
+    if (box) box.style.display = st.mode === "big" || st.mode === "all" ? "none" : "";
+  };
+  syncLimitBox();
   q("#dsMode")?.addEventListener("change", (e) => {
-    st.mode = e.target.value; q("#dsLimit").disabled = st.mode === "all" || st.mode === "big";
+    st.mode = e.target.value; syncLimitBox();
     if (st.raw && sourceKey() !== st.validatedKey) invalidate("Cambiaste a muestra aleatoria: vuelve a validar para ver filas al azar.");
     changed({ redraw: st.view === "transform" });
   });

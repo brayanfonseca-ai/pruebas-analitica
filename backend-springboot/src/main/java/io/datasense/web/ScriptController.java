@@ -243,6 +243,24 @@ public class ScriptController {
         return sb.toString();
     }
 
+    /** ¿La sentencia de la tabla lleva la marca {@code #bigdata} en la línea (comentario) anterior a su cabecera? */
+    static boolean isBigMarked(String script, String table) {
+        if (script == null) return false;
+        String[] lines = script.split("\\r?\\n");
+        java.util.regex.Pattern head = java.util.regex.Pattern.compile(
+                "^\\s*(?:\\[" + java.util.regex.Pattern.quote(table) + "\\]|" + java.util.regex.Pattern.quote(table) + ")\\s*:\\s*$",
+                java.util.regex.Pattern.CASE_INSENSITIVE);
+        for (int i = 0; i < lines.length; i++) {
+            if (!head.matcher(lines[i]).matches()) continue;
+            for (int k = i - 1; k >= 0; k--) {
+                String t = lines[k].trim();
+                if (t.isEmpty()) continue;
+                return t.startsWith("//") && t.contains(io.datasense.engine.connect.LoadScripts.BIG_MARK);
+            }
+        }
+        return false;
+    }
+
     /**
      * Aplica el script guardado a los parámetros de una tabla cargada por conexión: columnas comentadas con
      * {@code //} (o quitadas del LOAD) no se cargan, renombres AS, WHERE y DISTINCT. Las columnas excluidas se
@@ -363,8 +381,9 @@ public class ScriptController {
                             + " conserva los datos de la última carga. Pide a su dueño que te la comparta.");
                 } else if (conn.isEmpty() || exec == null) {
                     log.add("ADVERTENCIA: la conexión '" + connName + "' ya no existe; " + name + " conserva los datos de la última carga.");
-                } else if (bigTables.isBig(appId, tableId)) {
-                    // Tabla grande: se recarga completa por segmentos en segundo plano (no cabe en esta petición).
+                } else if (bigTables.isBig(appId, tableId) || isBigMarked(script, name)) {
+                    // Tabla grande (o sentencia marcada #bigdata en el script): se recarga completa por segmentos en
+                    // segundo plano, nunca como un SELECT con límite en memoria.
                     try {
                         Map<String, Object> withId = new LinkedHashMap<>(conn.get());
                         withId.put("id", src.get("conn_id"));

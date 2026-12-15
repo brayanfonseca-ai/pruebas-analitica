@@ -164,7 +164,7 @@ const EXTRACTION = {
   database: z.string().optional().describe("Base (Athena)."),
   query: z.string().optional().describe("Consulta SQL propia (reemplaza 'table')."),
   key: z.string().optional().describe("Objeto S3 (CSV/xlsx)."),
-  mode: z.enum(["all", "partial", "sample"]).optional().describe("all = todo sin limite; partial = primeras 'limit' filas (default); sample = 'limit' filas aleatorias."),
+  mode: z.enum(["all", "partial", "sample", "big"]).optional().describe("all = todo sin limite (max 200.000 filas; en Athena usa big); partial = primeras 'limit' filas (default); sample = 'limit' filas aleatorias; big = (solo Athena) tabla completa por segmentos sin LIMIT: con preview_connection devuelve el script big data (marca #bigdata) y la carga se hace con start_big_load (load_connection lo rechaza)."),
   limit: z.number().optional().describe("Cantidad de filas para partial/sample (default 1000)."),
   tableName: z.string().optional().describe("Nombre de la tabla destino."),
   transform: z.object({
@@ -264,7 +264,7 @@ export const platformTools: ContextTool[] = [
   {
     name: "get_big_load",
     title: "Avance de una carga big data",
-    description: "Estado de una carga big data: state (queued|running|done|error|cancelled), step (texto), segments_done/segments_total, bytes descargados, rows y columns al terminar, table_id y message. GET /api/v1/apps/{appId}/connections/big-loads/{jobId}.",
+    description: "Estado de una carga big data: state (queued|running|done|error|cancelled), step (texto), segments_done/segments_total, bytes descargados, rows y columns al terminar, table_id, message y script (al terminar: la sentencia SQL de la carga, sin LIMIT y con la marca #bigdata; pégala en el script de la app con put_script, y run_script relanza la carga completa por segmentos). GET /api/v1/apps/{appId}/connections/big-loads/{jobId}.",
     inputShape: { ...appId, jobId: id("Id del trabajo (start_big_load.id).") },
     handler: async (a) => toToolText(await get(`${A(a.appId)}/connections/big-loads/${E(a.jobId)}`)),
   },

@@ -157,6 +157,8 @@ public class ConnectionController {
         ConnectionExecutor exec = executors.get(connector);
         if (exec == null)
             return Map.of("ok", false, "message", "Conector no soportado: " + connector);
+        if ("big".equals(LoadScripts.mode(p)))
+            return Map.of("ok", false, "message", "El modo big data se carga por segmentos en segundo plano: usa POST /big-load.");
 
         try {
             DataTransform.Result tr = Extraction.load(exec, config, p);

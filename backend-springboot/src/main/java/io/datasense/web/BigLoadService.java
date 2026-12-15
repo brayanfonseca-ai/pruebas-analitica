@@ -5,6 +5,7 @@ import io.datasense.engine.DataFrame;
 import io.datasense.engine.Profiler;
 import io.datasense.engine.TableStore;
 import io.datasense.engine.connect.AthenaExecutor;
+import io.datasense.engine.connect.LoadScripts;
 import io.datasense.model.AppModels.ColumnProfile;
 import io.datasense.repo.ConnectionRepository;
 import io.datasense.repo.TableRepository;
@@ -63,7 +64,7 @@ public class BigLoadService {
     static final class Job {
         final String id, appId, userId, connId, connName, tableName;
         final Map<String, Object> params;
-        volatile String state = "queued", step = "En cola", message, tableId;
+        volatile String state = "queued", step = "En cola", message, tableId, script;
         volatile int segDone, segTotal;
         volatile long bytes, rows;
         volatile int columns;
@@ -87,6 +88,9 @@ public class BigLoadService {
         Map<String, Object> p = new LinkedHashMap<>(params == null ? Map.of() : params);
         p.remove("maxRows");
         p.remove("transform");
+        // Big data trae todo: el límite que mande el asistente (1000 por defecto) no aplica y no debe quedar en el origen guardado.
+        p.remove("limit");
+        p.put("mode", "big");
         String tableName = ConnectionController.targetName(p, conn);
         boolean running = jobs.values().stream().anyMatch(j -> j.appId.equals(appId) && j.tableName.equals(tableName)
                 && (j.state.equals("queued") || j.state.equals("running")));
@@ -175,6 +179,8 @@ public class BigLoadService {
             stored.put("mode", "big");
             repo.saveTableSource(tableId, job.appId, job.connId, job.connName, "athena", stored);
             job.tableId = tableId;
+            // Sentencia de carga real (sin LIMIT, marcada #bigdata) para el Script de datos, lista antes de dar el trabajo por terminado.
+            job.script = LoadScripts.blockSql(job.connName, "athena", config, stored, job.tableName, s.columns());
             job.rows = s.rows();
             job.columns = s.columns().size();
             finish(job, "done", "Tabla " + job.tableName + " cargada completa: " + String.format("%,d", s.rows()).replace(',', '.')
@@ -210,6 +216,7 @@ public class BigLoadService {
         m.put("rows", j.rows);
         m.put("columns", j.columns);
         m.put("table_id", j.tableId);
+        m.put("script", j.script);
         m.put("message", j.message);
         m.put("created_at", j.created.toString());
         m.put("finished_at", j.finished == null ? null : j.finished.toString());

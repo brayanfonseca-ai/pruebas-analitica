@@ -667,29 +667,75 @@ export async function render(mount, ctx) {
     prog.step(`Big data: ${params.query ? "consulta SQL" : params.table} completa, por segmentos y sin límite de filas.`);
     const job = await startBigLoad(ctx.appId, conn.id, params);
     const live = prog.step("En cola…");
+    let closedNoted = false;
     while (true) {
       await new Promise((r) => setTimeout(r, 3000));
-      if (loadModal.hidden) {
-        status.textContent = `La carga big data de ${job.table_name} sigue en segundo plano; la tabla aparecerá al terminar.`;
+      const modalOpen = !loadModal.hidden;
+      if (!modalOpen && !closedNoted) {
+        closedNoted = true;
+        status.textContent = `La carga big data de ${job.table_name} sigue en segundo plano; el script se actualizará al terminar.`;
         status.style.color = "";
-        return;
       }
       const j = await getBigLoad(ctx.appId, job.id);
-      const txt = j.segments_total ? `${j.step} · ${fmtMB(j.bytes)}` : j.step;
-      live.textContent = txt;
-      const now = loadModal.querySelector("#lpNowTxt");
-      if (now) now.textContent = txt;
+      if (modalOpen) {
+        const txt = j.segments_total ? `${j.step} · ${fmtMB(j.bytes)}` : j.step;
+        live.textContent = txt;
+        const now = loadModal.querySelector("#lpNowTxt");
+        if (now) now.textContent = txt;
+      }
       if (j.state === "done") {
-        prog.step(`${fmtN(j.rows)} filas en ${fmtN(j.segments_total)} segmentos (${fmtMB(j.bytes)}).`, "ok");
-        prog.tables([{ table: j.table_name, rows: j.rows, fields: j.columns, source: conn.name }]);
-        prog.done(`${j.message} Los gráficos se calculan sobre todas las filas.`);
-        status.textContent = j.message;
+        // El script se deja listo ANTES de mostrar «Tus datos están listos», con o sin el modal abierto.
+        const scriptMsg = await syncBigScript(j).catch((e) => `No se pudo actualizar el script de datos: ${e.message}`);
+        if (modalOpen && !loadModal.hidden) {
+          prog.step(`${fmtN(j.rows)} filas en ${fmtN(j.segments_total)} segmentos (${fmtMB(j.bytes)}).`, "ok");
+          if (scriptMsg) prog.step(scriptMsg, "ok");
+          prog.tables([{ table: j.table_name, rows: j.rows, fields: j.columns, source: conn.name }]);
+          prog.done(`${j.message} Los gráficos se calculan sobre todas las filas.`);
+        }
+        status.textContent = `${j.message}${scriptMsg ? " " + scriptMsg : ""}`;
         status.style.color = "var(--q-green-dark, #0f2a52)";
         renderConnections(filter);
         return;
       }
-      if (j.state === "error" || j.state === "cancelled") { prog.fail(j.message || "La carga no se completó."); return; }
+      if (j.state === "error" || j.state === "cancelled") {
+        if (modalOpen && !loadModal.hidden) prog.fail(j.message || "La carga no se completó.");
+        else { status.textContent = j.message || "La carga big data no se completó."; status.style.color = "#b54848"; }
+        return;
+      }
     }
+  }
+
+  /**
+   * Deja en el Script de datos la sentencia real de una carga big data terminada (sin LIMIT, marcada #bigdata).
+   * Mismo criterio que la carga normal: si el script es el auto-generado se refresca entero; si es propio, se añade
+   * (o reemplaza) el bloque de la tabla y, si no había cambios sin guardar, se guarda como versión nueva.
+   */
+  async function syncBigScript(j) {
+    const name = j.table_name;
+    const wasDirty = dirty;
+    const fresh = await getScript(ctx.appId);
+    if (!dirty && !fresh.is_custom) {
+      setCode(fresh.text || ""); genBadge.textContent = "auto-generado"; renderSectionList();
+      return "El script de datos se actualizó con la carga big data (sin LIMIT).";
+    }
+    if (!j.script) return "";
+    const nm = String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const cur = getCode();
+    // Bloque anterior de la misma tabla (p. ej. el SELECT … LIMIT 1000 de la vista previa): se sustituye, no se duplica.
+    const old = new RegExp(`(?:^|\\n)(?:-- #bigdata[^\\n]*\\n)?CREATE\\s+(?:OR\\s+REPLACE\\s+)?TABLE\\s+"?${nm}"?\\s+AS[\\s\\S]*?;[ \\t]*(?=\\n|$)`, "i");
+    const stmt = j.script.replace(/^\s*USE\s+CONNECTION\s+'(?:[^']|'')*'\s*;\s*/i, "").replace(/\s+$/, "");
+    if (sqlMode() && old.test(cur)) {
+      setCode(cur.replace(old, (m) => (m.startsWith("\n") ? "\n" : "") + stmt));
+      markDirty(); renderSectionList();
+    } else {
+      insertAtCursor(`\n${tabMarker(name)}\n${j.script}`);
+    }
+    if (canEdit && !wasDirty) {
+      const sv = await putScript(ctx.appId, getCode(), `Carga big data de ${name}`);
+      dirty = false; genBadge.textContent = `editado · v${sv.version}`;
+      return `Sentencia big data de ${name} guardada en el script (v${sv.version}).`;
+    }
+    return `Sentencia big data de ${name} añadida al script (guárdalo para conservarlo).`;
   }
 
   async function doLoadConnection(conn, params, filter) {

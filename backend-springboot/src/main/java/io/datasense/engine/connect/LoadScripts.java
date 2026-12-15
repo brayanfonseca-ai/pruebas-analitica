@@ -25,8 +25,14 @@ public final class LoadScripts {
 
     public static String mode(Map<String, Object> p) {
         String m = AwsSupport.str(p.get("mode")).trim().toLowerCase();
-        return switch (m) { case "all", "todo" -> "all"; case "sample", "muestra" -> "sample"; default -> "partial"; };
+        return switch (m) { case "all", "todo" -> "all"; case "big", "bigdata" -> "big"; case "sample", "muestra" -> "sample"; default -> "partial"; };
     }
+
+    /** Marca (comentario antes del bloque) que identifica una sentencia de carga big data en el script. */
+    public static final String BIG_MARK = "#bigdata";
+
+    /** Modos que traen todas las filas sin LIMIT: «all» y «big» (big data: toda la tabla por segmentos). */
+    private static boolean unlimited(String mode) { return "all".equals(mode) || "big".equals(mode); }
 
     public static int limit(Map<String, Object> p) {
         try {
@@ -57,7 +63,7 @@ public final class LoadScripts {
 
     /** Aplica el modo/límite a un SELECT completo (sin LIMIT propio). */
     private static String limited(String connector, String select, String mode, int n, boolean isWrapped) {
-        if ("all".equals(mode)) return select;
+        if (unlimited(mode)) return select;
         String order = "sample".equals(mode) ? " ORDER BY " + random(connector) : "";
         switch (connector) {
             case "sqlserver": {
@@ -80,7 +86,7 @@ public final class LoadScripts {
         int n = limit(params);
         String query = AwsSupport.str(params.get("query")).trim().replaceAll(";\\s*$", "");
         if (!query.isEmpty()) {
-            if ("all".equals(mode)) return query;
+            if (unlimited(mode)) return query;
             return limited(connector, "SELECT * FROM (" + query + ") t", mode, n, true);
         }
         String table = AwsSupport.str(params.get("table")).trim();
@@ -126,6 +132,9 @@ public final class LoadScripts {
         String whereLine = where == null ? "" : "\nWHERE " + where;
         if (SQL.contains(connector)) {
             sb.append("LIB CONNECT TO '").append(libName).append("';\n\n");
+            // Big data: la marca queda como comentario antes del bloque; «Ejecutar script» relanza la carga por segmentos.
+            if ("big".equals(mode(params)))
+                sb.append("// ").append(BIG_MARK).append(" Carga completa por segmentos (sin LIMIT). Al ejecutar el script se recarga la tabla entera en segundo plano.\n");
             sb.append(head).append(fields).append(whereLine).append(";\n");
             sb.append("SQL ").append(sqlFor(connector, config, params)).append(";\n");
             return sb.toString();
