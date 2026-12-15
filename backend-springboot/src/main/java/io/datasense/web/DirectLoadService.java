@@ -88,6 +88,8 @@ public class DirectLoadService {
 
         String tableId = null;
         boolean replaced = false;
+        Long rows = null;
+        String rowsDate = "";
         for (Map<String, Object> t : tables.listTables(appId)) {
             if (!tableName.equals(t.get("name"))) continue;
             String id = (String) t.get("id");
@@ -103,8 +105,17 @@ public class DirectLoadService {
                 tableId = (String) row.get("id");
             } else tables.replaceColumns(tableId, profiles);
             store.save(appId, tableId, sample);
+            // Filas reales de la tabla remota. Si ahora no se pudo contar, se conserva el último recuento conocido.
+            Long remoteRows = queries.countRows(connId, config, from);
+            String rowsAt = remoteRows == null ? "" : java.time.Instant.now().toString();
+            if (remoteRows == null && replaced) {
+                DirectTables.Meta prev = direct.meta(appId, tableId);
+                if (prev != null && prev.rows() != null) { remoteRows = prev.rows(); rowsAt = prev.rowsAt(); }
+            }
+            rows = remoteRows;
+            rowsDate = rowsAt;
             direct.write(appId, tableId, new DirectTables.Meta(connId, connName, from, sc.columns(), sc.types(), sc.rawTypes(),
-                    sc.partitions(), db, tableOnly));
+                    sc.partitions(), db, tableOnly, remoteRows, rowsAt));
         } catch (IOException | RuntimeException e) {
             if (!replaced && tableId != null) { tables.deleteTable(tableId); store.delete(appId, tableId); }
             throw new IllegalArgumentException("No se pudo registrar la tabla: " + e.getMessage());
@@ -114,12 +125,15 @@ public class DirectLoadService {
         Map<String, Object> t = new LinkedHashMap<>();
         t.put("id", tableId);
         t.put("name", tableName);
-        t.put("rows", 0);
+        t.put("rows", rows == null ? 0 : rows);
+        t.put("rows_known", rows != null);
+        t.put("rows_at", rowsDate);
         t.put("fields", sc.columns().size());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("message", "Tabla " + tableName + (replaced ? " actualizada" : " registrada") + " en consulta directa (" + sc.columns().size()
-                + " campos" + (sc.partitions().isEmpty() ? "" : ", particionada por " + String.join(", ", sc.partitions())) + "). No se descargaron filas.");
+                + " campos" + (rows == null ? "" : ", " + String.format("%,d", rows).replace(',', '.') + " filas en origen")
+                + (sc.partitions().isEmpty() ? "" : ", particionada por " + String.join(", ", sc.partitions())) + "). No se descargaron filas.");
         out.put("table", t);
         out.put("replaced", replaced);
         out.put("partitions", sc.partitions());

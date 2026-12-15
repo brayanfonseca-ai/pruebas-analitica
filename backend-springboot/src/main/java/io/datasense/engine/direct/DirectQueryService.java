@@ -258,6 +258,22 @@ public class DirectQueryService {
         return new Schema(r.columns(), r.types(), types, r.rows(), r.bytesScanned(), keys);
     }
 
+    /**
+     * Filas reales de la tabla remota ({@code SELECT COUNT(*)}; en Parquet Athena lo responde casi sin escanear datos).
+     * Devuelve {@code null} si no se pudo contar: el recuento es informativo y no debe impedir registrar la tabla.
+     */
+    public Long countRows(String connId, Map<String, Object> config, String from) {
+        try {
+            Fetch f = fetch(connId, config, "SELECT COUNT(*) AS \"n\" FROM " + from, 1);
+            if (f.result().rows().isEmpty() || f.result().rows().get(0).isEmpty()) return null;
+            String v = f.result().rows().get(0).get(0);
+            return v == null ? null : (long) Double.parseDouble(v.trim());
+        } catch (RuntimeException e) {
+            log.warn("No se pudo contar las filas de la tabla directa: {}", e.toString());
+            return null;
+        }
+    }
+
     // ------------------------------------------------------------------ consultas de objetos
 
     private static double dbl(String s) {

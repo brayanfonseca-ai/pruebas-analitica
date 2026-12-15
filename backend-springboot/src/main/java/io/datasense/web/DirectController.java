@@ -54,6 +54,8 @@ public class DirectController {
             o.put("connection", m.connection());
             o.put("from", m.from());
             o.put("columns", m.columns().size());
+            o.put("rows", m.rows());
+            o.put("rows_at", m.rowsAt());
             o.put("partitions", m.partitions());
             list.add(o);
         }

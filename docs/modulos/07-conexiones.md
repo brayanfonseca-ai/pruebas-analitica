@@ -43,6 +43,23 @@ Conectar a fuentes externas y traer datos de verdad. Catálogo amplio de conecto
   - `ConnectionRepository` — enmascara secretos (claves, tokens, contraseñas) en las respuestas.
 - Frontend: `frontend/js/connections.js` (catálogo + `openConnectionWizard`), `frontend/js/conn-hub.js` (desde el hub), métodos en `frontend/js/api.js`.
 
+## Cómo se escribe el Script de datos (como en Qlik Sense)
+
+Insertar script y todas las cargas desde el asistente (parcial, muestra, todo, big data, consulta directa) **solo añaden**, nunca reemplazan ni borran texto:
+
+- El bloque va a la **pestaña activa**: al final de la pestaña, o justo después de la sentencia (hasta `;` o línea en blanco) donde el usuario dejó el cursor al hacer clic o teclear. Si el cursor lo dejó el programa (al abrir, al saltar a una pestaña, tras una inserción), va al final de la pestaña. Nunca se crea una pestaña nueva ni se parte la pestaña activa.
+- Las demás pestañas y los bloques de otras tablas quedan idénticos byte a byte.
+- Si ya hay en **esa pestaña** un bloque de la misma tabla (`CREATE TABLE <tabla> AS …;`, con su `USE CONNECTION` y marca `#bigdata`/`#directquery`), se pregunta: **Reemplazar el bloque** (solo ese), **Añadir debajo igualmente** o **No tocar el script**. Un bloque de otra pestaña no cuenta ni se toca.
+- Cada cambio se guarda como versión (Historial) con un mensaje («Insertar script de X», «Carga en consulta directa de X»…). Si había cambios sin guardar, entran en esa versión.
+- El script **auto-generado** solo se refresca si el editor lo conserva intacto (no hay cambios ni script propio guardado); si no, se trata como script propio y se aplica lo anterior. El refresco del auto-generado no crea versión.
+- Limitación: `USE CONNECTION` vale hasta el siguiente `USE`; un bloque insertado en medio cambia la conexión de las sentencias siguientes que no declaren la suya.
+- Código: `planInsertion`, `findTableBlock`, `addBlock`, `refreshAutoIfPristine` en `frontend/js/app-editor.js`. Las plantillas de pestaña nueva (Incluir script) van al final del script.
+- El asistente «Seleccionar datos» recuerda por conexión la última selección (tabla, base, extracción, destino, consulta; `localStorage ds.sel.<connId>`) y la valida al reabrir. Insertar/Cargar se deshabilitan mientras el script se recalcula tras cambiar el modo.
+
+## Filas de una tabla en consulta directa
+
+Al registrar la tabla se ejecuta `SELECT COUNT(*)` en Athena (`DirectQueryService.countRows`; barato en Parquet) y el resultado se guarda con fecha en `meta.json` (`rows`, `rows_at`). Si el conteo falla se conserva el último conocido y el modal dice «filas sin contar». `GET /tables` devuelve `rows` (de origen), `rows_at` y `direct`; `GET /direct/stats` y el resumen de `POST /script/run` también. «Tablas y campos» muestra «N filas en origen»; la completitud se calcula sobre la muestra local. No se usan estadísticas de Glue (requieren permisos extra). Cada «Ejecutar script» vuelve a describir y contar la tabla (con la caché de 5 min).
+
 ## Consulta directa (solo Amazon Athena)
 
 Cuarta opción del desplegable **Extracción** en Athena: **«Consulta directa: sin descargar datos»**. Al cargar no se baja ninguna fila: se guarda el esquema (campos, tipos, claves de partición) y una muestra de 100 filas para la vista previa; cada objeto de la hoja ejecuta SQL de agregación en Athena. En el selector aparece una explicación corta de ventajas y contras, el campo *Cantidad de filas* se oculta y la pestaña Transformar avisa de que no aplica. En el script la sentencia lleva la marca `-- #directquery`; **Ejecutar script** solo actualiza el esquema. En la hoja, los objetos sobre esa tabla muestran el indicador **«Consulta directa · Athena»** (ámbar si la consulta no filtra por partición; el detalle y el coste aproximado salen al pasar el cursor y en Propiedades › Datos). Diseño, comparación con Qlik, Power BI y Tableau, costes y límites: [26-consulta-directa.md](./26-consulta-directa.md).

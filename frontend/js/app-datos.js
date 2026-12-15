@@ -119,7 +119,8 @@ export async function render(mount, ctx) {
 
   /* ---------------- Resumen global ---------------- */
   const completeness = (t) => {
-    const total = (t.rows || 0) * (t.columns?.length || 0);
+    // Consulta directa: los nulos se perfilan sobre la muestra local, no sobre las filas de la tabla remota.
+    const total = t.direct ? (t.columns || []).reduce((s, c) => s + (c.total_count || 0), 0) : (t.rows || 0) * (t.columns?.length || 0);
     if (!total) return 100;
     const nulls = t.columns.reduce((s, c) => s + (c.null_count || 0), 0);
     return Math.max(0, Math.min(100, (1 - nulls / total) * 100));
@@ -161,7 +162,8 @@ export async function render(mount, ctx) {
             <span class="dm-muted">${esc(t.source_name || "")}</span>
           </div>
           <div class="dm-badges">
-            <span class="dm-badge">${NF.format(t.rows ?? 0)} filas</span>
+            ${t.direct ? `<span class="dm-badge" title="Consulta directa: las filas están en el origen${t.rows_at ? ` (contadas el ${esc(new Date(t.rows_at).toLocaleString("es-CO"))})` : " (sin contar todavía)"}">${t.rows_at ? `${NF.format(t.rows ?? 0)} filas en origen` : "filas sin contar"}</span>`
+              : `<span class="dm-badge">${NF.format(t.rows ?? 0)} filas</span>`}
             <span class="dm-badge">${t.columns.length} columnas</span>
             <span class="dm-badge ${comp >= 98 ? "ok" : comp >= 90 ? "warn" : "bad"}">${pct(comp)} completo</span>
           </div>

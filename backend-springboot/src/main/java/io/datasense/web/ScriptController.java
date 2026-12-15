@@ -455,9 +455,14 @@ public class ScriptController {
             }
             DataFrame df = store.load(appId, tableId);
             if (directTables.isDirect(appId, tableId)) {
-                log.add(String.format("Tabla %s lista en consulta directa: %d campos, sin filas locales.", name, df.columns().size()));
+                var dm = directTables.meta(appId, tableId);
+                Long remoteRows = dm == null ? null : dm.rows();
+                log.add(remoteRows == null
+                        ? String.format("Tabla %s lista en consulta directa: %d campos, sin filas locales (filas en origen sin contar).", name, df.columns().size())
+                        : String.format("Tabla %s lista en consulta directa: %,d filas en origen y %d campos, sin filas locales.", name, remoteRows, df.columns().size()).replace(',', '.'));
                 Map<String, Object> s = new LinkedHashMap<>();
-                s.put("table", name); s.put("rows", 0); s.put("fields", df.columns()); s.put("mode", "direct");
+                s.put("table", name); s.put("rows", remoteRows == null ? 0 : remoteRows); s.put("rows_known", remoteRows != null);
+                s.put("fields", df.columns()); s.put("mode", "direct");
                 s.put("source", src == null ? "archivo" : String.valueOf(src.get("conn_name")));
                 s.put("connector", src == null ? "file" : String.valueOf(src.get("connector")));
                 summary.add(s);

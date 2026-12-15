@@ -29,7 +29,16 @@ public class DirectTables {
 
     /** Esquema de una tabla directa, ya tipado. */
     public record Meta(String connectionId, String connection, String from, List<String> columns, List<String> types,
-                       List<String> rawTypes, List<String> partitions, String database, String table) {
+                       List<String> rawTypes, List<String> partitions, String database, String table,
+                       Long rows, String rowsAt) {
+        /** Sin recuento de filas conocido. */
+        public Meta(String connectionId, String connection, String from, List<String> columns, List<String> types,
+                    List<String> rawTypes, List<String> partitions, String database, String table) {
+            this(connectionId, connection, from, columns, types, rawTypes, partitions, database, table, null, "");
+        }
+        public Meta withRows(Long rows, String rowsAt) {
+            return new Meta(connectionId, connection, from, columns, types, rawTypes, partitions, database, table, rows, rowsAt);
+        }
         public int indexOf(String column) { return columns.indexOf(column); }
         public String rawType(String column) { int i = indexOf(column); return i >= 0 && i < rawTypes.size() ? rawTypes.get(i) : ""; }
         public String type(String column) { int i = indexOf(column); return i >= 0 && i < types.size() ? types.get(i) : "text"; }
@@ -45,7 +54,8 @@ public class DirectTables {
             Map<String, Object> m = json.readValue(dir(appId, tableId).resolve("meta.json").toFile(), Map.class);
             return new Meta(str(m.get("connection_id")), str(m.get("connection")), str(m.get("from")),
                     list(m.get("columns")), list(m.get("types")), list(m.get("raw_types")), list(m.get("partitions")),
-                    str(m.get("database")), str(m.get("table")));
+                    str(m.get("database")), str(m.get("table")),
+                    m.get("rows") instanceof Number n ? n.longValue() : null, str(m.get("rows_at")));
         } catch (IOException e) {
             return null;
         }
@@ -64,6 +74,8 @@ public class DirectTables {
         out.put("types", m.types());
         out.put("raw_types", m.rawTypes());
         out.put("partitions", m.partitions());
+        out.put("rows", m.rows());
+        out.put("rows_at", m.rowsAt());
         out.put("loaded_at", java.time.Instant.now().toString());
         json.writerWithDefaultPrettyPrinter().writeValue(dir(appId, tableId).resolve("meta.json").toFile(), out);
     }

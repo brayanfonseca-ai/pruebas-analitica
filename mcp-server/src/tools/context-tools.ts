@@ -60,7 +60,7 @@ export const contextTools: ContextTool[] = [
     name: "list_tables",
     title: "Listar tablas",
     description:
-      "Lista las tablas de una aplicacion. Devuelve TableOut[] (cada uno con preview capado a 50 filas). GET /api/v1/apps/{appId}/tables.",
+      "Lista las tablas de una aplicacion. Devuelve TableOut[] (cada uno con preview capado a 50 filas). En una tabla en consulta directa, 'direct' es true, 'rows' son las filas de la tabla remota (contadas en Athena) y 'rows_at' la fecha del recuento; la vista previa es solo una muestra. GET /api/v1/apps/{appId}/tables.",
     inputShape: appIdShape,
     handler: async (args) =>
       toToolText(

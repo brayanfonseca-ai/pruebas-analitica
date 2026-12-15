@@ -39,7 +39,7 @@ public final class AppModels {
 
     public record TableOut(String id, String app_id, String name, String source_name,
                            String created_at, int rows, List<ColumnProfile> columns,
-                           List<Map<String, Object>> preview) {}
+                           List<Map<String, Object>> preview, boolean direct, String rows_at) {}
 
     // ---- sheets ----
     public record SheetDoc(String title, String description,

@@ -37,8 +37,24 @@ export function openDataSelector(conn, host) {
     useQuery: false, query: "", target: "",
     raw: null, nulls: {}, out: null, warnings: [], tErr: null, script: "", sql: "",
     tf: { columns: [], computed: [], filter: "", distinct: false },
-    view: "preview", busy: false, validatedKey: null, editText: null, editErr: null, transformSeq: 0,
+    view: "preview", busy: false, validatedKey: null, editText: null, editErr: null, transformSeq: 0, pending: false,
   };
+  // La última selección de esta conexión se recuerda: al reabrir el asistente la tabla, la extracción y el destino
+  // vuelven elegidos y validados, sin tener que buscarlos de nuevo.
+  const SEL_KEY = `ds.sel.${conn.id}`;
+  const saveSel = () => {
+    try { localStorage.setItem(SEL_KEY, JSON.stringify({ database: st.database, object: st.object, mode: st.mode, limit: st.limit, target: st.target, query: st.query, useQuery: st.useQuery })); } catch {}
+  };
+  let restored = false;
+  try {
+    const s = JSON.parse(localStorage.getItem(SEL_KEY) || "null");
+    if (s && (s.object || s.useQuery)) {
+      const okMode = isSql && ["partial", "sample", "all", "big", "direct"].includes(s.mode) && (conn.connector === "athena" ? s.mode !== "all" : !["big", "direct"].includes(s.mode));
+      Object.assign(st, { database: s.database || st.database, object: s.object || "", target: s.target || "", query: s.query || "", useQuery: !!s.useQuery && !!s.query, limit: s.limit || st.limit });
+      if (okMode) st.mode = s.mode;
+      restored = true;
+    }
+  } catch {}
 
   const body = `
     <div class="ed-ds">
@@ -89,6 +105,14 @@ export function openDataSelector(conn, host) {
   const q = (s) => m.querySelector(s);
   const work = q("#dsWork");
   const setStatus = (t, kind = "") => { const el = q("#dsStatus"); el.textContent = t; el.className = "ed-ds-status " + kind; };
+
+  if (restored) {
+    q("#dsObject").value = st.object;
+    if (q("#dsMode")) q("#dsMode").value = st.mode;
+    if (q("#dsLimit")) q("#dsLimit").value = st.limit;
+    q("#dsTarget").value = st.target;
+    if (q("#dsQuery") && st.useQuery) { q("#dsQuery").value = st.query; q("#dsSqlBox").open = true; }
+  }
 
   /** Explicación corta de los modos con compromisos que conviene conocer antes de cargar. */
   const MODE_HELP = {
@@ -173,6 +197,7 @@ export function openDataSelector(conn, host) {
       q("#dsPrefix")?.addEventListener("change", loadTables);
     }
     q("#dsFilter")?.addEventListener("input", drawList);
+    if (restored && !st.validatedKey) validate(); // vuelve validada la selección anterior
   })();
 
   /* ============================ Validación y transformación ============================ */
@@ -182,7 +207,7 @@ export function openDataSelector(conn, host) {
     if (msg) setStatus(msg, "warn");
   }
   function updateButtons() {
-    const ok = !!st.validatedKey && st.validatedKey === sourceKey() && !st.tErr;
+    const ok = !!st.validatedKey && st.validatedKey === sourceKey() && !st.tErr && !st.pending && !st.busy;
     q("#dsInsert").disabled = !ok;
     if (q("#dsLoad")) q("#dsLoad").disabled = !ok;
     const steps = stepsList().length;
@@ -229,6 +254,7 @@ export function openDataSelector(conn, host) {
       st.tf.columns.sort((a, b) => r.raw.columns.indexOf(a.source) - r.raw.columns.indexOf(b.source));
       applyResult(r);
       st.validatedKey = sourceKey();
+      saveSel();
       if (!st.target) q("#dsTarget").placeholder = r.tableName || "(mismo nombre)";
       setStatus(`${r.message} (${r.elapsedMs} ms)`, "ok");
       // Si había transformaciones, la respuesta ya las trae aplicadas.
@@ -250,12 +276,14 @@ export function openDataSelector(conn, host) {
   let tfTimer = null;
   function changed({ redraw = true } = {}) {
     clearTimeout(tfTimer);
+    if (st.raw) st.pending = true; // el script que se insertaría aún es el de los ajustes anteriores
+    saveSel();
     tfTimer = setTimeout(retransform, 220);
     if (redraw) draw();
     updateButtons();
   }
   async function retransform() {
-    if (!st.raw) return;
+    if (!st.raw) { st.pending = false; return; }
     const seq = ++st.transformSeq;
     try {
       const r = await transformConnection(conn.id, { params: params(), columns: st.raw.columns, rows: st.raw.rows });
@@ -264,6 +292,7 @@ export function openDataSelector(conn, host) {
       if (st.tErr) setStatus(st.tErr, "err");
       else if (st.validatedKey === sourceKey()) setStatus(st.warnings.length ? st.warnings.join(" · ") : "Transformaciones aplicadas a la muestra.", st.warnings.length ? "warn" : "ok");
     } catch (e) { st.tErr = e.message; setStatus(e.message, "err"); }
+    st.pending = false;
     draw(); updateButtons();
   }
 

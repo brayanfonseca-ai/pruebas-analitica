@@ -45,6 +45,80 @@ function parseSections(text) {
   return out;
 }
 
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Sección que contiene la posición `pos` (la primera si `pos` queda antes de todas). */
+function sectionAt(text, pos) {
+  const secs = parseSections(text);
+  let active = secs[0];
+  for (const s of secs) if (s.index <= pos) active = s;
+  return active;
+}
+
+/** Bloque a insertar: sin marcas de pestaña (insertarlas partiría la sección activa) y sin saltos en los extremos. */
+function cleanBlock(s) {
+  return String(s || "").split("\n").filter((l) => !/^[ \t]*(?:\/\/\/\$tab|--[ \t]*#pesta[ñn]a)/i.test(l)).join("\n").replace(/^\s+|\s+$/g, "");
+}
+
+/**
+ * Bloque de carga de la tabla `name` ya presente dentro de [from, to): `CREATE [OR REPLACE] TABLE name AS … ;` con la marca
+ * `-- #bigdata` / `-- #directquery` y el `USE CONNECTION` que lo preceden. Devuelve {start, end} (índices absolutos) o null.
+ */
+function findTableBlock(text, name, from, to) {
+  const nm = escRe(name);
+  const re = new RegExp(
+    `(?:^[ \\t]*USE[ \\t]+CONNECTION[ \\t]+'(?:[^']|'')*'[ \\t]*;[ \\t]*\\n(?:[ \\t]*\\n)*)?` +
+    `(?:^[ \\t]*--[ \\t]*#(?:bigdata|directquery)[^\\n]*\\n)?` +
+    `^[ \\t]*CREATE[ \\t]+(?:OR[ \\t]+REPLACE[ \\t]+)?TABLE[ \\t]+(?:"${nm}"|\\[${nm}\\]|${nm})[ \\t]+AS\\b[\\s\\S]*?;[ \\t]*(?=\\n|$)`, "im");
+  const m = re.exec(text.slice(from, to));
+  return m ? { start: from + m.index, end: from + m.index + m[0].length } : null;
+}
+
+const countNewlines = (s) => (s.match(/\n/g) || []).length;
+
+/**
+ * Dónde y cómo insertar `block` en la sección `sec`, SIN tocar ni un carácter del resto del texto (solo se inserta):
+ *  · sin cursor del usuario → al final del contenido de la sección;
+ *  · con cursor en el cuerpo → justo después de la sentencia (hasta «;» o línea en blanco) que contiene el cursor,
+ *    para no partir una sentencia por la mitad; en una línea en blanco, ahí mismo.
+ * El bloque queda separado por una línea en blanco de lo anterior y de lo siguiente.
+ */
+function planInsertion(text, sec, cursorPos, block) {
+  let end = sec.end;
+  while (end > sec.index && /\s/.test(text[end - 1])) end--;
+  let at = end;
+  if (cursorPos != null && cursorPos > sec.index && cursorPos < end) {
+    const ls = text.lastIndexOf("\n", cursorPos - 1) + 1;
+    if (!(sec.marked && ls === sec.index)) {
+      let le = text.indexOf("\n", cursorPos);
+      if (le < 0 || le > end) le = end;
+      if (!text.slice(ls, le).trim()) at = le;
+      else {
+        let s0 = ls, e0 = le;
+        for (;;) {
+          const line = text.slice(s0, e0).replace(/--.*$/, "").trim();
+          if (/;$/.test(line) || e0 >= end) break;
+          const ns = e0 + 1;
+          let ne = text.indexOf("\n", ns);
+          if (ne < 0 || ne > end) ne = end;
+          if (!text.slice(ns, ne).trim()) break;
+          s0 = ns; e0 = ne;
+        }
+        at = e0;
+      }
+    }
+  }
+  const prev = text.slice(0, at), next = text.slice(at);
+  let i = prev.length;
+  while (i > 0 && /[ \t\n]/.test(prev[i - 1])) i--;
+  const before = !prev.trim() ? 2 : countNewlines(prev.slice(i));
+  const lead = next.match(/^[ \t\n]*/)[0];
+  const after = !next.trim() ? 2 : countNewlines(lead);
+  const prefix = before >= 2 ? "" : before === 1 ? "\n" : "\n\n";
+  const suffix = after >= 2 ? "" : after === 1 ? "\n" : "\n\n";
+  return { at, str: prefix + block + suffix, blockStart: at + prefix.length, blockEnd: at + prefix.length + block.length };
+}
+
 export async function render(mount, ctx) {
   const canEdit = ctx.can("charts:edit") || ctx.can("data:import");
   const canImport = ctx.can("data:import");
@@ -135,6 +209,11 @@ export async function render(mount, ctx) {
   genBadge.textContent = script.is_custom ? "editado" : "auto-generado";
 
   let cm = null;
+  let userCursor = false;
+  // Texto del script auto-generado tal como se mostró (null si el script es propio): solo mientras el editor lo conserve
+  // intacto se puede refrescar con el generado nuevo; si no, es un script propio y nunca se pisa.
+  const normNl = (s) => String(s ?? "").replace(/\r\n?/g, "\n");
+  let autoBase = script.is_custom ? null : normNl(script.text);
   if (window.CodeMirror) {
     cm = window.CodeMirror.fromTextArea(code, {
       mode: "text/x-sql", lineNumbers: true, lineWrapping: true, theme: "default", readOnly: !canEdit,
@@ -142,6 +221,10 @@ export async function render(mount, ctx) {
     cm.setSize("100%", "100%");
     cm.on("cursorActivity", updateActiveSection);
     cm.on("change", () => { markDirty(); renderSectionList(); });
+    // «Cursor del usuario»: solo si hizo clic o tecleó dentro del editor. Un cursor que dejó el programa (al abrir, al
+    // saltar a una pestaña o tras una inserción) no cuenta: lo que se añade va al final de la pestaña activa.
+    const wrap = cm.getWrapperElement();
+    ["mousedown", "keydown"].forEach((ev) => wrap.addEventListener(ev, () => { userCursor = true; }, true));
   } else if (!canEdit) code.readOnly = true;
 
   const getCode = () => (cm ? cm.getValue() : code.value);
@@ -192,9 +275,10 @@ export async function render(mount, ctx) {
     sectionList.querySelectorAll(".ed-section").forEach((el) => el.addEventListener("click", () => {
       if (!cm) return;
       const pos = Number(el.dataset.pos);
+      userCursor = false; // saltar a una pestaña la elige como destino; lo que se añada va al final de ella
       const line = getCode().slice(0, pos).split("\n").length - 1;
       cm.setCursor({ line: Math.max(0, line), ch: 0 });
-      cm.focus();
+      cm.focus(); userCursor = false;
       cm.scrollIntoView({ line, ch: 0 }, 60);
     }));
   }
@@ -255,6 +339,7 @@ export async function render(mount, ctx) {
     if (!name || !name.trim()) return;
     // La primera pestaña queda con su propia marca para que no desaparezca aunque esté vacía.
     const head = secs.some((s) => s.marked) ? "" : `${tabMarker("Main")}\n`;
+    userCursor = false;
     const insert = `\n${tabMarker(name.trim())}\n`;
     if (cm) {
       cm.replaceRange(insert, { line: cm.lineCount(), ch: 0 });
@@ -487,10 +572,101 @@ export async function render(mount, ctx) {
     if (act === "includeScript") openIncludeScript();
   });
 
-  function insertAtCursor(text) {
-    if (cm) cm.replaceRange(text, cm.getCursor());
-    else setCode(getCode() + text);
-    markDirty(); renderSectionList();
+  /** Sección activa (la del cursor) y la posición del cursor si es del usuario. */
+  function activeTarget(text) {
+    const secs = parseSections(text);
+    if (!cm) return { sec: secs[secs.length - 1], cursor: null };
+    const pos = cm.indexFromPos(cm.getCursor());
+    return { sec: sectionAt(text, pos), cursor: userCursor ? pos : null };
+  }
+
+  /** Aplica una inserción pura (o un reemplazo de rango) y deja el cursor al final de lo añadido. */
+  function applyEdit(text, from, to, str, caret) {
+    if (cm) {
+      cm.replaceRange(str, cm.posFromIndex(from), cm.posFromIndex(to));
+      cm.setCursor(cm.posFromIndex(caret));
+      cm.scrollIntoView(cm.posFromIndex(caret), 80);
+    } else setCode(text.slice(0, from) + str + text.slice(to));
+    userCursor = false;
+    markDirty(); renderSectionList(); updateActiveSection();
+  }
+
+  /**
+   * Como el editor de carga de Qlik: añade código a la pestaña activa sin tocar nada más. Solo inserta (nunca reemplaza):
+   * al final de la pestaña o tras la sentencia donde está el cursor. `atEnd`: al final de todo el script (nuevas pestañas).
+   */
+  function insertAtCursor(raw, { atEnd = false } = {}) {
+    const block = String(raw || "").replace(/^\s+|\s+$/g, "");
+    if (!block) return;
+    const text = getCode();
+    const secs = parseSections(text);
+    const hasTab = /^[ \t]*(?:\/\/\/\$tab|--[ \t]*#pesta[ñn]a)/im.test(block);
+    const end = atEnd || hasTab;
+    const t = end ? { sec: secs[secs.length - 1], cursor: null } : activeTarget(text);
+    const p = planInsertion(text, t.sec, t.cursor, block);
+    applyEdit(text, p.at, p.at, p.str, p.blockEnd);
+  }
+
+  /** Pregunta qué hacer cuando la tabla ya tiene un bloque en la pestaña. Devuelve "replace" | "append" | "cancel". */
+  function askExisting(name, secName) {
+    return new Promise((resolve) => {
+      const bd = document.createElement("div");
+      bd.className = "ed-modal-backdrop";
+      bd.id = "edAskExisting";
+      bd.innerHTML = `<div class="ed-modal" role="dialog" aria-modal="true"><div class="ed-modal-head"><h3>La tabla ya está en esta pestaña</h3><button class="ho-x" data-v="cancel" aria-label="Cerrar">✕</button></div>
+        <div class="ed-modal-body"><p>La pestaña <strong>«${esc(secName)}»</strong> ya tiene un bloque de carga de la tabla <strong>«${esc(name)}»</strong>.</p>
+          <p class="ed-muted">Si lo reemplazas solo cambia ese bloque: el resto de la pestaña, las otras pestañas y los bloques de otras tablas quedan igual. La versión anterior queda en el historial.</p></div>
+        <div class="ed-modal-foot"><button class="ho-btn" data-v="cancel">No tocar el script</button><button class="ho-btn" data-v="append">Añadir debajo igualmente</button><button class="ho-btn primary" data-v="replace">Reemplazar el bloque</button></div></div>`;
+      document.body.appendChild(bd);
+      const done = (v) => { document.removeEventListener("keydown", onKey, true); bd.remove(); resolve(v); };
+      const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); done("cancel"); } };
+      document.addEventListener("keydown", onKey, true);
+      bd.querySelectorAll("[data-v]").forEach((b) => b.addEventListener("click", () => done(b.dataset.v)));
+      bd.querySelector('[data-v="replace"]').focus();
+    });
+  }
+
+  /**
+   * Añade el bloque de carga de una tabla al script, como «Insertar script» de Qlik: a la pestaña activa, sin reemplazar ni
+   * borrar texto. Si ya hay un bloque de esa tabla en ESA pestaña, pregunta antes de sustituir solo ese bloque. Después guarda
+   * una versión en el historial. Devuelve el mensaje para el usuario.
+   */
+  async function addBlock(scriptText, name, { versionMsg } = {}) {
+    if (!canEdit) return "Tu rol no permite editar el script.";
+    const block = cleanBlock(scriptText);
+    if (!block) return "";
+    let text = getCode();
+    let t = activeTarget(text);
+    let hit = sqlMode() ? findTableBlock(text, name, t.sec.index, t.sec.end) : null;
+    let choice = "append";
+    if (hit) {
+      choice = await askExisting(name, t.sec.name);
+      if (choice === "cancel") return `El script no se tocó: la pestaña «${t.sec.name}» ya tiene un bloque de ${name}.`;
+      // El usuario pudo mover el cursor o editar mientras decidía: se recalcula.
+      text = getCode(); t = activeTarget(text);
+      hit = sqlMode() ? findTableBlock(text, name, t.sec.index, t.sec.end) : null;
+    }
+    if (hit && choice === "replace") applyEdit(text, hit.start, hit.end, block, hit.start + block.length);
+    else { const p = planInsertion(text, t.sec, t.cursor, block); applyEdit(text, p.at, p.at, p.str, p.blockEnd); }
+    const where = `en la pestaña «${t.sec.name}»`;
+    const did = hit && choice === "replace" ? `Bloque de ${name} reemplazado ${where}` : `Bloque de ${name} añadido ${where} sin tocar el resto`;
+    try {
+      const sv = await putScript(ctx.appId, getCode(), versionMsg || `Bloque de ${name}`);
+      dirty = false; genBadge.textContent = `editado · v${sv.version}`;
+      autoBase = null;
+      return `${did}; guardado como v${sv.version}.`;
+    } catch (e) {
+      return `${did}, pero no se pudo guardar la versión (${e.message}). Pulsa Guardar script.`;
+    }
+  }
+
+  /** Si el script es el auto-generado y el editor lo conserva intacto, lo refresca con el nuevo. Un script propio no se toca. */
+  async function refreshAutoIfPristine() {
+    const fresh = await getScript(ctx.appId);
+    if (dirty || fresh.is_custom || autoBase === null || normNl(getCode()) !== autoBase) return false;
+    autoBase = normNl(fresh.text);
+    setCode(fresh.text || ""); dirty = false; genBadge.textContent = "auto-generado"; renderSectionList();
+    return true;
   }
 
   /* ---------------- Subida (Seleccionar datos) ---------------- */
@@ -528,9 +704,9 @@ export async function render(mount, ctx) {
       if (dstatus) dstatus.textContent = msg;
       status.textContent = msg;
       // Si el script no estaba editado, refresca el auto-generado.
-      if (!dirty) {
-        try { const fresh = await getScript(ctx.appId); if (!fresh.is_custom) { setCode(fresh.text || ""); genBadge.textContent = "auto-generado"; renderSectionList(); } } catch {}
-      } else {
+      let refreshed = false;
+      try { refreshed = await refreshAutoIfPristine(); } catch {}
+      if (!refreshed && dirty) {
         insertAtCursor(sqlMode()
           ? `\n-- Origen disponible:\n-- CREATE TABLE ${up.name} AS SELECT * FROM read_file('lib://DataFiles/${up.name}');\n`
           : `\n// Origen disponible para FROM:\n// LOAD * FROM [lib://DataFiles/${up.name}] (txt);\n`);
@@ -651,9 +827,9 @@ export async function render(mount, ctx) {
       canLoad: canImport || canEdit,
       label: (c) => CONN_LABEL[c] || c,
       icon: connIcon,
-      insertScript: (script, name) => {
-        insertAtCursor(`\n${tabMarker(name)}\n${script}`);
-        status.textContent = `Script de carga de ${name} insertado. Ejecuta Ejecutar script para traer los datos.`;
+      insertScript: async (script, name) => {
+        const msg = await addBlock(script, name, { versionMsg: `Insertar script de ${name}` });
+        status.textContent = `${msg} Pulsa Ejecutar script para traer los datos.`.trim();
         status.style.color = "";
       },
       load: (c, params) => doLoadConnection(c, params, filter),
@@ -713,30 +889,9 @@ export async function render(mount, ctx) {
   async function syncBigScript(j, kind = "big") {
     const name = j.table_name;
     const label = kind === "direct" ? "consulta directa" : "big data";
-    const wasDirty = dirty;
-    const fresh = await getScript(ctx.appId);
-    if (!dirty && !fresh.is_custom) {
-      setCode(fresh.text || ""); genBadge.textContent = "auto-generado"; renderSectionList();
-      return `El script de datos se actualizó con la carga en ${label}${kind === "direct" ? "" : " (sin LIMIT)"}.`;
-    }
+    if (await refreshAutoIfPristine()) return `El script de datos se actualizó con la carga en ${label}${kind === "direct" ? "" : " (sin LIMIT)"}.`;
     if (!j.script) return "";
-    const nm = String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const cur = getCode();
-    // Bloque anterior de la misma tabla (p. ej. el SELECT … LIMIT 1000 de la vista previa): se sustituye, no se duplica.
-    const old = new RegExp(`(?:^|\\n)(?:-- #(?:bigdata|directquery)[^\\n]*\\n)?CREATE\\s+(?:OR\\s+REPLACE\\s+)?TABLE\\s+"?${nm}"?\\s+AS[\\s\\S]*?;[ \\t]*(?=\\n|$)`, "i");
-    const stmt = j.script.replace(/^\s*USE\s+CONNECTION\s+'(?:[^']|'')*'\s*;\s*/i, "").replace(/\s+$/, "");
-    if (sqlMode() && old.test(cur)) {
-      setCode(cur.replace(old, (m) => (m.startsWith("\n") ? "\n" : "") + stmt));
-      markDirty(); renderSectionList();
-    } else {
-      insertAtCursor(`\n${tabMarker(name)}\n${j.script}`);
-    }
-    if (canEdit && !wasDirty) {
-      const sv = await putScript(ctx.appId, getCode(), `Carga en ${label} de ${name}`);
-      dirty = false; genBadge.textContent = `editado · v${sv.version}`;
-      return `Sentencia de ${label} de ${name} guardada en el script (v${sv.version}).`;
-    }
-    return `Sentencia de ${label} de ${name} añadida al script (guárdalo para conservarlo).`;
+    return addBlock(j.script, name, { versionMsg: `Carga en ${label} de ${name}` });
   }
 
   async function doLoadConnection(conn, params, filter) {
@@ -759,7 +914,7 @@ export async function render(mount, ctx) {
       if (params.transform) prog.step(`Transformaciones aplicadas: ${r.rowsExtracted ?? "?"} filas extraídas → ${t.rows} cargadas.`, "ok");
       (r.warnings || []).forEach((w) => prog.step(w, "warn"));
       prog.step(r.direct ? "Registrando el esquema en el modelo (sin descargar filas)…" : "Materializando la tabla en el modelo…", "ok");
-      prog.tables([{ table: t.name, rows: t.rows, fields: t.columns || t.fields || [], source: r.direct ? "Consulta directa" : conn.name }]);
+      prog.tables([{ table: t.name, rows: t.rows, rows_known: t.rows_known, mode: r.direct ? "direct" : "", fields: t.columns || t.fields || [], source: r.direct ? "Consulta directa" : conn.name }]);
       if (r.direct) {
         const msg = await syncBigScript({ table_name: t.name, script: r.script }, "direct").catch((e) => `No se pudo actualizar el script de datos: ${e.message}`);
         if (msg) prog.step(msg, "ok");
@@ -770,15 +925,11 @@ export async function render(mount, ctx) {
         return;
       }
       // En paralelo: el código de carga queda en el editor para empezar a modelar.
-      const fresh = await getScript(ctx.appId).catch(() => null);
-      if (!dirty && fresh && !fresh.is_custom) {
-        setCode(fresh.text || ""); genBadge.textContent = "auto-generado"; renderSectionList();
+      if (await refreshAutoIfPristine().catch(() => false)) {
         prog.step("El script de datos se actualizó con esta tabla.", "ok");
       } else if (r.script) {
-        const nm = String(t.name || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const already = getCode().includes(`[${t.name}]:`) || new RegExp(`CREATE\\s+(OR\\s+REPLACE\\s+)?TABLE\\s+"?${nm}"?\\s+AS`, "i").test(getCode());
-        if (!already) insertAtCursor(`\n${tabMarker(t.name)}\n${r.script}`);
-        prog.step("Bloque de carga añadido al script (guárdalo para conservarlo).", "ok");
+        const msg = await addBlock(r.script, t.name, { versionMsg: `Carga de ${t.name} (${params.mode === "all" ? "todo" : params.mode === "sample" ? "muestra" : "parcial"})` });
+        if (msg) prog.step(msg, "ok");
       }
       prog.done(`${r.message}. Ya puedes modelar en Mapa de relaciones y Capa de negocio.`);
       status.textContent = r.message || `Tabla ${t.name || ""} cargada.`;
@@ -799,7 +950,7 @@ export async function render(mount, ctx) {
     const tpl = sqlMode()
       ? `\n-- #pestaña Transform\n-- Ejemplo de transformación en SQL (quita los «--» y ajústalo):\n-- CREATE TABLE ventas AS\n-- SELECT\n--     cedula,\n--     UPPER(sucursal) AS sucursal,\n--     CASE WHEN probabilidad_retiro > 0.9 THEN 'Muy alto' ELSE 'Otro' END AS categoria_riesgo\n-- FROM (\n--     SELECT * FROM esquema.tabla\n-- ) AS origen\n-- WHERE cedula IS NOT NULL;\n`
       : `\n///$tab Transform\n// Transforma una tabla existente (edítala y pulsa Ejecutar script)\n// QVD_Ejemplo:\n// LOAD\n//   [cedula] AS [cedula],\n//   Upper([Sucursal]) AS [Sucursal],\n//   If([probabilidad_retiro] > 0.9, 'Muy Alto', 'Otro') AS [CategoriaRiesgo]\n// RESIDENT RAW_Ejemplo;\n`;
-    insertAtCursor(tpl);
+    insertAtCursor(tpl, { atEnd: true }); // pestaña nueva: al final del script, sin partir la pestaña donde esté el cursor
     status.textContent = "Plantilla de script insertada. Ajústala y pulsa Ejecutar script.";
     status.style.color = "";
   }
@@ -902,9 +1053,9 @@ export async function render(mount, ctx) {
       .replace(/LIB CONNECT \+ SQL SELECT/g, "la tabla nueva")
       .replace(/^Reconstruyendo el modelo desde las tablas cargadas…/, "Preparando la carga del modelo…");
     const stageOf = (t) => /conectando|consulta|extrayendo|trayendo/i.test(t) ? 1 : /tabla .* lista|materializando|transformaciones/i.test(t) ? 2 : /guardando|preparando|script/i.test(t) ? 0 : -1;
-    const tableCard = (name, rows, fields, source, max) => `<article class="lp-tcard" style="--p:${Math.max(4, Math.round((rows / Math.max(1, max)) * 100))}%">
+    const tableCard = (name, rows, fields, source, max, direct = false, known = true) => `<article class="lp-tcard" style="--p:${Math.max(4, Math.round((rows / Math.max(1, max)) * 100))}%">
         <header><span class="lp-tico">▦</span><b title="${esc(name)}">${esc(name)}</b>${source ? `<em>${esc(source)}</em>` : ""}</header>
-        <div class="lp-tnum">${/^Consulta directa/.test(source || "") ? `<span>sin filas locales ·</span>` : `<strong data-to="${rows}">0</strong><span>filas</span>`}<strong class="sm">${fields}</strong><span>campos</span></div>
+        <div class="lp-tnum">${direct && !known ? `<span>filas sin contar ·</span>` : `<strong data-to="${rows}">0</strong><span>${direct ? "filas en origen" : "filas"}</span>`}<strong class="sm">${fields}</strong><span>campos</span></div>
         <i class="lp-tbar"><i></i></i></article>`;
     const countUp = (root) => root.querySelectorAll("[data-to]").forEach((el) => {
       const to = Number(el.dataset.to) || 0, s = performance.now();
@@ -941,10 +1092,10 @@ export async function render(mount, ctx) {
       },
       /** Tarjetas de tablas con su origen (opcional; si no, se usan las vistas en el registro). */
       tables(list) {
-        const arr = (list || []).map((x) => ({ name: x.table || x.name, rows: Number(x.rows) || 0, fields: Array.isArray(x.fields) ? x.fields.length : Number(x.fields) || 0, source: x.source && x.source !== "archivo" ? x.source : x.source === "archivo" ? "Archivo" : "" }));
+        const arr = (list || []).map((x) => ({ name: x.table || x.name, rows: Number(x.rows) || 0, fields: Array.isArray(x.fields) ? x.fields.length : Number(x.fields) || 0, source: x.source && x.source !== "archivo" ? x.source : x.source === "archivo" ? "Archivo" : "", direct: x.mode === "direct" || /^Consulta directa/.test(x.source || ""), known: x.rows_known !== false }));
         const max = Math.max(1, ...arr.map((x) => x.rows));
         const host = $l("#lpTables");
-        host.innerHTML = arr.map((x) => tableCard(x.name, x.rows, x.fields, x.source, max)).join("");
+        host.innerHTML = arr.map((x) => tableCard(x.name, x.rows, x.fields, x.source, max, x.direct, x.known)).join("");
         countUp(host);
       },
       /** Éxito: resumen grande con lo que quedó en el modelo y accesos directos. */

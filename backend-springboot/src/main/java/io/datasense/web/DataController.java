@@ -31,9 +31,11 @@ public class DataController {
     private final TableRepository tables;
     private final TableStore store;
     private final FieldOverrideRepository fieldOverrides;
+    private final io.datasense.engine.direct.DirectTables direct;
 
     public DataController(AppRepository apps, TableRepository tables, TableStore store,
-                          FieldOverrideRepository fieldOverrides) {
+                          FieldOverrideRepository fieldOverrides, io.datasense.engine.direct.DirectTables direct) {
+        this.direct = direct;
         this.apps = apps;
         this.tables = tables;
         this.store = store;
@@ -137,9 +139,17 @@ public class DataController {
             preview.add(rec);
         }
 
+        // Consulta directa: las filas son las de la tabla remota (la muestra local es solo la vista previa).
+        boolean isDirect = direct.isDirect(appId, tableId);
+        int rows = df.rowCount();
+        String rowsAt = "";
+        if (isDirect) {
+            var dm = direct.meta(appId, tableId);
+            if (dm != null && dm.rows() != null) { rows = (int) Math.min(Integer.MAX_VALUE, dm.rows()); rowsAt = dm.rowsAt(); }
+        }
         return new TableOut(
                 tableId, appId, (String) row.get("name"),
                 (String) row.get("source_name"), (String) row.get("created_at"),
-                df.rowCount(), profiles, preview);
+                rows, profiles, preview, isDirect, rowsAt);
     }
 }
