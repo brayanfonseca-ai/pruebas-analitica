@@ -58,10 +58,12 @@ export function openDataSelector(conn, host) {
               ${conn.connector === "athena" ? "" : `<option value="all">Todo (sin límite)</option>`}
               <option value="partial" selected>Parcial (primeras N filas)</option>
               <option value="sample">Muestra aleatoria (N filas)</option>
-              ${conn.connector === "athena" ? `<option value="big">Big data: toda la tabla por segmentos (sin límite)</option>` : ""}</select></label>
+              ${conn.connector === "athena" ? `<option value="big">Big data: toda la tabla por segmentos (sin límite)</option>
+              <option value="direct">Consulta directa: sin descargar datos (Athena calcula cada gráfico)</option>` : ""}</select></label>
             <label class="ed-field" id="dsLimitBox"><span>Cantidad de filas</span><input id="dsLimit" type="number" min="1" step="1" value="1000" /></label>` : ""}
           <label class="ed-field"><span>Tabla destino en el modelo</span><input id="dsTarget" placeholder="(mismo nombre)" /></label>
         </div>
+        <div class="ed-ds-modehelp" id="dsModeHelp" hidden></div>
         ${isSql ? `<details class="ed-ds-sql" id="dsSqlBox"><summary>Consulta SQL propia <em>(opcional: reemplaza la tabla elegida)</em></summary>
           <textarea id="dsQuery" rows="3" spellcheck="false" placeholder="SELECT columna1, columna2 FROM ${conn.connector === "athena" ? "&quot;base&quot;.&quot;tabla&quot;" : "tabla"} WHERE …"></textarea></details>` : ""}
         <div class="ed-ds-bar">
@@ -88,6 +90,15 @@ export function openDataSelector(conn, host) {
   const work = q("#dsWork");
   const setStatus = (t, kind = "") => { const el = q("#dsStatus"); el.textContent = t; el.className = "ed-ds-status " + kind; };
 
+  /** Explicación corta de los modos con compromisos que conviene conocer antes de cargar. */
+  const MODE_HELP = {
+    direct: `<strong>Consulta directa</strong> · no se guarda ninguna fila: cada gráfico, KPI o filtro ejecuta SQL de agregación en Athena y recibe solo el resultado.
+      <ul><li><b>Ventajas:</b> datos siempre al día, no ocupa disco ni memoria del servidor, sirve para tablas de cualquier tamaño.</li>
+      <li><b>Contras:</b> Athena cobra por los bytes que escanea y cada objeto tarda unos segundos; no se asocia con otras tablas ni muestra valores «excluidos»; no hay pasos de Transformar ni cajas/distribución.</li>
+      <li><b>Ahorro:</b> hay caché de 5 min; si la tabla está particionada (año, mes…) selecciona una partición para escanear menos.</li></ul>`,
+    big: `<strong>Big data</strong> · descarga toda la tabla en segmentos al servidor y la consulta allí. Rápido y barato de consultar, pero ocupa disco y hay que recargarla para ver datos nuevos.`,
+  };
+
   /* ============================ Parámetros ============================ */
   const tfActive = () => st.tf.columns.length > 0 || st.tf.computed.length > 0 || !!st.tf.filter || st.tf.distinct;
   function params({ withTransform = true } = {}) {
@@ -98,7 +109,7 @@ export function openDataSelector(conn, host) {
     if (isSql) {
       p.mode = st.mode;
       // Big data y «Todo» traen todas las filas: no llevan límite (si no, el script y la carga heredaban LIMIT 1000).
-      if (st.mode !== "big" && st.mode !== "all") p.limit = Math.max(1, Number(st.limit) || 1000);
+      if (st.mode !== "big" && st.mode !== "all" && st.mode !== "direct") p.limit = Math.max(1, Number(st.limit) || 1000);
     }
     if (st.target.trim()) p.tableName = st.target.trim();
     if (withTransform && tfActive()) p.transform = JSON.parse(JSON.stringify(st.tf));
@@ -178,6 +189,11 @@ export function openDataSelector(conn, host) {
     q("#dsSteps").textContent = steps ? String(steps) : "";
     const info = q("#dsFootInfo");
     if (st.out) {
+      if (st.mode === "direct") {
+        info.textContent = `Se registrará: solo el esquema (${st.raw?.columns.length || st.out.columns.length} campos), sin descargar filas · cada objeto consultará Athena`
+          + (stepsList().length ? " · los pasos de Transformar no se aplican en consulta directa (usa una consulta SQL propia)" : "");
+        return;
+      }
       if (st.mode === "big") {
         info.textContent = `Se cargará: toda la tabla, por segmentos y en segundo plano · ${st.raw?.columns.length || st.out.columns.length} columnas`
           + (tfActive() ? " · los pasos de Transformar no se aplican en big data (usa una consulta SQL propia)" : "");
@@ -321,10 +337,11 @@ export function openDataSelector(conn, host) {
     const nInc = st.tf.columns.filter((c) => c.include).length;
     work.innerHTML = `
       ${st.tErr ? `<div class="ed-ds-banner err">${esc(st.tErr)}</div>` : ""}
+      ${st.mode === "direct" ? `<div class="ed-ds-banner">En consulta directa no hay filas que transformar: los pasos de esta pestaña no se aplican. Para filtrar, renombrar o limitar columnas, usa «Consulta SQL propia».</div>` : ""}
       <div class="ed-ds-tf">
         <div class="ed-ds-tf-steps" aria-label="Pasos aplicados">
           <span class="ed-ds-tf-steps-h">Pasos</span>
-          <span class="ed-ds-step base">Origen: ${esc(st.useQuery ? "consulta SQL" : st.object || "—")}${isSql ? ` · ${st.mode === "big" ? "big data: toda la tabla por segmentos" : st.mode === "all" ? "todo" : (st.mode === "sample" ? "muestra de " : "primeras ") + Number(st.limit).toLocaleString("es-CO")}` : ""}</span>
+          <span class="ed-ds-step base">Origen: ${esc(st.useQuery ? "consulta SQL" : st.object || "—")}${isSql ? ` · ${st.mode === "direct" ? "consulta directa: sin descargar filas" : st.mode === "big" ? "big data: toda la tabla por segmentos" : st.mode === "all" ? "todo" : (st.mode === "sample" ? "muestra de " : "primeras ") + Number(st.limit).toLocaleString("es-CO")}` : ""}</span>
           ${steps.map((s, i) => `<span class="ed-ds-step">${esc(s.t)}<button class="ed-ds-x" data-undo="${i}" title="Deshacer este paso" aria-label="Deshacer: ${esc(s.t)}">✕</button></span>`).join("")}
           ${steps.length ? `<button class="ed-ds-link" id="dsReset">Quitar todos</button>` : `<span class="ed-muted">Sin transformaciones: se cargan las columnas tal cual.</span>`}
         </div>
@@ -475,7 +492,12 @@ export function openDataSelector(conn, host) {
   /** Big data y «Todo» traen todas las filas: el campo «Cantidad de filas» no aplica y se oculta. */
   const syncLimitBox = () => {
     const box = q("#dsLimitBox");
-    if (box) box.style.display = st.mode === "big" || st.mode === "all" ? "none" : "";
+    if (box) box.style.display = st.mode === "big" || st.mode === "all" || st.mode === "direct" ? "none" : "";
+    const help = q("#dsModeHelp");
+    if (help) {
+      help.hidden = !MODE_HELP[st.mode];
+      help.innerHTML = MODE_HELP[st.mode] || "";
+    }
   };
   syncLimitBox();
   q("#dsMode")?.addEventListener("change", (e) => {

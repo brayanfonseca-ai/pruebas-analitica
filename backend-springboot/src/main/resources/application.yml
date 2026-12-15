@@ -36,6 +36,20 @@ datasense:
   big:
     memory-limit: ${DATASENSE_BIG_MEMORY:1GB}
     threads: ${DATASENSE_BIG_THREADS:2}
+
+  # Consulta directa (Athena sin almacenar datos): cada objeto de la hoja ejecuta SQL de agregación en Athena.
+  # Caché LRU en memoria, cola por conexión, tiempo máximo y tope de filas para acotar coste y carga del servidor.
+  direct:
+    cache-ttl-seconds: ${DATASENSE_DIRECT_CACHE_TTL:300}
+    cache-max-mb: ${DATASENSE_DIRECT_CACHE_MB:32}
+    concurrency: ${DATASENSE_DIRECT_CONCURRENCY:3}
+    timeout-seconds: ${DATASENSE_DIRECT_TIMEOUT:60}
+    max-rows: ${DATASENSE_DIRECT_MAX_ROWS:5000}
+    reuse-minutes: ${DATASENSE_DIRECT_REUSE_MIN:60}
+    # Solo desarrollo/pruebas: carpeta <base>/<tabla>/*.parquet|csv que sustituye a Athena con DuckDB. Vacío = Athena real.
+    simulator-dir: ${DATASENSE_DIRECT_SIMULATOR:}
+    simulator-latency-ms: ${DATASENSE_DIRECT_SIM_LATENCY_MS:0}
+    simulator-byte-limit: ${DATASENSE_DIRECT_SIM_BYTE_LIMIT:0}
   # Asistente de IA ("estrellita"). Nova Micro SOLO via inference profile en us-east-2.
   # Credenciales via DefaultCredentialsProvider (~/.aws); NUNCA hardcodear claves.
   ai:

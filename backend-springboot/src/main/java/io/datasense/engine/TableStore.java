@@ -122,6 +122,7 @@ public class TableStore {
         forget(pathFor(appId, tableId));
         try { Files.deleteIfExists(pathFor(appId, tableId)); } catch (IOException ignored) {}
         BigTables.deleteDir(dataDir.resolve(appId).resolve(tableId + ".big"));
+        BigTables.deleteDir(dataDir.resolve(appId).resolve(tableId + ".direct"));
     }
 
     public void deleteApp(String appId) {

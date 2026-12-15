@@ -231,6 +231,9 @@ Detalle en [`docs/modulos/11-laboratorio-ml.md`](./docs/modulos/11-laboratorio-m
   con **Big data** (Athena, sin límite de filas) viven como segmentos Parquet en
   `backend-springboot/data/tables/<appId>/<tableId>.big/segmento-NNNNN.parquet`, junto a una muestra de 20.000 filas.
   Ocupan disco: revisa el espacio libre antes de cargas grandes (ver [`docs/despliegue-produccion.md`](./docs/despliegue-produccion.md)).
+  Las tablas en **Consulta directa** (Athena sin descargar datos) solo guardan `<tableId>.direct/meta.json` (esquema); sus
+  consultas, caché y límites se describen en [`docs/modulos/26-consulta-directa.md`](./docs/modulos/26-consulta-directa.md)
+  (variables `DATASENSE_DIRECT_CACHE_TTL`, `_CACHE_MB`, `_CONCURRENCY`, `_TIMEOUT`, `_MAX_ROWS`, `_REUSE_MIN`).
 - Respaldos de la base: `backups/` (fuera de git). Cómo hacerlos y restaurarlos en [`docs/base-de-datos.md`](./docs/base-de-datos.md#respaldos).
 - Empezar de cero: `docker compose down -v` (borra la base) y mover `data/tables/`.
 

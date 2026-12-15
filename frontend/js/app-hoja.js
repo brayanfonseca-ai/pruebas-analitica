@@ -227,6 +227,8 @@ export async function render(mount, ctx) {
         else byName.set(c.field, { field: c.field, display: c.display || c.field, type: c.type, tables: [c.table] });
       });
       st.fields = [...byName.values()].sort((a, b) => (a.display || a.field).localeCompare(b.display || b.field, "es"));
+      // Tablas en consulta directa (Athena sin almacenar datos): sus objetos llevan el indicador y consultan al dibujarse.
+      st.directTables = new Set([...(f.dimensions || []), ...(f.measures || [])].filter((c) => c.direct).map((c) => c.table));
     } catch { st.fields = []; }
   }
 
@@ -1003,6 +1005,52 @@ export async function render(mount, ctx) {
     } catch { return null; }
   }
 
+  /* ---------------- Consulta directa: detalle de las consultas de cada objeto ---------------- */
+  const dqAcc = new Map(); // objId -> {n, hit, ms, bytes, warn:Set}
+
+  /** Copia de la API cuyas consultas anotan en el objeto el detalle de consulta directa (caché, tiempo, avisos). */
+  function trackedApi(id, token) {
+    const note = (res) => { if (res && res.direct && tokens.get(id) === token) noteDirect(id, res.direct); return res; };
+    return { ...api, query: async (...a) => note(await api.query(...a)), getFieldValues: async (...a) => note(await api.getFieldValues(...a)) };
+  }
+
+  function noteDirect(id, d) {
+    const a = dqAcc.get(id) || { n: 0, hit: 0, ms: 0, bytes: 0, warn: new Set() };
+    a.n++;
+    if (d.cache !== "miss") a.hit++; else a.bytes += d.bytes_scanned || 0;
+    a.ms = Math.max(a.ms, d.ms || 0);
+    (d.warnings || []).forEach((w) => a.warn.add(w));
+    if (d.partition_warning) a.warn.add(d.partition_warning);
+    dqAcc.set(id, a);
+    const b = elFor(id)?.querySelector(".ho-obj-dq");
+    if (!b) return;
+    b.classList.remove("busy", "err");
+    b.classList.toggle("warn", a.warn.size > 0);
+    b.textContent = "Consulta directa · Athena" + (a.hit === a.n ? " · caché" : "");
+    const mb = (a.bytes / 1048576).toLocaleString("es-CO", { maximumFractionDigits: 1 });
+    b.title = [`Consulta directa a ${d.engine || "Athena"}: ${a.n} consulta(s), ${a.hit} desde la caché.`,
+      `Tiempo: ${a.ms.toLocaleString("es-CO")} ms · Escaneado: ${mb} MB${d.reused ? " · resultado reutilizado por Athena" : ""}.`, ...a.warn].join("\n");
+  }
+
+  /** Aviso del panel de propiedades para un objeto sobre una tabla en consulta directa (coste y falta de filtro por partición). */
+  function directNoteHtml(obj) {
+    const p = obj.props || {};
+    if (!st.directTables?.size) return "";
+    const uses = [...(p.dims || []), ...(p.measures || [])].some((it) => { const rr = resolveItem(it); return rr && st.directTables.has(rr.table); });
+    if (!uses) return "";
+    const warns = [...(dqAcc.get(obj.id)?.warn || [])];
+    return `<div class="ho-dq-note${warns.length ? " warn" : ""}"><strong>Consulta directa · Athena.</strong> Este objeto consulta Athena cada vez que cambian las selecciones; Athena cobra por los bytes que escanea y los resultados se guardan en caché unos minutos.${warns.map((w) => `<div class="ho-dq-warn">⚠ ${esc(w)}</div>`).join("")}</div>`;
+  }
+
+  function markDirectError(id, msg) {
+    const b = elFor(id)?.querySelector(".ho-obj-dq");
+    if (!b) return;
+    b.classList.remove("busy", "warn");
+    b.classList.add("err");
+    b.textContent = "Consulta directa · Athena · error";
+    b.title = msg;
+  }
+
   async function renderContent(o) {
     const el = elFor(o.id);
     if (!el) return;
@@ -1012,6 +1060,8 @@ export async function render(mount, ctx) {
     const token = (tokens.get(o.id) || 0) + 1;
     tokens.set(o.id, token);
     destroyContent(o.id);
+    dqAcc.delete(o.id);
+    const api = trackedApi(o.id, token); // en esta función, las consultas anotan su detalle de consulta directa
 
     const titleOn = p.showTitles !== false && (p.title || p.subtitle);
     const dynAttr = (t) => (String(t || "").trim().startsWith("=") ? ` data-dyn="${esc(String(t).trim())}"` : "");
@@ -1113,7 +1163,10 @@ export async function render(mount, ctx) {
       if (destroy) cleanups.set(o.id, destroy);
       return;
     }
-    body.innerHTML = `<div class="ho-obj-loading">Calculando…</div>`;
+    // Objeto sobre una tabla en consulta directa: indicador discreto y estado de carga mientras Athena responde.
+    const usesDirect = !!st.directTables?.size && [...(p.dims || []), ...(p.measures || [])].some((it) => { const rr = resolveItem(it); return rr && st.directTables.has(rr.table); });
+    if (usesDirect) inner.insertAdjacentHTML("beforeend", `<span class="ho-obj-dq busy" title="Consultando Athena…">Consulta directa · Athena</span>`);
+    body.innerHTML = `<div class="ho-obj-loading${usesDirect ? " dq" : ""}">${usesDirect ? "Consultando Athena…" : "Calculando…"}</div>`;
 
     try {
       // Módulos adicionales → Condición de cálculo: si no se cumple, se muestra el mensaje en vez de los datos.
@@ -1132,11 +1185,15 @@ export async function render(mount, ctx) {
           if (!rr) return { label: itemLabel(d), field: "", values: [], error: "Dimensión no disponible." };
           try {
             const res = await api.getFieldValues(ctx.appId, rr.field, st.selections);
-            return { label: rr.label || rr.field, field: rr.field, values: res.values };
+            return { label: rr.label || rr.field, field: rr.field, values: res.values, truncated: !!res.direct?.truncated };
           } catch (e) { return { label: rr.label || rr.field, field: rr.field, values: [], error: e.message }; }
         }));
         if (tokens.get(o.id) !== token) return;
-        const fpDestroy = renderFilterPane(body, lists, { interactive: !st.edit, onToggle: toggleSelection });
+        const fpDestroy = renderFilterPane(body, lists, {
+          interactive: !st.edit, onToggle: toggleSelection,
+          // Consulta directa con más valores que el tope: la búsqueda del panel consulta el origen.
+          onSearch: async (l, q) => (await api.getFieldValues(ctx.appId, l.field, st.selections, 1000, q)).values,
+        });
         if (fpDestroy) cleanups.set(o.id, fpDestroy);
         return;
       }
@@ -1362,6 +1419,7 @@ export async function render(mount, ctx) {
     } catch (e) {
       if (tokens.get(o.id) !== token) return;
       body.innerHTML = `<div class="ho-obj-msg err">${esc(e.message)}</div>`;
+      if (usesDirect) markDirectError(o.id, e.message);
     }
   }
 
@@ -2604,7 +2662,7 @@ export async function render(mount, ctx) {
       </div>`;
     const datos = def.ml ? `<div id="mlDatos"><p class="ho-p-hint">Cargando experimentos de ML…</p></div>`
       : isContainer(obj.type) ? containerPropsHtml(obj, containerHelpers(obj))
-      : def.noData ? `<p class="ho-p-hint">Este objeto no usa datos.</p>` : `${roleBlock("dimension", "Dimensiones")}${roleBlock("measure", "Medidas")}${filtersBlock}`;
+      : def.noData ? `<p class="ho-p-hint">Este objeto no usa datos.</p>` : `${roleBlock("dimension", "Dimensiones")}${roleBlock("measure", "Medidas")}${filtersBlock}${directNoteHtml(obj)}`;
 
     // ---------- Ordenar ----------
     const sort = p.sort || { by: "auto", dir: "asc" };

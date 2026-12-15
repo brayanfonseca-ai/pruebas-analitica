@@ -70,6 +70,11 @@ services:
       DATASENSE_CONN_MAX_ROWS: ${DATASENSE_CONN_MAX_ROWS:-200000}
       # Big data: memoria del motor columnar (DuckDB). La JVM usa el 55 % de la RAM para dejarle sitio.
       DATASENSE_BIG_MEMORY: ${DATASENSE_BIG_MEMORY:-1GB}
+      # Consulta directa (Athena sin almacenar datos): caché en memoria, cola por conexión y tiempo máximo.
+      DATASENSE_DIRECT_CACHE_TTL: ${DATASENSE_DIRECT_CACHE_TTL:-300}
+      DATASENSE_DIRECT_CACHE_MB: ${DATASENSE_DIRECT_CACHE_MB:-32}
+      DATASENSE_DIRECT_CONCURRENCY: ${DATASENSE_DIRECT_CONCURRENCY:-3}
+      DATASENSE_DIRECT_TIMEOUT: ${DATASENSE_DIRECT_TIMEOUT:-60}
       JAVA_OPTS: "-XX:MaxRAMPercentage=55 -Dfile.encoding=UTF-8 -Duser.timezone=America/Bogota"
       # Producción: administrador inicial (sin cuentas de demostración). Vacías = se crean admin/editor/viewer de demo.
       DATASENSE_ADMIN_EMAIL: ${DATASENSE_ADMIN_EMAIL:-}

@@ -75,6 +75,8 @@ public class QueryController {
             effectiveTypes.put(name, typesByField);
             displays.put(name, displayByField);
         }
+        QueryResult onDirect = directQuery(appId, spec, idByName, effectiveTypes, displays);
+        if (onDirect != null) return onDirect;
         QueryResult onBig = bigQuery(appId, spec, idByName, effectiveTypes, displays);
         if (onBig != null) return onBig;
         addCalculated(appId, loaded, spec);
@@ -104,6 +106,8 @@ public class QueryController {
             String tableId = (String) row.get("id");
             if (spec.measures() != null && !spec.measures().isEmpty() && name.equals(spec.measures().get(0).table()) && big.isBig(appId, tableId))
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El diagrama de caja y el de distribución aún no están disponibles sobre tablas grandes.");
+            if (spec.measures() != null && !spec.measures().isEmpty() && name.equals(spec.measures().get(0).table()) && directTables.isDirect(appId, tableId))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El diagrama de caja y el de distribución necesitan las filas y no están disponibles en consulta directa.");
             DataFrame df = store.loadShared(appId, tableId);
             loaded.put(name, df);
             Map<String, String> typesByField = new LinkedHashMap<>();
@@ -140,6 +144,50 @@ public class QueryController {
 
     @org.springframework.beans.factory.annotation.Autowired
     private io.datasense.engine.BigTables big;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.engine.direct.DirectTables directTables;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.engine.direct.DirectQueryService directQuery;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.repo.ConnectionRepository connections;
+
+    /** Config (sin enmascarar) de la conexión de una tabla directa. */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> directConfig(io.datasense.engine.direct.DirectTables.Meta meta) {
+        Map<String, Object> conn = connections.getRaw(meta.connectionId()).orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "La conexión «" + meta.connection() + "» de esta tabla en consulta directa ya no existe."));
+        return (Map<String, Object>) conn.getOrDefault("config", Map.of());
+    }
+
+    private static ResponseStatusException directError(io.datasense.engine.direct.DirectException e) {
+        return new ResponseStatusException(HttpStatus.valueOf(e.kind().status), e.getMessage());
+    }
+
+    /**
+     * Consulta directa (Athena sin almacenar datos): si el objeto usa una tabla directa, la consulta se traduce a SQL de
+     * agregación y se ejecuta en Athena. Mezclar la tabla directa con otra no se admite (no hay asociación entre ambas).
+     * {@code null} = no aplica.
+     */
+    private QueryResult directQuery(String appId, QuerySpec spec, Map<String, String> idByName,
+                                    Map<String, Map<String, String>> effectiveTypes, Map<String, Map<String, String>> displays) {
+        java.util.Set<String> refs = new java.util.LinkedHashSet<>();
+        if (spec.measures() != null) spec.measures().forEach(m -> { if (m.table() != null) refs.add(m.table()); });
+        if (spec.dimension() != null && spec.dimension().table() != null) refs.add(spec.dimension().table());
+        if (spec.dimension2() != null && spec.dimension2().table() != null) refs.add(spec.dimension2().table());
+        String direct = null;
+        for (String t : refs) { String id = idByName.get(t); if (id != null && directTables.isDirect(appId, id)) { direct = t; break; } }
+        if (direct == null) return null;
+        if (refs.size() > 1)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La consulta directa no asocia tablas: este objeto mezcla campos de "
+                    + String.join(" y ", refs.stream().map(s -> "«" + s + "»").toList()) + ". Usa campos de una sola tabla, o carga las tablas en memoria o en Big data.");
+        io.datasense.engine.direct.DirectTables.Meta meta = directTables.meta(appId, idByName.get(direct));
+        if (meta == null) return null;
+        try { return directQuery.query(meta, directConfig(meta), spec, effectiveTypes.get(direct), displays.get(direct)); }
+        catch (io.datasense.engine.direct.DirectException e) { throw directError(e); }
+    }
 
     /** Dimensiones calculadas maestras de la app: [{table, field, expr}]. */
     private List<Map<String, Object>> calculatedMasters(String appId) {
@@ -206,6 +254,7 @@ public class QueryController {
                 cand.put("field", f.sourceField());   // identidad física estable
                 cand.put("display", f.display());      // alias de presentación
                 cand.put("type", f.type());            // tipo efectivo
+                if (directTables.isDirect(appId, tableId)) cand.put("direct", true); // consulta directa (Athena)
                 if (EffectiveFields.isMeasureType(f.type())) meas.add(cand); else dims.add(cand);
             }
         }
@@ -271,6 +320,19 @@ public class QueryController {
         StringBuilder blob = new StringBuilder();
         selections.keySet().forEach(k -> blob.append('\u0001').append(k));
         addCalculated(appId, loaded, blob.toString());
+
+        // Consulta directa: SELECT DISTINCT en Athena con las selecciones de las demás, tope y búsqueda en el servidor.
+        for (Map<String, Object> row : rows) {
+            String tableId = (String) row.get("id");
+            DataFrame df = loaded.get((String) row.get("name"));
+            if (df.indexOf(physical) < 0 || !directTables.isDirect(appId, tableId)) continue;
+            io.datasense.engine.direct.DirectTables.Meta meta = directTables.meta(appId, tableId);
+            if (meta == null) continue;
+            int limit = body.get("limit") instanceof Number n ? n.intValue() : 1000;
+            String search = body.get("search") == null ? "" : String.valueOf(body.get("search"));
+            try { return directQuery.values(meta, directConfig(meta), physical, selections, search, limit); }
+            catch (io.datasense.engine.direct.DirectException e) { throw directError(e); }
+        }
 
         // Tabla grande: los valores salen de TODAS las filas (no solo de la muestra), con las selecciones de su tabla.
         for (Map<String, Object> row : rows) {

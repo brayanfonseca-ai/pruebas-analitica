@@ -254,6 +254,7 @@ public class AppCopier {
         for (Map.Entry<String, String> e : tableIds.entrySet()) {
             copyIfExists(from.resolve(e.getKey() + ".csv"), to.resolve(e.getValue() + ".csv"), created);
             copyIfExists(from.resolve(e.getKey() + ".big"), to.resolve(e.getValue() + ".big"), created);
+            copyIfExists(from.resolve(e.getKey() + ".direct"), to.resolve(e.getValue() + ".direct"), created);
         }
     }
 
@@ -311,7 +312,7 @@ public class AppCopier {
 
     private static void deleteQuietly(List<Path> paths) {
         for (Path p : paths) {
-            if (p.getFileName().toString().endsWith(".big")) BigTables.deleteDir(p);
+            if (p.getFileName().toString().endsWith(".big") || p.getFileName().toString().endsWith(".direct")) BigTables.deleteDir(p);
             else try { Files.deleteIfExists(p); } catch (IOException ignored) {}
         }
     }

@@ -663,7 +663,7 @@ export function renderTable(host, props, result, totals, { onSelect, selectedVal
 /* --------------------------------------------------------------------------
    Panel de filtrado. lists: [{label, field, values:[{value, state}]}]
    -------------------------------------------------------------------------- */
-export function renderFilterPane(host, lists, { onToggle, interactive }) {
+export function renderFilterPane(host, lists, { onToggle, interactive, onSearch }) {
   host.innerHTML = `<div class="ho-fp">${lists.map((l, li) => `
     <div class="ho-fp-list" data-li="${li}">
       <div class="ho-fp-head">
@@ -680,7 +680,25 @@ export function renderFilterPane(host, lists, { onToggle, interactive }) {
   host.querySelectorAll(".ho-fp-list").forEach((listEl) => {
     const l = lists[Number(listEl.dataset.li)];
     const search = listEl.querySelector(".ho-fp-search");
+    // Consulta directa con más valores que el tope: la búsqueda se resuelve en el origen (SELECT DISTINCT … LIKE).
+    const paint = () => {
+      const box = listEl.querySelector(".ho-fp-values");
+      box.innerHTML = l.values.length ? l.values.map((v, vi) => `
+          <div class="ho-fp-val st-${esc(v.state)}" data-vi="${vi}" title="${esc(fmt(v.value))}">${esc(fmt(v.value))}</div>`).join("")
+        : `<div class="ho-fp-err">Sin coincidencias.</div>`;
+      if (interactive) box.querySelectorAll(".ho-fp-val").forEach((el) =>
+        el.addEventListener("click", () => onToggle(l.field, l.values[Number(el.dataset.vi)].value)));
+    };
+    let searchTimer = null;
     search.addEventListener("input", () => {
+      if (l.truncated && onSearch) {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(async () => {
+          try { l.values = await onSearch(l, search.value.trim()); } catch { /* se conserva la lista actual */ }
+          paint();
+        }, 350);
+        return;
+      }
       const q = search.value.toLowerCase();
       listEl.querySelectorAll(".ho-fp-val").forEach((el) => {
         el.hidden = q && !el.textContent.toLowerCase().includes(q);

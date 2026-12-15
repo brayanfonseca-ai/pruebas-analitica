@@ -196,9 +196,9 @@ export const deleteVariable = (appId, id) =>
 
 /* ----------------------- Valores de campo (panel de filtrado) ----------------------- */
 // Devuelve {field, values:[{value, state}]} con state = selected|possible|alternative|excluded.
-export const getFieldValues = (appId, field, selections = {}, limit = 1000) =>
+export const getFieldValues = (appId, field, selections = {}, limit = 1000, search = "") =>
   request(`/apps/${encodeURIComponent(appId)}/fields/values`, {
-    method: "POST", body: { field, selections, limit },
+    method: "POST", body: { field, selections, limit, ...(search ? { search } : {}) },
   });
 
 /* ----------------------- Expresiones (fx) ----------------------- */

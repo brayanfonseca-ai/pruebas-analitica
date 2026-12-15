@@ -710,19 +710,20 @@ export async function render(mount, ctx) {
    * Mismo criterio que la carga normal: si el script es el auto-generado se refresca entero; si es propio, se añade
    * (o reemplaza) el bloque de la tabla y, si no había cambios sin guardar, se guarda como versión nueva.
    */
-  async function syncBigScript(j) {
+  async function syncBigScript(j, kind = "big") {
     const name = j.table_name;
+    const label = kind === "direct" ? "consulta directa" : "big data";
     const wasDirty = dirty;
     const fresh = await getScript(ctx.appId);
     if (!dirty && !fresh.is_custom) {
       setCode(fresh.text || ""); genBadge.textContent = "auto-generado"; renderSectionList();
-      return "El script de datos se actualizó con la carga big data (sin LIMIT).";
+      return `El script de datos se actualizó con la carga en ${label}${kind === "direct" ? "" : " (sin LIMIT)"}.`;
     }
     if (!j.script) return "";
     const nm = String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const cur = getCode();
     // Bloque anterior de la misma tabla (p. ej. el SELECT … LIMIT 1000 de la vista previa): se sustituye, no se duplica.
-    const old = new RegExp(`(?:^|\\n)(?:-- #bigdata[^\\n]*\\n)?CREATE\\s+(?:OR\\s+REPLACE\\s+)?TABLE\\s+"?${nm}"?\\s+AS[\\s\\S]*?;[ \\t]*(?=\\n|$)`, "i");
+    const old = new RegExp(`(?:^|\\n)(?:-- #(?:bigdata|directquery)[^\\n]*\\n)?CREATE\\s+(?:OR\\s+REPLACE\\s+)?TABLE\\s+"?${nm}"?\\s+AS[\\s\\S]*?;[ \\t]*(?=\\n|$)`, "i");
     const stmt = j.script.replace(/^\s*USE\s+CONNECTION\s+'(?:[^']|'')*'\s*;\s*/i, "").replace(/\s+$/, "");
     if (sqlMode() && old.test(cur)) {
       setCode(cur.replace(old, (m) => (m.startsWith("\n") ? "\n" : "") + stmt));
@@ -731,11 +732,11 @@ export async function render(mount, ctx) {
       insertAtCursor(`\n${tabMarker(name)}\n${j.script}`);
     }
     if (canEdit && !wasDirty) {
-      const sv = await putScript(ctx.appId, getCode(), `Carga big data de ${name}`);
+      const sv = await putScript(ctx.appId, getCode(), `Carga en ${label} de ${name}`);
       dirty = false; genBadge.textContent = `editado · v${sv.version}`;
-      return `Sentencia big data de ${name} guardada en el script (v${sv.version}).`;
+      return `Sentencia de ${label} de ${name} guardada en el script (v${sv.version}).`;
     }
-    return `Sentencia big data de ${name} añadida al script (guárdalo para conservarlo).`;
+    return `Sentencia de ${label} de ${name} añadida al script (guárdalo para conservarlo).`;
   }
 
   async function doLoadConnection(conn, params, filter) {
@@ -746,7 +747,7 @@ export async function render(mount, ctx) {
     }
     try {
       prog.step(`Conectando con «${conn.name}»…`);
-      const modeTxt = params.mode === "all" ? "todas las filas" : params.mode === "sample" ? `muestra aleatoria de ${params.limit} filas` : params.limit ? `primeras ${params.limit} filas` : "";
+      const modeTxt = params.mode === "direct" ? "consulta directa: solo el esquema, sin descargar filas" : params.mode === "all" ? "todas las filas" : params.mode === "sample" ? `muestra aleatoria de ${params.limit} filas` : params.limit ? `primeras ${params.limit} filas` : "";
       prog.step((params.query ? "Ejecutando la consulta SQL en la fuente" : `Extrayendo ${params.table || params.key || "datos"}`) + (modeTxt ? ` (${modeTxt})…` : "…"));
       const r = await loadConnection(ctx.appId, conn.id, params);
       if (!r || r.ok === false) {
@@ -757,8 +758,17 @@ export async function render(mount, ctx) {
       const t = r.table || {};
       if (params.transform) prog.step(`Transformaciones aplicadas: ${r.rowsExtracted ?? "?"} filas extraídas → ${t.rows} cargadas.`, "ok");
       (r.warnings || []).forEach((w) => prog.step(w, "warn"));
-      prog.step("Materializando la tabla en el modelo…", "ok");
-      prog.tables([{ table: t.name, rows: t.rows, fields: t.columns || t.fields || [], source: conn.name }]);
+      prog.step(r.direct ? "Registrando el esquema en el modelo (sin descargar filas)…" : "Materializando la tabla en el modelo…", "ok");
+      prog.tables([{ table: t.name, rows: t.rows, fields: t.columns || t.fields || [], source: r.direct ? "Consulta directa" : conn.name }]);
+      if (r.direct) {
+        const msg = await syncBigScript({ table_name: t.name, script: r.script }, "direct").catch((e) => `No se pudo actualizar el script de datos: ${e.message}`);
+        if (msg) prog.step(msg, "ok");
+        prog.done(`${r.message} Cada objeto de la hoja consultará Athena (con caché).`);
+        status.textContent = r.message;
+        status.style.color = "var(--q-green-dark, #0f2a52)";
+        renderConnections(filter);
+        return;
+      }
       // En paralelo: el código de carga queda en el editor para empezar a modelar.
       const fresh = await getScript(ctx.appId).catch(() => null);
       if (!dirty && fresh && !fresh.is_custom) {
@@ -894,7 +904,7 @@ export async function render(mount, ctx) {
     const stageOf = (t) => /conectando|consulta|extrayendo|trayendo/i.test(t) ? 1 : /tabla .* lista|materializando|transformaciones/i.test(t) ? 2 : /guardando|preparando|script/i.test(t) ? 0 : -1;
     const tableCard = (name, rows, fields, source, max) => `<article class="lp-tcard" style="--p:${Math.max(4, Math.round((rows / Math.max(1, max)) * 100))}%">
         <header><span class="lp-tico">▦</span><b title="${esc(name)}">${esc(name)}</b>${source ? `<em>${esc(source)}</em>` : ""}</header>
-        <div class="lp-tnum"><strong data-to="${rows}">0</strong><span>filas</span><strong class="sm">${fields}</strong><span>campos</span></div>
+        <div class="lp-tnum">${/^Consulta directa/.test(source || "") ? `<span>sin filas locales ·</span>` : `<strong data-to="${rows}">0</strong><span>filas</span>`}<strong class="sm">${fields}</strong><span>campos</span></div>
         <i class="lp-tbar"><i></i></i></article>`;
     const countUp = (root) => root.querySelectorAll("[data-to]").forEach((el) => {
       const to = Number(el.dataset.to) || 0, s = performance.now();
@@ -944,7 +954,7 @@ export async function render(mount, ctx) {
         const host = $l("#lpTables");
         if (!host.children.length && seenTables.size) api.tables([...seenTables].map(([name, v]) => ({ name, ...v })));
         const cards = [...host.querySelectorAll(".lp-tcard")];
-        const rows = cards.reduce((a, c) => a + (Number(c.querySelector("[data-to]").dataset.to) || 0), 0);
+        const rows = cards.reduce((a, c) => a + (Number(c.querySelector("[data-to]")?.dataset.to) || 0), 0);
         const fields = cards.reduce((a, c) => a + (Number(c.querySelector(".sm").textContent) || 0), 0);
         const secs = ((performance.now() - t0) / 1000).toLocaleString("es-CO", { maximumFractionDigits: 1 });
         const r = $l("#lpResult");

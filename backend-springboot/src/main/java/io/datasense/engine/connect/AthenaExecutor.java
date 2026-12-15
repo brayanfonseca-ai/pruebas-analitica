@@ -76,8 +76,15 @@ public class AthenaExecutor implements ConnectionExecutor {
         return 30_000L;
     }
 
+    /** Sustituto de Athena para desarrollo y pruebas (solo con DATASENSE_DIRECT_SIMULATOR); en producción es null o inactivo. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private io.datasense.engine.direct.LocalDirectRunner simulator;
+
+    private boolean simulated() { return simulator != null && simulator.active(); }
+
     @Override
     public ExecResult test(Map<String, Object> config) {
+        if (simulated()) return ExecResult.ok("Conexión Athena SIMULADA (DuckDB local): no se consulta Athena.");
         try (AthenaClient athena = client(config)) {
             String execId = startQuery(athena, config, "SELECT 1");
             QueryExecutionState state = waitFor(athena, execId, timeoutMs(config));
@@ -102,6 +109,7 @@ public class AthenaExecutor implements ConnectionExecutor {
         }
         // Mismo SQL que muestra el script: modo (todo/parcial/muestra) + poda de columnas.
         String query = LoadScripts.sqlFor("athena", config, p);
+        if (simulated()) return simulator.load(query, maxRows(p));
         try (AthenaClient athena = client(config)) {
             String execId = startQuery(athena, config, query);
             QueryExecutionState state = waitFor(athena, execId, timeoutMs(config));
@@ -311,6 +319,7 @@ public class AthenaExecutor implements ConnectionExecutor {
     public long count(Map<String, Object> config, Map<String, Object> params) {
         String sql = LoadScripts.sqlFor("athena", config, params == null ? Map.of() : params);
         if (sql.isBlank()) return -1;
+        if (simulated()) return simulator.count(sql);
         try (AthenaClient athena = client(config)) {
             String execId = startQuery(athena, config, "SELECT count(*) FROM (" + sql + ") t");
             if (waitFor(athena, execId, timeoutMs(config)) != QueryExecutionState.SUCCEEDED) return -1;
@@ -340,6 +349,7 @@ public class AthenaExecutor implements ConnectionExecutor {
         String catalog = AwsSupport.str(config.get("dataSource"));
         if (catalog.isBlank()) catalog = "AwsDataCatalog";
         String database = AwsSupport.str(p.get("database"));
+        if (simulated()) return simulator.browse(database);
         try (AthenaClient athena = client(config)) {
             List<Map<String, Object>> items = new ArrayList<>();
             if (database.isBlank()) {

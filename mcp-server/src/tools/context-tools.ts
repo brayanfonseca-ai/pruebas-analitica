@@ -95,13 +95,18 @@ export const contextTools: ContextTool[] = [
     name: "get_field_values",
     title: "Valores de un campo",
     description:
-      "Obtiene los valores distintos de un campo con su estado asociativo (como Qlik). Devuelve {field, values:[{value,state}]} con state = selected (seleccionado), possible (compatible con las selecciones de los otros campos), alternative (el campo tiene seleccion y el valor la cambiaria sin romper las demas) o excluded (incompatible con las selecciones de otros campos, tambien de otras tablas asociadas por un campo comun). Sin 'selections' todos son possible. POST /api/v1/apps/{appId}/fields/values con {field, selections?}.",
+      "Obtiene los valores distintos de un campo con su estado asociativo (como Qlik). Devuelve {field, values:[{value,state}]} con state = selected (seleccionado), possible (compatible con las selecciones de los otros campos), alternative (el campo tiene seleccion y el valor la cambiaria sin romper las demas) o excluded (incompatible con las selecciones de otros campos, tambien de otras tablas asociadas por un campo comun). Sin 'selections' todos son possible. En una tabla en consulta directa (Athena sin almacenar datos) el valor sale de un SELECT DISTINCT limitado en Athena: solo hay selected/possible/alternative (nunca excluded), 'limit' (default 1000, max 5000) y 'search' (texto contenido) se resuelven en Athena, y la respuesta trae 'direct' {cache, ms, bytes_scanned, truncated, warnings, partition_warning}. POST /api/v1/apps/{appId}/fields/values con {field, selections?, limit?, search?}.",
     inputShape: fieldValuesShape,
     handler: async (args) =>
       toToolText(
         await post(
           `/api/v1/apps/${encodeURIComponent(String(args.appId))}/fields/values`,
-          { field: String(args.field), ...(args.selections !== undefined ? { selections: args.selections } : {}) },
+          {
+            field: String(args.field),
+            ...(args.selections !== undefined ? { selections: args.selections } : {}),
+            ...(args.limit !== undefined ? { limit: args.limit } : {}),
+            ...(args.search !== undefined ? { search: args.search } : {}),
+          },
         ),
       ),
   },

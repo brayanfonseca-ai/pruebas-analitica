@@ -159,6 +159,15 @@ public class ConnectionController {
             return Map.of("ok", false, "message", "Conector no soportado: " + connector);
         if ("big".equals(LoadScripts.mode(p)))
             return Map.of("ok", false, "message", "El modo big data se carga por segmentos en segundo plano: usa POST /big-load.");
+        if ("direct".equals(LoadScripts.mode(p))) {
+            try {
+                Map<String, Object> withId = new LinkedHashMap<>(conn);
+                withId.put("id", connId);
+                return directLoads.register(appId, withId, p);
+            } catch (Exception e) {
+                return Map.of("ok", false, "message", message(e));
+            }
+        }
 
         try {
             DataTransform.Result tr = Extraction.load(exec, config, p);
@@ -261,6 +270,9 @@ public class ConnectionController {
 
     @org.springframework.beans.factory.annotation.Autowired
     private BigLoadService bigLoads;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private DirectLoadService directLoads;
 
     @DeleteMapping("/{connId}")
     public ResponseEntity<Void> delete(@PathVariable String appId, @PathVariable String connId, HttpServletRequest req) {

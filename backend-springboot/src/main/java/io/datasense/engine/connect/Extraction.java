@@ -49,6 +49,8 @@ public final class Extraction {
         // Big data no se trae a memoria: lo carga BigLoadService por segmentos (sin esta guarda bajaría la tabla entera).
         if ("big".equals(LoadScripts.mode(p)))
             throw new IllegalArgumentException("El modo big data carga la tabla completa por segmentos en segundo plano (POST /big-load); no se puede traer en memoria.");
+        if ("direct".equals(LoadScripts.mode(p)))
+            throw new IllegalArgumentException("El modo consulta directa no descarga filas: la tabla se registra con su esquema y cada objeto consulta Athena.");
         long total = check(exec, config, p);
         if ("all".equals(LoadScripts.mode(p)) && total < 0 && SQL.contains(exec.type())) {
             p.put("mode", "partial");

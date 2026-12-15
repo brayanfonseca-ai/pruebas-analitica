@@ -25,14 +25,23 @@ public final class LoadScripts {
 
     public static String mode(Map<String, Object> p) {
         String m = AwsSupport.str(p.get("mode")).trim().toLowerCase();
-        return switch (m) { case "all", "todo" -> "all"; case "big", "bigdata" -> "big"; case "sample", "muestra" -> "sample"; default -> "partial"; };
+        return switch (m) {
+            case "all", "todo" -> "all";
+            case "big", "bigdata" -> "big";
+            case "direct", "directquery", "directa" -> "direct";
+            case "sample", "muestra" -> "sample";
+            default -> "partial";
+        };
     }
+
+    /** Marca (comentario antes del bloque) de una tabla en consulta directa: no se descargan filas, se consulta Athena. */
+    public static final String DIRECT_MARK = "#directquery";
 
     /** Marca (comentario antes del bloque) que identifica una sentencia de carga big data en el script. */
     public static final String BIG_MARK = "#bigdata";
 
     /** Modos que traen todas las filas sin LIMIT: «all» y «big» (big data: toda la tabla por segmentos). */
-    private static boolean unlimited(String mode) { return "all".equals(mode) || "big".equals(mode); }
+    private static boolean unlimited(String mode) { return "all".equals(mode) || "big".equals(mode) || "direct".equals(mode); }
 
     public static int limit(Map<String, Object> p) {
         try {
@@ -135,6 +144,8 @@ public final class LoadScripts {
             // Big data: la marca queda como comentario antes del bloque; «Ejecutar script» relanza la carga por segmentos.
             if ("big".equals(mode(params)))
                 sb.append("// ").append(BIG_MARK).append(" Carga completa por segmentos (sin LIMIT). Al ejecutar el script se recarga la tabla entera en segundo plano.\n");
+            if ("direct".equals(mode(params)))
+                sb.append("// ").append(DIRECT_MARK).append(" Consulta directa: no se descargan filas; cada objeto de la hoja consulta Athena. Al ejecutar el script solo se actualiza el esquema.\n");
             sb.append(head).append(fields).append(whereLine).append(";\n");
             sb.append("SQL ").append(sqlFor(connector, config, params)).append(";\n");
             return sb.toString();

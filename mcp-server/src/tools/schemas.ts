@@ -32,6 +32,17 @@ export const fieldValuesShape = {
     .describe(
       "Selecciones actuales { <campo>: [valores] }. Con ellas cada valor devuelve su estado asociativo: selected (seleccionado), possible (compatible), alternative (este campo tiene seleccion y el valor es compatible con las demas) o excluded (incompatible con la seleccion de otros campos, tambien entre tablas asociadas).",
     ),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(5000)
+    .optional()
+    .describe("Maximo de valores (solo tablas en consulta directa; default 1000)."),
+  search: z
+    .string()
+    .optional()
+    .describe("Texto que debe contener el valor (solo tablas en consulta directa: se busca en Athena, sin distinguir mayusculas)."),
 };
 
 // ----------------------------------------------------------------------------

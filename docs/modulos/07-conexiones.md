@@ -43,6 +43,12 @@ Conectar a fuentes externas y traer datos de verdad. Catálogo amplio de conecto
   - `ConnectionRepository` — enmascara secretos (claves, tokens, contraseñas) en las respuestas.
 - Frontend: `frontend/js/connections.js` (catálogo + `openConnectionWizard`), `frontend/js/conn-hub.js` (desde el hub), métodos en `frontend/js/api.js`.
 
+## Consulta directa (solo Amazon Athena)
+
+Cuarta opción del desplegable **Extracción** en Athena: **«Consulta directa: sin descargar datos»**. Al cargar no se baja ninguna fila: se guarda el esquema (campos, tipos, claves de partición) y una muestra de 100 filas para la vista previa; cada objeto de la hoja ejecuta SQL de agregación en Athena. En el selector aparece una explicación corta de ventajas y contras, el campo *Cantidad de filas* se oculta y la pestaña Transformar avisa de que no aplica. En el script la sentencia lleva la marca `-- #directquery`; **Ejecutar script** solo actualiza el esquema. En la hoja, los objetos sobre esa tabla muestran el indicador **«Consulta directa · Athena»** (ámbar si la consulta no filtra por partición; el detalle y el coste aproximado salen al pasar el cursor y en Propiedades › Datos). Diseño, comparación con Qlik, Power BI y Tableau, costes y límites: [26-consulta-directa.md](./26-consulta-directa.md).
+
+Backend: `engine/direct/` (`DirectSql` traduce el objeto a SQL, `DirectQueryService` aplica caché LRU, deduplicación, cola por conexión, tiempo máximo y tope de filas; `DirectTables` guarda `meta.json` en `<tableId>.direct/`), `AthenaDirectRunner` (cliente de Athena con `ResultReuseConfiguration`), `DirectLoadService` (registro de la tabla), `DirectController` (`GET /direct/stats`, `DELETE /direct/cache`) y la rama `directQuery` de `QueryController`.
+
 ## Big data: toda la tabla por segmentos (solo Amazon Athena)
 
 Para tablas de millones de filas que no caben en una carga normal (tope de 200.000 filas por extracción).

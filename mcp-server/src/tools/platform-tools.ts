@@ -164,7 +164,7 @@ const EXTRACTION = {
   database: z.string().optional().describe("Base (Athena)."),
   query: z.string().optional().describe("Consulta SQL propia (reemplaza 'table')."),
   key: z.string().optional().describe("Objeto S3 (CSV/xlsx)."),
-  mode: z.enum(["all", "partial", "sample", "big"]).optional().describe("all = todo sin limite (max 200.000 filas; en Athena usa big); partial = primeras 'limit' filas (default); sample = 'limit' filas aleatorias; big = (solo Athena) tabla completa por segmentos sin LIMIT: con preview_connection devuelve el script big data (marca #bigdata) y la carga se hace con start_big_load (load_connection lo rechaza)."),
+  mode: z.enum(["all", "partial", "sample", "big", "direct"]).optional().describe("all = todo sin limite (max 200.000 filas; en Athena usa big); partial = primeras 'limit' filas (default); sample = 'limit' filas aleatorias; big = (solo Athena) tabla completa por segmentos sin LIMIT: con preview_connection devuelve el script big data (marca #bigdata) y la carga se hace con start_big_load (load_connection lo rechaza); direct = (solo Athena) CONSULTA DIRECTA: no se descargan filas, load_connection registra solo el esquema (campos, tipos, particiones) y cada consulta (run_query, get_field_values, objetos de hoja) se ejecuta como SQL de agregacion en Athena; con preview_connection devuelve el script con la marca #directquery."),
   limit: z.number().optional().describe("Cantidad de filas para partial/sample (default 1000)."),
   tableName: z.string().optional().describe("Nombre de la tabla destino."),
   transform: z.object({
@@ -281,6 +281,27 @@ export const platformTools: ContextTool[] = [
     description: "Cancela una carga big data en cola o en curso (detiene la exportacion de Athena o la descarga de segmentos; la tabla anterior, si existia, se conserva). Devuelve {ok:true}. DELETE /api/v1/apps/{appId}/connections/big-loads/{jobId}.",
     inputShape: { ...appId, jobId: id("Id del trabajo.") },
     handler: async (a) => toToolText(await del(`${A(a.appId)}/connections/big-loads/${E(a.jobId)}`)),
+  },
+  {
+    name: "load_direct_query",
+    title: "Registrar una tabla en consulta directa (Athena)",
+    description: "Carga una tabla Athena en modo CONSULTA DIRECTA (como Direct Query de Qlik): NO descarga filas; guarda solo el esquema (campos, tipos, claves de particion) y una muestra de 100 filas para la vista previa. Despues cada run_query / get_field_values / objeto de hoja sobre esa tabla se traduce a SQL de agregacion (GROUP BY, SUM/COUNT/AVG/MIN/MAX, COUNT DISTINCT, WHERE con las selecciones) y se ejecuta en Athena; solo vuelve el resultado agregado. Hay cache en memoria (TTL 5 min), deduplicacion de consultas identicas, cola de 3 consultas simultaneas por conexion, tiempo maximo de 60 s y tope de 5.000 filas por consulta. Limites: no asocia tablas (un objeto usa campos de una sola tabla), sin estados 'excluded', sin dimensiones calculadas ni funciones en medidas compuestas (solo aritmetica entre agregaciones), sin query_distribution. Athena cobra por bytes escaneados: si la tabla esta particionada, selecciona una particion (year, month...) para escanear menos. Devuelve {ok, message, table:{id,name,fields}, partitions, script (con la marca #directquery)}. Volver a cargar la tabla actualiza su esquema sin cambiar su id. Equivale a load_connection con mode=direct. POST /api/v1/apps/{appId}/connections/{connId}/load.",
+    inputShape: { ...appId, connId: id("Id de la conexion Athena."), ...Object.fromEntries(Object.entries(EXTRACTION).filter(([k]) => ["table", "database", "query", "tableName"].includes(k))) },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/connections/${E(a.connId)}/load`, { ...pick(a, ["table", "database", "query", "tableName"]), mode: "direct" })),
+  },
+  {
+    name: "get_direct_query_stats",
+    title: "Estado de la consulta directa",
+    description: "Contadores de la consulta directa del servidor: aciertos de cache (cache_hits), consultas compartidas con otra en vuelo (shared_with_inflight), consultas ejecutadas en Athena (executed), errores, resultados reutilizados por Athena (reused_by_engine), bytes escaneados y coste estimado en USD (estimated_cost_usd, 5 USD/TB con minimo de 10 MB por consulta), consultas en curso y en cola (running/waiting y sus maximos), entradas y bytes de la cache, y los limites activos. Incluye 'tables': las tablas de la app en consulta directa con su conexion, numero de campos y claves de particion. GET /api/v1/apps/{appId}/direct/stats.",
+    inputShape: { ...appId },
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/direct/stats`)),
+  },
+  {
+    name: "clear_direct_query_cache",
+    title: "Vaciar la cache de consulta directa",
+    description: "Vacia la cache de resultados de la consulta directa (y la memoria de errores por limite de bytes): la siguiente consulta de cada objeto va a Athena y cobra bytes escaneados. Usala cuando los datos de origen cambiaron. Devuelve {ok:true}. DELETE /api/v1/apps/{appId}/direct/cache.",
+    inputShape: { ...appId },
+    handler: async (a) => toToolText(await del(`${A(a.appId)}/direct/cache`)),
   },
   {
     name: "delete_connection",

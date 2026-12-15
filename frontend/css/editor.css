@@ -246,6 +246,10 @@
 .ed-ds-hint { padding: 18px; margin: 0; line-height: 1.5; }
 .ed-ds-banner { padding: 8px 12px; font-size: 12.5px; border-bottom: 1px solid var(--q-border); }
 .ed-ds-banner.err { background: #fdf0ef; color: #7a1f1f; }
+.ed-ds-modehelp { margin: 0 0 10px; padding: 9px 12px; border: 1px solid var(--q-border); border-left: 3px solid var(--ds-accent, #1f5fbf); border-radius: 6px; background: var(--ds-surface-2, #fafbfd); font-size: 12.5px; line-height: 1.45; color: var(--ds-text, #1b2330); }
+.ed-ds-modehelp[hidden] { display: none; }
+.ed-ds-modehelp ul { margin: 6px 0 0; padding-left: 18px; }
+.ed-ds-modehelp li { margin: 2px 0; }
 .ed-ds-banner.warn { background: #fdf9ec; color: #6b5310; }
 .ed-ds-excl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--q-border); font-size: 12px; color: var(--q-muted); background: var(--ds-surface-2, #fafbfd); }
 .ed-ds-chip { border: 1px solid var(--ds-border-2, #c9cfe0); background: var(--ds-surface, #fff); border-radius: 12px; padding: 3px 9px; font-size: 12px; cursor: pointer; color: var(--ds-text, #1b2330); }

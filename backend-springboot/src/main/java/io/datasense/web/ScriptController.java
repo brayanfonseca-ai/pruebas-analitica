@@ -43,6 +43,12 @@ public class ScriptController {
     @org.springframework.beans.factory.annotation.Autowired
     private BigLoadService bigLoads;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.engine.direct.DirectTables directTables;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private DirectLoadService directLoads;
+
     private final AppRepository apps;
     private final TableRepository tables;
     private final TableStore store;
@@ -245,6 +251,15 @@ public class ScriptController {
 
     /** ¿La sentencia de la tabla lleva la marca {@code #bigdata} en la línea (comentario) anterior a su cabecera? */
     static boolean isBigMarked(String script, String table) {
+        return isMarked(script, table, io.datasense.engine.connect.LoadScripts.BIG_MARK);
+    }
+
+    /** ¿La sentencia de la tabla lleva la marca {@code #directquery} (consulta directa) antes de su cabecera? */
+    static boolean isDirectMarked(String script, String table) {
+        return isMarked(script, table, io.datasense.engine.connect.LoadScripts.DIRECT_MARK);
+    }
+
+    private static boolean isMarked(String script, String table, String mark) {
         if (script == null) return false;
         String[] lines = script.split("\\r?\\n");
         java.util.regex.Pattern head = java.util.regex.Pattern.compile(
@@ -255,7 +270,7 @@ public class ScriptController {
             for (int k = i - 1; k >= 0; k--) {
                 String t = lines[k].trim();
                 if (t.isEmpty()) continue;
-                return t.startsWith("//") && t.contains(io.datasense.engine.connect.LoadScripts.BIG_MARK);
+                return t.startsWith("//") && t.contains(mark);
             }
         }
         return false;
@@ -393,6 +408,16 @@ public class ScriptController {
                     } catch (IllegalArgumentException e) {
                         log.add("ADVERTENCIA: " + name + ": " + e.getMessage());
                     }
+                } else if (directTables.isDirect(appId, tableId) || isDirectMarked(script, name)) {
+                    // Consulta directa: solo se actualiza el esquema (campos, tipos, particiones); no se baja ninguna fila.
+                    try {
+                        Map<String, Object> withId = new LinkedHashMap<>(conn.get());
+                        withId.put("id", src.get("conn_id"));
+                        directLoads.register(appId, withId, (Map<String, Object>) src.get("params"));
+                        log.add("Tabla " + name + " en consulta directa: esquema actualizado desde «" + connName + "» (no se descargan filas).");
+                    } catch (RuntimeException e) {
+                        log.add("ADVERTENCIA: " + name + " (consulta directa): " + e.getMessage() + " (se conserva el esquema anterior).");
+                    }
                 } else {
                     log.add("Conectando con «" + connName + "» y trayendo " + name + "…");
                     Map<String, Object> params = (Map<String, Object>) src.get("params");
@@ -429,6 +454,15 @@ public class ScriptController {
                 }
             }
             DataFrame df = store.load(appId, tableId);
+            if (directTables.isDirect(appId, tableId)) {
+                log.add(String.format("Tabla %s lista en consulta directa: %d campos, sin filas locales.", name, df.columns().size()));
+                Map<String, Object> s = new LinkedHashMap<>();
+                s.put("table", name); s.put("rows", 0); s.put("fields", df.columns()); s.put("mode", "direct");
+                s.put("source", src == null ? "archivo" : String.valueOf(src.get("conn_name")));
+                s.put("connector", src == null ? "file" : String.valueOf(src.get("connector")));
+                summary.add(s);
+                continue;
+            }
             int rows = bigTables.isBig(appId, tableId)
                     ? (int) Math.min(Integer.MAX_VALUE, ((Number) bigTables.meta(appId, tableId).getOrDefault("rows", df.rowCount())).longValue())
                     : df.rowCount();
