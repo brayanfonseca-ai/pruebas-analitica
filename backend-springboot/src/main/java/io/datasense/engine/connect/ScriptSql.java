@@ -236,7 +236,8 @@ public final class ScriptSql {
         String from = null, where = null, resident = null;
         if (fromAt >= 0) {
             String f = rest.substring(fromAt + 4, whereAt > fromAt ? whereAt : rest.length()).trim();
-            Matcher fm = Pattern.compile("(?s)^\\[(lib://[^\\]]+)\\].*").matcher(f);
+            // lib://… (archivos, S3) y capsule://… (tabla alimentada por una cápsula) se leen con read_file.
+            Matcher fm = Pattern.compile("(?s)^\\[((?:lib|capsule)://[^\\]]+)\\].*").matcher(f);
             from = fm.matches() ? "read_file('" + fm.group(1).replace("'", "''") + "')" : f;
         } else if (resAt >= 0) {
             resident = unquote(rest.substring(resAt + 8, whereAt > resAt ? whereAt : rest.length()).trim());
@@ -419,7 +420,8 @@ public final class ScriptSql {
             String marks = lastComment;
             lastComment = "";
             Matcher use = Pattern.compile("(?is)^USE\\s+CONNECTION\\s+'((?:[^']|'')*)'$").matcher(stmt);
-            if (use.matches()) { conn = use.group(1).replace("''", "'"); continue; }
+            // La marca (#bigdata, #directquery) puede ir antes o después del USE CONNECTION: no se consume aquí.
+            if (use.matches()) { conn = use.group(1).replace("''", "'"); lastComment = marks; continue; }
             Matcher ct = CREATE_STMT.matcher(stmt);
             if (!ct.matches()) continue;
             String name = unquote(ct.group(2));

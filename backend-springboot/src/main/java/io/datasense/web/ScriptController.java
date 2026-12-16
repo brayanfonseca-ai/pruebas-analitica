@@ -488,6 +488,7 @@ public class ScriptController {
         List<io.datasense.engine.connect.ScriptSql.Stmt> stmts;
         try { stmts = io.datasense.engine.connect.ScriptSql.statements(sqlText); } catch (RuntimeException e) { return built; }
         java.util.Set<String> seen = new java.util.HashSet<>();
+        String nat = null;   // el script en formato interno, solo si alguna sentencia va contra una conexión
         // Última sentencia de cada tabla: los campos calculados se añaden solo al final de su cadena de CREATE OR REPLACE.
         Map<String, Integer> lastAt = new java.util.HashMap<>();
         for (int k = 0; k < stmts.size(); k++) lastAt.put(stmts.get(k).name().strip().toLowerCase(java.util.Locale.ROOT), k);
@@ -501,13 +502,25 @@ public class ScriptController {
             if (only != null && !only.contains(name.strip().toLowerCase(java.util.Locale.ROOT))) continue;
             Map<String, Object> ex = findTable(appId, name);
             boolean fresh = ex == null;
+            // Sentencia contra una conexión (USE CONNECTION): el SELECT va al conector de esa conexión, sea cual sea
+            // (SQL Server, Postgres, MySQL, Oracle, Redshift, Athena, vía gateway), también con #bigdata o #directquery.
+            if (st.connection() != null && !again && remoteStatement(appId, st, ex, seen)) {
+                if (nat == null) {
+                    try { nat = io.datasense.engine.connect.ScriptSql.toNative(sqlText); } catch (RuntimeException e) { nat = ""; }
+                }
+                buildRemote(appId, user, st, ex, nat, lastOfTable, log, built);
+                continue;
+            }
             // Motor SQL completo: JOIN / GROUP BY / ORDER BY / lectura de la propia tabla, o el bloque de carga de una tabla de archivo.
             String stem = st.advanced() ? null : fileStem(st);
             boolean ownFile = !fresh && "file".equals(st.from()) && stem != null && stem.equalsIgnoreCase(name)
                     && !connections.tableSources(appId).containsKey(String.valueOf(ex.get("id")))
                     && !prepareSvc.isApplied(String.valueOf(ex.get("id")));
             if (st.advanced() || ownFile) {
-                if (!fresh && connections.tableSources(appId).containsKey(String.valueOf(ex.get("id")))) continue;
+                // Tabla de una conexión: la recarga de siempre, salvo que su sentencia de conexión la acabe de construir
+                // (entonces un CREATE OR REPLACE posterior la sigue transformando aquí).
+                if (!fresh && connections.tableSources(appId).containsKey(String.valueOf(ex.get("id")))
+                        && !built.contains(String.valueOf(ex.get("id")))) continue;
                 try {
                     if (ownFile) {
                         // El origen intacto (el archivo subido, sin campos calculados): el script parte siempre de él.
@@ -551,8 +564,8 @@ public class ScriptController {
                 if (!derived && !again) continue;                                    // archivo subido: el script solo la describe
             }
             if (fresh && (st.big() || st.direct())) {
-                log.add("La tabla «" + name + "» lleva la marca " + (st.big() ? "#bigdata" : "#directquery")
-                        + ": créala desde Conexiones realizadas (el script no la crea sola).");
+                log.add("ADVERTENCIA: la tabla «" + name + "» lleva la marca " + (st.big() ? "#bigdata" : "#directquery")
+                        + " pero su SELECT no va contra una conexión: escribe antes USE CONNECTION 'conexión'; y una consulta a la tabla remota.");
                 continue;
             }
             try {
@@ -562,6 +575,10 @@ public class ScriptController {
                 String srcName = null;
                 switch (st.from()) {
                     case "file" -> {
+                        if (st.nativeBlock().toLowerCase(java.util.Locale.ROOT).contains("[capsule://")) {
+                            log.add("La tabla «" + name + "» lee una cápsula: cárgala en la app desde Cápsulas; después cada carga trae su versión más reciente.");
+                            continue;
+                        }
                         var lm = java.util.regex.Pattern.compile("(?i)\\[lib://([^/\\]]+)/([^\\]]+)\\]").matcher(st.nativeBlock());
                         if (!lm.find()) throw new IllegalArgumentException("no se reconoce el archivo del FROM");
                         if (!"datafiles".equalsIgnoreCase(lm.group(1).strip())) {
@@ -644,6 +661,168 @@ public class ScriptController {
             }
         }
         return built;
+    }
+
+    /* ---------------- Sentencias contra una conexión (USE CONNECTION) ---------------- */
+
+    /** Marca en los parámetros guardados de una tabla cuya extracción define su sentencia del script (no el asistente). */
+    static final String FROM_SCRIPT = "from_script";
+
+    private static final java.util.regex.Pattern FROM_TARGET = java.util.regex.Pattern.compile(
+            "(?i)\\b(?:FROM|JOIN)\\s+(\"(?:[^\"]|\"\")+\"(?:\\.\"(?:[^\"]|\"\")+\")*|\\[[^\\]]+\\](?:\\.\\[[^\\]]+\\])*|[\\p{L}_][\\p{L}\\w.$#]*)");
+
+    /** Tablas que nombra el SELECT tras FROM / JOIN (sin comillas; «esquema.tabla» tal cual). */
+    private static List<String> fromTargets(String select) {
+        List<String> out = new ArrayList<>();
+        var m = FROM_TARGET.matcher(io.datasense.engine.connect.ScriptSql.stripComments(select));
+        while (m.find()) out.add(m.group(1).replace("\"\"", "\u0001").replace("\"", "").replace("[", "").replace("]", "").replace("\u0001", "\""));
+        return out;
+    }
+
+    /**
+     * ¿La sentencia (con {@code USE CONNECTION} activo) se ejecuta en la conexión? Sí si su origen es una consulta entre
+     * paréntesis, o si las tablas que lee no son del modelo ni se crean antes en el script (entonces son tablas remotas).
+     * Leer un archivo ({@code read_file}) o una tabla del modelo se resuelve en PROTHEO, como siempre.
+     */
+    private boolean remoteStatement(String appId, io.datasense.engine.connect.ScriptSql.Stmt st, Map<String, Object> ex, java.util.Set<String> seen) {
+        String self = st.name().strip().toLowerCase(java.util.Locale.ROOT);
+        if (ex != null) {
+            Map<String, Object> src = connections.tableSources(appId).get(String.valueOf(ex.get("id")));
+            if (src != null && "capsule".equals(src.get("connector"))) return false;
+        }
+        switch (st.from()) {
+            case "query": return true;
+            case "table": case "sql": break;
+            default: return false;
+        }
+        String clean = io.datasense.engine.connect.ScriptSql.stripComments(st.select());
+        if (clean.matches("(?is).*\\bread_(?:file|csv|csv_auto|xlsx|parquet|json)\\s*\\(.*")) return false;
+        List<String> targets = fromTargets(clean);
+        if (targets.isEmpty()) return "sql".equals(st.from()) && clean.contains("(");   // p. ej. WITH … AS (…) SELECT …
+        for (String t : targets) {
+            String k = t.strip().toLowerCase(java.util.Locale.ROOT);
+            if (k.equals(self)) {
+                // La propia tabla: remota si aún no existe o ya viene de una conexión; si es un archivo, se lee a sí misma.
+                if (ex != null && !connections.tableSources(appId).containsKey(String.valueOf(ex.get("id")))) return false;
+                continue;
+            }
+            if ((seen.contains(k) && !k.equals(self)) || findTable(appId, t) != null) return false;
+        }
+        return true;
+    }
+
+    /** El SELECT de la sentencia tal cual (sin comentarios ni «;» final): lo que se manda al conector. */
+    private static String remoteQuery(io.datasense.engine.connect.ScriptSql.Stmt st) {
+        return io.datasense.engine.connect.ScriptSql.stripComments(st.select()).strip().replaceAll(";\\s*$", "").strip();
+    }
+
+    private static String norm(Object sql) {
+        return sql == null ? "" : String.valueOf(sql).replaceAll("\\s+", " ").strip().replaceAll(";\\s*$", "").strip();
+    }
+
+    /** Conexión por nombre entre las propias o compartidas con {@code user}: {row, raw (config sin enmascarar + id)}. */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object>[] connectionFor(io.datasense.auth.UserRecord user, String connName) {
+        if (user == null) throw new IllegalArgumentException("se necesita una persona con acceso a la conexión «" + connName + "»");
+        Map<String, Object> row = connections.listFor(user.id()).stream()
+                .filter(c -> connName.strip().equalsIgnoreCase(String.valueOf(c.get("name")).strip())).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("la conexión «" + connName + "» no existe o no está compartida contigo"));
+        Map<String, Object> raw = new LinkedHashMap<>(connections.getRawFor(user.id(), String.valueOf(row.get("id")))
+                .orElseThrow(() -> new IllegalArgumentException("no tienes acceso a la conexión «" + connName + "»")));
+        raw.put("id", row.get("id"));
+        raw.putIfAbsent("name", row.get("name"));
+        raw.putIfAbsent("connector", row.get("connector"));
+        return new Map[] {row, raw};
+    }
+
+    /**
+     * Construye la tabla de una sentencia {@code USE CONNECTION …; CREATE TABLE x AS SELECT …}: la consulta va a la conexión
+     * con su conector y la tabla queda registrada con su origen (las recargas siguientes la traen igual). Con {@code #bigdata}
+     * encola la carga completa por segmentos y con {@code #directquery} registra la tabla en consulta directa, ambas con el
+     * SELECT de la sentencia. Las tablas big data o directas creadas desde Conexiones realizadas siguen su recarga de siempre.
+     */
+    @SuppressWarnings("unchecked")
+    private void buildRemote(String appId, io.datasense.auth.UserRecord user, io.datasense.engine.connect.ScriptSql.Stmt st,
+                             Map<String, Object> ex, String nat, boolean lastOfTable, List<String> log, java.util.Set<String> built) {
+        String name = st.name();
+        boolean fresh = ex == null;
+        String oldId = fresh ? null : String.valueOf(ex.get("id"));
+        Map<String, Object> src = fresh ? null : connections.tableSources(appId).get(oldId);
+        Map<String, Object> stored = src == null ? null : (Map<String, Object>) src.get("params");
+        boolean scripted = stored != null && Boolean.TRUE.equals(stored.get(FROM_SCRIPT));
+        boolean isBig = !fresh && bigTables.isBig(appId, oldId), isDirect = !fresh && directTables.isDirect(appId, oldId);
+        // Big data / directa creadas desde Conexiones realizadas: las recarga el bucle de siempre con sus parámetros.
+        if ((isBig || isDirect) && !scripted) return;
+        String tableId = null;
+        try {
+            Map<String, Object>[] c = connectionFor(user, st.connection());
+            Map<String, Object> connRow = c[0], raw = c[1];
+            String connector = String.valueOf(connRow.get("connector"));
+            Map<String, Object> config = (Map<String, Object>) raw.getOrDefault("config", Map.of());
+            if (st.big() || st.direct()) {
+                Map<String, Object> p = new LinkedHashMap<>();
+                p.put("query", remoteQuery(st));
+                p.put("tableName", name);
+                p.put(FROM_SCRIPT, true);
+                if (st.big()) {
+                    p.put("mode", "big");
+                    Map<String, Object> job = bigLoads.start(appId, user == null ? "" : user.id(), raw, p);
+                    if (!fresh) built.add(oldId);   // sigue con los datos de la última carga mientras termina
+                    log.add("Tabla " + name + ": carga big data en segundo plano desde «" + connRow.get("name") + "» con la consulta de su sentencia"
+                            + (fresh ? "; la tabla aparece en el modelo al terminar" : "; mientras tanto se usan los datos de la última carga")
+                            + " (avance en Conexiones realizadas, trabajo " + job.get("id") + ").");
+                } else {
+                    p.put("mode", "direct");
+                    Map<String, Object> r = directLoads.register(appId, raw, p);
+                    Map<String, Object> t = (Map<String, Object>) r.get("table");
+                    built.add(String.valueOf(t.get("id")));
+                    log.add("Tabla " + name + " en consulta directa desde su sentencia del script: " + r.get("message"));
+                }
+                return;
+            }
+            ConnectionExecutor exec = executors.get(connector);
+            if (exec == null) throw new IllegalArgumentException("la conexión «" + st.connection() + "» no se puede consultar con SQL");
+            boolean sameConn = src != null && String.valueOf(connRow.get("id")).equals(String.valueOf(src.get("conn_id")));
+            Map<String, Object> params = sameConn ? new LinkedHashMap<>(stored) : new LinkedHashMap<>();
+            params.putIfAbsent("mode", "all");
+            if ("big".equals(io.datasense.engine.connect.LoadScripts.mode(params)) || "direct".equals(io.datasense.engine.connect.LoadScripts.mode(params)))
+                params.put("mode", "all");   // la marca se quitó del script: vuelve a ser una carga normal
+            if (st.advanced() || "table".equals(st.from())) {
+                // FROM una tabla remota, o JOIN / GROUP BY / ORDER BY…: el SELECT completo va tal cual al conector, que
+                // conoce las columnas (CASE WHEN, alias y WHERE se resuelven en el origen).
+                params.put("query", remoteQuery(st));
+                params.remove("transform");
+            } else {
+                var p0 = io.datasense.engine.transform.DataTransform.parseBlock(st.nativeBlock(), null);
+                // La consulta del origen: la del script si se editó (o la tabla es nueva); si no, la guardada (misma SQL).
+                if (!sameConn || !norm(p0.sql()).equals(norm(io.datasense.engine.connect.LoadScripts.sqlFor(connector, config, params))))
+                    params.put("query", p0.sql());
+                Map<String, Object> fromScript = null;
+                if (sameConn) {
+                    try { fromScript = paramsFromScript(nat, name, params, appId, oldId); } catch (IllegalArgumentException e) { fromScript = null; }
+                }
+                params.put("transform", fromScript != null ? fromScript.get("transform") : p0.spec().toMap());
+            }
+            if (fresh || scripted) params.put(FROM_SCRIPT, true);
+            log.add("Conectando con «" + connRow.get("name") + "» y trayendo " + name + "…");
+            var res = io.datasense.engine.connect.Extraction.load(exec, config, params);
+            DataFrame df = res == null ? null : res.df();
+            if (df == null || df.columns().isEmpty()) throw new IllegalArgumentException("la consulta no devolvió columnas");
+            res.warnings().forEach(w -> log.add("  · " + name + ": " + w));
+            tableId = fresh ? String.valueOf(tables.createTable(appId, name, "conn:" + connector, profilesOf(df)).get("id")) : oldId;
+            DataFrame fin = lastOfTable ? withCalculated(df, tableId, name, log) : df;
+            store.save(appId, tableId, fin);
+            if (!fresh || fin != df) tables.replaceColumns(tableId, profilesOf(fin));
+            connections.saveTableSource(tableId, appId, String.valueOf(connRow.get("id")), String.valueOf(connRow.get("name")), connector, params);
+            built.add(tableId);
+            if (lastOfTable) log.add(String.format("%s «%s» %s desde su sentencia del script (conexión «%s»): %,d filas y %d campos.",
+                    fresh ? "Tabla nueva" : "Tabla", name, fresh ? "creada" : "recargada", connRow.get("name"), fin.rowCount(), fin.columns().size()).replace(',', '.'));
+        } catch (Exception e) {
+            if (fresh && tableId != null) { tables.deleteTable(tableId); store.delete(appId, tableId); }
+            log.add("ADVERTENCIA: no se pudo " + (fresh ? "crear" : "recargar") + " la tabla «" + name + "» desde su conexión: "
+                    + (e instanceof IllegalArgumentException ? e.getMessage() : ConnectionController.message(e))
+                    + (fresh ? "" : " (se conservan los datos anteriores)."));
+        }
     }
 
     /** Recarga terminada (manual o programada): {@code result} = {ok, log, tables}. */
@@ -771,7 +950,15 @@ public class ScriptController {
                     }
                 }
             }
-            DataFrame df = store.load(appId, tableId);
+            DataFrame df;
+            try { df = store.load(appId, tableId); }
+            catch (RuntimeException e) {
+                // Una carga big data en segundo plano acaba de reemplazar la tabla (nueva identidad): no es un error de la carga.
+                boolean gone = tables.listTables(appId).stream().noneMatch(t -> tableId.equals(String.valueOf(t.get("id"))));
+                if (!gone) throw e;
+                log.add("Tabla " + name + ": su carga big data en segundo plano la acaba de reemplazar con los datos nuevos.");
+                continue;
+            }
             if (directTables.isDirect(appId, tableId)) {
                 var dm = directTables.meta(appId, tableId);
                 Long remoteRows = dm == null ? null : dm.rows();
@@ -811,7 +998,11 @@ public class ScriptController {
             List<String> names = new ArrayList<>();
             for (Map<String, Object> o : orphanList) names.add(String.valueOf(o.get("name")));
             boolean warned = log.stream().anyMatch(l -> l.startsWith("ADVERTENCIA"));
-            boolean busy = bigLoads.list(appId).stream().anyMatch(j -> "queued".equals(j.get("state")) || "running".equals(j.get("state")));
+            // Solo detiene la retirada una carga big data en curso de alguna de esas mismas tablas.
+            java.util.Set<String> lower = new java.util.HashSet<>();
+            names.forEach(n -> lower.add(n.strip().toLowerCase(java.util.Locale.ROOT)));
+            boolean busy = bigLoads.list(appId).stream().anyMatch(j -> ("queued".equals(j.get("state")) || "running".equals(j.get("state")))
+                    && lower.contains(String.valueOf(j.get("table_name")).strip().toLowerCase(java.util.Locale.ROOT)));
             if (!warned && !busy) {
                 retired = orphanTables.retire(appId, names);
                 if (!retired.isEmpty())

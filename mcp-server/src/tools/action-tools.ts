@@ -187,6 +187,10 @@ export const actionTools: ContextTool[] = [
         "se retiran del modelo si la carga termina sin advertencias, con respaldo en {data-dir}/backups/tablas-retiradas/. Devuelve {ok, log:[string], tables:[{table,rows,fields}], retired:[tablas retiradas]}. Si alguna pestaña no se puede interpretar (p. ej. sintaxis Qlik dentro de un script SQL) responde 400 con la pestaña y la linea, y no recarga ni retira ninguna tabla. " +
         "Una sentencia = una tabla: cada CREATE TABLE nombre AS SELECT … FROM read_file('lib://DataFiles/x.csv') (o FROM otra tabla ya creada, o una conexion con USE CONNECTION) " +
         "que no tiene tabla en el modelo se crea en la carga (admite *, alias, CASE WHEN, WHERE y funciones), y en cada recarga se recalcula desde su sentencia. " +
+        "Con USE CONNECTION 'nombre'; (conexion propia o compartida, buscada por nombre) la sentencia se ejecuta en esa conexion con cualquier conector (SQL Server directo o via gateway, Postgres, MySQL, Oracle, Redshift, Athena): " +
+        "FROM ( SELECT … ) AS origen o FROM una tabla remota (que no sea del modelo); con JOIN/GROUP BY el SELECT va tal cual al origen. La tabla nueva queda registrada con su origen y las recargas la traen igual. " +
+        "Con la marca -- #bigdata delante, la sentencia encola la carga completa por segmentos (Athena, SQL Server) con su SELECT completo (el log dice «Tabla X: carga big data en segundo plano…»; sigue el avance con list_big_loads); " +
+        "con -- #directquery registra la tabla en consulta directa (Athena). Duplicar un bloque de conexion con otro nombre y un campo extra produce otra tabla. " +
         "Si dos CREATE TABLE usan el mismo nombre (sin distinguir mayusculas, en cualquier pestaña) responde 400 «La tabla «X» se crea dos veces: lineas N y M (pestaña «P»). Cambia el nombre de una de ellas.» y no cambia nada " +
         "(CREATE OR REPLACE TABLE explicito si se permite). POST /api/v1/apps/{appId}/script/run.",
     inputShape: deleteAppShape,

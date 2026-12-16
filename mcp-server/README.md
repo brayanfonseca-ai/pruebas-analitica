@@ -93,7 +93,7 @@ En JSON los backslash de Windows se escapan como doble backslash (`\\`).
 | `run_query` | Query/agregacion sobre todo el dataset (KPI o labels+series; con `dimension2`, cruce `labels`×`labels2` con `matrix` en una sola consulta). | `POST /api/v1/apps/{appId}/query` |
 | `query_distribution` | Distribución de una medida por grupo para caja y distribución: min, Q1, mediana, Q3, max, media, bigotes y atípicos (1,5×IQR), con `detail` opcional y `points`. | `POST /api/v1/apps/{appId}/query/distribution` |
 | `set_script` | Guarda (reemplaza) el script de carga. | `PUT /api/v1/apps/{appId}/script` |
-| `run_script` | Ejecuta el script y recarga el modelo. | `POST /api/v1/apps/{appId}/script/run` |
+| `run_script` | Ejecuta el script y recarga el modelo. Cada `CREATE TABLE` produce su tabla; con `USE CONNECTION 'c'` la sentencia va a esa conexión con cualquier conector (SQL Server, Postgres, MySQL, Oracle, Redshift, Athena, gateway) y crea la tabla aunque sea nueva; con `-- #bigdata` encola la carga por segmentos y con `-- #directquery` registra la consulta directa, con el SELECT de la sentencia. | `POST /api/v1/apps/{appId}/script/run` |
 | `create_sheet` | Crea una hoja/dashboard con objetos de visualizacion. | `POST /api/v1/apps/{appId}/sheets` |
 | `update_sheet` | Actualiza una hoja existente. | `PUT /api/v1/apps/{appId}/sheets/{sheetId}` |
 | `create_connection` | Crea una conexion de datos (del usuario del MCP, privada hasta compartirla). | `POST /api/v1/connections` |

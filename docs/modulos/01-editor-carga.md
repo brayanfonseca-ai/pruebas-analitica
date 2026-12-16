@@ -114,7 +114,12 @@ archivo que otra. Duplicar un bloque con otro nombre (y, por ejemplo, un `CASE W
   `TableRepository.createTable` (origen «Script SQL»), `TableStore.save` y perfiles de columnas. En cada recarga las tablas
   de origen «Script SQL» se recalculan desde su sentencia, en el orden del script (una puede leer otra creada antes).
   Los campos calculados se reaplican también a ellas (`withCalculated`), al final de la cadena de sentencias de la tabla.
-- **Campos explícitos**: al subir un archivo o cargar hojas de Excel, el bloque lista todos los campos reales
+- **Dónde va lo insertado**: al cargar o insertar desde un archivo, una conexión (normal, big data o directa) o con «Insertar
+  script», si la pestaña activa ya tiene código se pregunta **Debajo del script actual / Pestaña nueva** (`askWhere`, en
+  `addSections` y `addBlock`). Al cargar una cápsula en una app con script guardado, su bloque
+  (`CREATE TABLE t AS SELECT campos FROM read_file('capsule://c');`) se añade en una pestaña propia, para que la carga
+  siguiente no la retire.
+- **Campos explícitos**: al subir un archivo, cargar hojas de Excel o insertar desde una conexión, el bloque lista todos los campos reales
   (`SELECT "id", cliente, monto, … FROM read_file(…)`, con comillas dobles cuando el nombre lo pide), no `SELECT *`
   (`fileBlock` en app-editor.js, `DataController.sheetScript`). Los scripts con `SELECT *` siguen funcionando.
 - **El bloque de un archivo manda**: `CREATE TABLE t AS SELECT … FROM read_file('lib://DataFiles/t.csv')` se ejecuta sobre
@@ -126,11 +131,25 @@ archivo que otra. Duplicar un bloque con otro nombre (y, por ejemplo, un `CASE W
   tabla (`CREATE OR REPLACE TABLE t AS SELECT *, expr AS x FROM t;`). Ve solo las tablas del modelo; `CAST` se ejecuta como
   `TRY_CAST` (un valor que no se convierte queda vacío).
 - **Orígenes**: `read_file('lib://DataFiles/x.csv')` (tabla `x` del modelo), `FROM otra_tabla` (tabla del modelo o creada antes
-  en el script, como RESIDENT) y una conexión (`USE CONNECTION 'c'` + `FROM ( SELECT … ) AS origen`; la tabla queda con su
-  `table_sources`, así que las recargas siguientes usan la ruta de conexiones). Admite `*`, `*, expr AS campo`, alias,
-  `CASE WHEN`, `WHERE` y las funciones comunes. Las tablas de conexiones ya registradas no se recalculan desde el script
-  (usan la ruta de conexiones); `#bigdata` y `#directquery` siguen igual (una tabla nueva con esas marcas se registra desde
-  Conexiones realizadas). El comentario `#calculados` no se ejecuta. El script ya no lleva pestañas documentales
+  en el script, como RESIDENT), una cápsula (`read_file('capsule://nombre')`) y una conexión. Admite `*`, `*, expr AS campo`,
+  alias, `CASE WHEN`, `WHERE` y las funciones comunes. El comentario `#calculados` no se ejecuta.
+- **Sentencias contra una conexión (todos los conectores)**: `USE CONNECTION 'c'; CREATE TABLE x AS SELECT … FROM …;` se
+  ejecuta en la conexión `c` (SQL Server directo o vía gateway, Postgres, MySQL/MariaDB, Oracle, Redshift, Athena), buscada por
+  nombre entre las propias y las compartidas con quien ejecuta (`ScriptController.buildRemote`). Va a la conexión si el `FROM`
+  es una consulta entre paréntesis (`FROM ( SELECT … ) AS origen`, el bloque que escribe el asistente) o una tabla que no es del
+  modelo ni se crea antes en el script (`FROM dbo.clientes`). Con `FROM ( … ) AS origen` la consulta interna va al conector y el
+  SELECT exterior (renombres, `CASE WHEN`, `WHERE`) se aplica en PROTHEO; con `FROM` una tabla remota o con `JOIN`, `GROUP BY`…
+  el SELECT completo va tal cual al conector (en el dialecto de ese origen).
+  La tabla nueva se crea con su origen (`table_sources`, parámetros con `from_script: true`) y en cada carga se vuelve a traer
+  desde su sentencia: editar la consulta interna o el SELECT exterior cambia la tabla. Las tablas registradas desde Conexiones
+  realizadas también se recargan desde su bloque (se conservan su modo y límite; la consulta guardada solo se sustituye si se
+  editó en el script). Duplicar un bloque con otro nombre y un `CASE WHEN … AS riesgo` crea otra tabla.
+- **`#bigdata` y `#directquery` en un bloque nuevo**: la marca (antes o después del `USE CONNECTION`) hace que la sentencia
+  encole la carga big data (`BigLoadService`: UNLOAD a Parquet en Athena, cursor a CSV→Parquet en SQL Server) o registre la tabla
+  en consulta directa (`DirectLoadService`, solo Athena), en ambos casos con **el SELECT completo de la sentencia** (incluido el
+  `CASE WHEN`, que se ejecuta en el origen). El log lo dice: «Tabla X: carga big data en segundo plano desde «c»…; la tabla
+  aparece en el modelo al terminar». Las tablas big data o directas creadas desde Conexiones realizadas siguen su recarga de
+  siempre con sus parámetros. Una recarga big data que reemplaza su tabla mientras corre la carga ya no da error. El script ya no lleva pestañas documentales
   («Preparar datos» con `#preparar`, «Modelado de datos» con `#modelo`): si un script guardado las trae, `PUT /script` quita
   esos bloques y la pestaña que quede vacía (`ScriptMirror.stripDocBlocks`).
 - **Nombre repetido = error**: si dos `CREATE TABLE` usan el mismo nombre (sin distinguir mayúsculas, en cualquier pestaña),

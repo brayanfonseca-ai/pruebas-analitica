@@ -73,7 +73,7 @@ public class PrepareController {
             for (var s : ScriptSqlEdit.describe(scriptText(appId), String.valueOf(t.get("name")))) ss.add(s.toMap());
             out.put("script_steps", ss);
         } else {
-            out.put("mode_reason", "Esta tabla viene de una conexión, una cápsula, big data o consulta directa: sus pasos se guardan aparte y se reaplican al cargar.");
+            out.put("mode_reason", "Esta tabla viene de una cápsula, de big data o de consulta directa (o su bloque no es un CREATE TABLE en SQL): sus pasos se guardan aparte y se reaplican al cargar.");
         }
         Map<String, Object> source = new LinkedHashMap<>();
         Map<String, Object> pv = prep.preview(appId, tableId, List.of(), 200);
@@ -123,16 +123,33 @@ public class PrepareController {
     private String scriptText(String appId) { return String.valueOf(scripts.get(appId).get("text")); }
 
     /**
-     * «script»: la tabla tiene su bloque {@code CREATE TABLE} en el script y no viene de una conexión; Preparar datos escribe
-     * SQL en ese bloque. «legacy»: viene de una conexión, cápsula, big data o consulta directa (o su bloque no está en SQL):
+     * «script»: la tabla tiene su bloque {@code CREATE TABLE} en el script (de un archivo, de otra tabla o de una conexión con
+     * {@code USE CONNECTION}); Preparar datos escribe SQL en ese bloque. «legacy»: cápsula, big data o consulta directa (o su bloque no está en SQL):
      * conserva el mecanismo anterior, con los pasos guardados aparte y reaplicados al cargar.
      */
     private boolean scriptMode(String appId, Map<String, Object> t) {
-        String id = String.valueOf(t.get("id"));
-        if (connections.tableSources(appId).containsKey(id)) return false;
-        try { return ScriptSqlEdit.hasBlock(scriptText(appId), String.valueOf(t.get("name"))); }
-        catch (RuntimeException e) { return false; }
+        String id = String.valueOf(t.get("id")), name = String.valueOf(t.get("name"));
+        // Big data y consulta directa: su consulta va entera al origen y no se transforma en PROTHEO.
+        if (bigTables.isBig(appId, id) || directTables.isDirect(appId, id)) return false;
+        try {
+            String text = scriptText(appId);
+            if (!ScriptSqlEdit.hasBlock(text, name)) return false;
+            Map<String, Object> src = connections.tableSources(appId).get(id);
+            if (src == null) return true;
+            if ("capsule".equals(src.get("connector"))) return false;
+            // Tabla de una conexión: modo script si su bloque es «USE CONNECTION …; CREATE TABLE … AS SELECT …» (cualquier conector SQL).
+            for (var st : io.datasense.engine.connect.ScriptSql.statements(text)) {
+                if (!st.name().equalsIgnoreCase(name)) continue;
+                return st.connection() != null && !st.big() && !st.direct() && Set.of("query", "table", "sql").contains(st.from());
+            }
+            return false;
+        } catch (RuntimeException e) { return false; }
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.engine.BigTables bigTables;
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.engine.direct.DirectTables directTables;
 
     private List<String> header(String appId, String tableId, boolean raw) {
         java.nio.file.Path p = raw && java.nio.file.Files.exists(store.rawPath(appId, tableId)) ? store.rawPath(appId, tableId) : store.csvPath(appId, tableId);

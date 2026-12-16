@@ -170,6 +170,15 @@ public class LocalDirectRunner implements DirectRunner {
         return new io.datasense.engine.DataFrame(r.columns(), r.rows());
     }
 
+    /** Equivalente del {@code UNLOAD} de la carga big data: escribe el resultado del SELECT en un archivo Parquet. */
+    public void exportParquet(String sql, Path file) {
+        try (Connection c = connection(); Statement st = c.createStatement()) {
+            st.execute("COPY (" + sql + ") TO '" + file.toString().replace('\\', '/').replace("'", "''") + "' (FORMAT PARQUET)");
+        } catch (SQLException e) {
+            throw new DirectException(Kind.FAILED, "Simulador: " + e.getMessage(), e);
+        }
+    }
+
     public long count(String sql) {
         Result r = run("local", Map.of(), "SELECT count(*) FROM (" + sql + ") t", new Options(1, 60_000, 0));
         return r.rows().isEmpty() ? -1 : Long.parseLong(r.rows().get(0).get(0));

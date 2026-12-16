@@ -93,6 +93,16 @@ SQL SELECT * FROM "analitica"."ventas";
 
 Al ejecutar el script, una tabla marcada se **vuelve a registrar** (se actualiza el esquema); nunca descarga filas.
 
+**Tabla nueva desde el script**: un bloque `USE CONNECTION 'Athena'; -- #directquery` + `CREATE TABLE otra AS SELECT …, CASE WHEN … AS riesgo FROM (…) AS origen;`
+que aún no existe en el modelo se registra en consulta directa al ejecutar, con el SELECT completo de la sentencia como
+consulta (`DirectLoadService.register` con `query`; el `FROM` del esquema queda `(SELECT …) AS "t"`). Con una consulta no se
+detectan claves de partición: para la poda, mejor una tabla registrada desde Conexiones realizadas. Lo mismo con
+`-- #bigdata` (carga completa por segmentos con esa consulta). Preparar datos sigue en el modo anterior para estas tablas: su
+consulta va entera al origen y reescribirla desde los pasos no es viable sin cambiar el coste en Athena.
+
+**Simulador**: con `DATASENSE_DIRECT_SIMULATOR` activo, también la carga big data de Athena (UNLOAD) se simula: DuckDB
+exporta el mismo SQL a un segmento Parquet (`LocalDirectRunner.exportParquet`).
+
 ## API
 
 | Ruta | Uso |

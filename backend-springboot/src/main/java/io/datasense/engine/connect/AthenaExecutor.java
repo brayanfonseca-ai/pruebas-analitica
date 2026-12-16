@@ -180,6 +180,14 @@ public class AthenaExecutor implements ConnectionExecutor {
         String sql = LoadScripts.sqlFor("athena", config, p);
         if (sql.isBlank()) throw new IllegalArgumentException("Indica 'query' o 'table' para cargar desde Athena.");
         java.nio.file.Files.createDirectories(destDir);
+        if (simulated()) {
+            // Simulador: el mismo SQL en DuckDB exportado a un segmento Parquet (no hay S3 ni UNLOAD).
+            progress.step("Simulador: exportando la consulta a Parquet…");
+            java.nio.file.Path f = destDir.resolve("segmento-00000.parquet");
+            simulator.exportParquet(sql, f);
+            progress.segments(1, 1, java.nio.file.Files.size(f));
+            return List.of(f);
+        }
         try (AthenaClient athena = client(config);
              S3Client s3 = S3Client.builder().region(Region.of(AwsSupport.region(config))).credentialsProvider(AwsSupport.credentials(config)).build()) {
             // Carpeta de trabajo junto a los resultados del workgroup (la credencial ya puede escribir ahí).

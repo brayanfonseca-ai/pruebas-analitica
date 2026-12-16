@@ -871,9 +871,20 @@ export async function render(mount, ctx) {
       text = getCode(); t = activeTarget(text);
       hit = sqlMode() ? findTableBlock(text, name, t.sec.index, t.sec.end) : null;
     }
+    let tabNew = null;
     if (hit && choice === "replace") applyEdit(text, hit.start, hit.end, block, hit.start + block.length);
-    else { const p = planInsertion(text, t.sec, t.cursor, block); applyEdit(text, p.at, p.at, p.str, p.blockEnd); }
-    const where = `en la pestaña «${t.sec.name}»`;
+    else {
+      // Igual que al cargar (archivos, conexiones, big data, directa): con código en la pestaña, la persona elige dónde va.
+      const body = !hit && text.slice(bodyStart(text, t.sec), t.sec.end).trim();
+      const place = body ? await askWhere(t.sec.name, 1) : "here";
+      if (place === "cancel") return "El script no se tocó.";
+      text = getCode(); t = activeTarget(text);
+      if (place === "new") {
+        tabNew = freeTabName(name);
+        insertAtCursor(`${sqlMode() ? "-- #pestaña" : "///$tab"} ${tabNew}\n${block}`, { atEnd: true });
+      } else { const p = planInsertion(text, t.sec, t.cursor, block); applyEdit(text, p.at, p.at, p.str, p.blockEnd); }
+    }
+    const where = `en la pestaña «${tabNew || t.sec.name}»`;
     const did = hit && choice === "replace" ? `Bloque de ${name} reemplazado ${where}` : `Bloque de ${name} añadido ${where} sin tocar el resto`;
     try {
       const sv = await putScript(ctx.appId, getCode(), versionMsg || `Bloque de ${name}`);
@@ -1124,6 +1135,17 @@ export async function render(mount, ctx) {
    * Si la tabla ya tiene un bloque de carga en alguna sección, pregunta: reemplazar solo ese bloque, añadir otra sección
    * igualmente o no tocar el script. Al final guarda UNA versión nueva en el historial. Devuelve el mensaje para la persona.
    */
+  /** Nombre libre para una pestaña nueva de la tabla `name` (o `wanted`): «Ventas», «Ventas (2)»… */
+  function freeTabName(name, wanted) {
+    const used = new Set(parseSections(getCode()).map((s) => s.name.toLowerCase()));
+    let tab = String(wanted || name).replace(/\s+/g, " ").trim() || String(name), n = 2;
+    // Dos libros pueden traer una hoja con el mismo nombre: la segunda pestaña se llama como su tabla («Libro2_Datos»).
+    if (used.has(tab.toLowerCase()) && !used.has(String(name).toLowerCase())) tab = String(name);
+    const base = tab;
+    while (used.has(tab.toLowerCase())) tab = `${base} (${n++})`;
+    return tab;
+  }
+
   const addSections = (entries, opts) => serial(() => addSectionsNow(entries, opts));
   async function addSectionsNow(entries, { versionMsg } = {}) {
     if (!canEdit) return "Tu rol no permite editar el script.";
@@ -1157,12 +1179,7 @@ export async function render(mount, ctx) {
         here.push(e.name);
         continue;
       }
-      const used = new Set(parseSections(getCode()).map((s) => s.name.toLowerCase()));
-      let tab = String(e.tab || e.name).replace(/\s+/g, " ").trim() || e.name, n = 2;
-      // Dos libros pueden traer una hoja con el mismo nombre: la segunda pestaña se llama como su tabla («Libro2_Datos»).
-      if (used.has(tab.toLowerCase()) && !used.has(String(e.name).toLowerCase())) tab = String(e.name);
-      const base = tab;
-      while (used.has(tab.toLowerCase())) tab = `${base} (${n++})`;
+      const tab = freeTabName(e.name, e.tab);
       insertAtCursor(`-- #pestaña ${tab}\n${e.note ? `-- ${e.note}\n` : ""}${block}`, { atEnd: true });
       added.push(tab);
     }
