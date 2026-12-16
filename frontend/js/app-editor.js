@@ -3,7 +3,7 @@
 // Tres regiones: Secciones (lista derivada del script) · editor CodeMirror con
 // números de línea y mini-toolbar (Secciones/Buscar/Historial/Depurar) · panel
 // "Añadir datos" con Conexiones (DataFiles local + stubs de catálogo/espacios),
-// Seleccionar datos (subir), Insertar sentencia Store e Incluir script.
+// Seleccionar datos (subir), Crear cápsula e Incluir script.
 //
 // "Ejecutar script" EJECUTA el script en el motor Python (/script/run). Si el script
 // fue editado, el motor lo interpreta de verdad y reconstruye el modelo; si es el
@@ -194,7 +194,7 @@ export async function render(mount, ctx) {
       <div class="ed-toolbar">
         <div class="ed-tb-left">
           <button class="ed-tb-ico" data-act="find" title="Buscar en todo el entorno: script, tablas, campos, notas, hojas y conexiones (Ctrl+F)">🔍</button>
-          <button class="ed-tb-ico" data-act="comment" title="Comentar/descomentar líneas (Ctrl+/): un campo comentado en un LOAD no se carga">//</button>
+          <button class="ed-tb-ico" data-act="comment" title="Comentar/descomentar líneas con -- (Ctrl+/): un campo comentado no se carga">--</button>
           <button class="ed-tb-ico" data-act="indent" title="Sangrar">⇥</button>
           <span class="ed-tb-title">Carga de datos · <span id="edActiveSec">Main</span></span>
         </div>
@@ -220,15 +220,8 @@ export async function render(mount, ctx) {
             <span class="ed-ch-right"><span id="edGenBadge" class="ed-gen-badge">auto-generado</span><span id="edLang"></span></span>
           </div>
           <div class="ed-code"><textarea id="edCode" spellcheck="false"></textarea></div>
-          <div class="ed-bottom">
-            <div class="ed-bottom-tabs">
-              <button class="ed-bt-tab active" data-bt="vista">Vista previa</button>
-              <button class="ed-bt-tab" data-bt="resultado">Resultado</button>
-            </div>
-            <div class="ed-bottom-body" id="edBottom">
-              <div class="ed-bottom-empty"><p style="margin:0">Pulsa <strong>Ejecutar script</strong> para ejecutar el script, o <strong>Ver una vista previa</strong>.</p></div>
-            </div>
-          </div>
+          <!-- Sin panel inferior: el resultado de cada ejecución queda en «Historial»; los datos se revisan en Preparar datos. -->
+          <div id="edBottom" hidden></div>
         </section>
 
         <aside class="ed-adddata" id="edAddData">
@@ -513,10 +506,11 @@ export async function render(mount, ctx) {
     for (const r of ranges) { from = Math.min(from, r.anchor.line, r.head.line); to = Math.max(to, r.anchor.line, r.head.line); }
     const idx = []; for (let l = from; l <= to; l++) if (cm.getLine(l).trim()) idx.push(l);
     if (!idx.length) return;
-    // SQL comenta con «--»; la sintaxis anterior con «//». Las cabeceras de sección no se tocan.
-    const tok = sqlMode() ? "--" : "//";
+    // Un solo estilo de comentario para todo el script: «--» (SQL). Al descomentar también se quitan los «//» antiguos.
+    // Las cabeceras de sección no se tocan.
+    const tok = "--";
     const isHead = (t) => /^\s*(\/\/\/\$tab|--\s*#pesta)/i.test(t);
-    const reTok = tok === "--" ? /^--\s?/ : /^\/\/\s?/;
+    const reTok = /^(?:--|\/\/)\s?/;
     const allCommented = idx.every((l) => reTok.test(cm.getLine(l).trimStart()) && !isHead(cm.getLine(l)));
     cm.operation(() => {
       for (const l of idx) {
@@ -653,8 +647,7 @@ export async function render(mount, ctx) {
     if (!(await confirmRetire())) {
       if (blockedMsg) {
         status.textContent = blockedMsg; status.style.color = "#b54848";
-        setBottom("resultado");
-        bottom.innerHTML = `<pre class="ed-console"><span class="log err">✖ ${esc(blockedMsg)}</span></pre>`;
+        runHistory.unshift({ at: new Date().toLocaleTimeString("es-CO"), error: blockedMsg, ok: false, log: [blockedMsg] });
         blockedMsg = null;
       } else { status.textContent = "Ejecución cancelada: el script y el modelo no cambiaron."; status.style.color = ""; }
       return;
@@ -683,12 +676,12 @@ export async function render(mount, ctx) {
       const retired = result.retired || [];
       prog.done(`Modelo reconstruido: ${nTables} ${nTables === 1 ? "tabla cargada" : "tablas cargadas"}.`
         + (retired.length ? ` Tablas retiradas porque ya no están en el script: ${retired.join(", ")}.` : ""));
-      runHistory.unshift({ at: new Date().toLocaleTimeString("es-CO"), tables: nTables, ok: true, retired });
+      runHistory.unshift({ at: new Date().toLocaleTimeString("es-CO"), tables: nTables, ok: true, retired, log });
       if (retired.length) { status.textContent = `Tablas retiradas porque ya no están en el script: ${retired.join(", ")}.`; status.style.color = ""; }
     } catch (err) {
       prog.fail(err.message);
       bottom.innerHTML = `<pre class="ed-console"><span class="log err">✖ ${esc(err.message)}</span></pre>`;
-      runHistory.unshift({ at: new Date().toLocaleTimeString("es-CO"), error: err.message, ok: false });
+      runHistory.unshift({ at: new Date().toLocaleTimeString("es-CO"), error: err.message, ok: false, log: [err.message] });
     }
   }
 
@@ -718,18 +711,13 @@ export async function render(mount, ctx) {
   function showHistory() {
     openModal(`<h3>Historial de ejecuciones</h3>`,
       runHistory.length
-        ? `<ul class="ed-hist">${runHistory.map((h) => `<li class="${h.ok ? "ok" : "err"}">${esc(h.at)} — ${h.ok ? `OK, ${h.tables} ${h.tables === 1 ? "tabla" : "tablas"}${h.retired?.length ? ` · retiradas del modelo (ya no estaban en el script): ${esc(h.retired.join(", "))}` : ""}` : "Error: " + esc(h.error)}</li>`).join("")}</ul>`
+        ? `<ul class="ed-hist">${runHistory.map((h, i) => `<li class="${h.ok ? "ok" : "err"}">
+            <details ${i === 0 ? "open" : ""}><summary>${esc(h.at)} — ${h.ok ? `OK, ${h.tables} ${h.tables === 1 ? "tabla" : "tablas"}${h.retired?.length ? ` · retiradas del modelo (ya no estaban en el script): ${esc(h.retired.join(", "))}` : ""}` : "Error: " + esc(h.error)}</summary>
+            ${(h.log || []).length ? `<pre class="ed-console">${h.log.map((l) => `<span class="log ${logClass(l)}">${esc(l)}</span>`).join("\n")}</pre>` : ""}</details></li>`).join("")}</ul>`
         : `<p class="ed-muted">Aún no has ejecutado el script en esta sesión.</p>`);
   }
 
-  function setBottom(tab) {
-    mount.querySelectorAll(".ed-bt-tab").forEach((b) => b.classList.toggle("active", b.dataset.bt === tab));
-  }
-  mount.querySelector(".ed-bottom-tabs").addEventListener("click", (e) => {
-    const bt = e.target.closest("[data-bt]")?.dataset.bt;
-    if (bt === "vista") preview();
-    if (bt === "resultado") runNow();
-  });
+  function setBottom() { /* el panel inferior ya no existe: el resultado va al Historial */ }
 
   /* ---------------- Panel Añadir datos ---------------- */
   // Espacios reales (GET /spaces) a los que pertenece la persona; se cargan al abrir el selector.
@@ -772,7 +760,7 @@ export async function render(mount, ctx) {
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (act === "selectData") openSelectFile();
     if (act === "insertScript") insertAtCursor(`\n// Selección de datos de DataFiles\nLOAD *\nFROM [lib://DataFiles/archivo.csv]\n(txt, utf8, embedded labels, delimiter is ',', msq);\n`);
-    if (act === "insertStore") openInsertStore();
+    if (act === "newCapsule") window.open("capsulas.html?new=1", "_blank", "noopener");
   });
   mount.querySelector(".ed-adddata").addEventListener("click", (e) => {
     const act = e.target.closest("[data-act]")?.dataset.act;
@@ -974,27 +962,6 @@ export async function render(mount, ctx) {
     }
   }
 
-  /* ---------------- Insertar sentencia Store ---------------- */
-  function openInsertStore() {
-    openModal(`<h3>Insertar la instrucción Store para DataFiles</h3>`, `
-      <p class="ed-muted">La sentencia creará una salida de archivo QVD, Parquet o de texto. Solo puedes exportar campos de una tabla de datos.</p>
-      <label class="ed-field"><span>Almacenar</span><input id="stTable" placeholder="Nombre de la tabla" /></label>
-      <label class="ed-field"><span>Ruta</span><input id="stPath" placeholder="carpeta/subcarpeta" value="QVD" /></label>
-      <label class="ed-field"><span>Archivo</span><span class="ed-field-row"><input id="stFile" placeholder="Nombre de salida" />
-        <select id="stFmt"><option value="qvd">.QVD</option><option value="parquet">.Parquet</option><option value="csv">.CSV</option></select></span></label>`,
-      `<button class="ho-btn" data-close>Cancelar</button><button class="ho-btn primary" id="stInsert">Insertar</button>`);
-    modal.querySelector("#stInsert").addEventListener("click", () => {
-      const t = modal.querySelector("#stTable").value.trim() || "Tabla";
-      const path = modal.querySelector("#stPath").value.trim() || "QVD";
-      const file = modal.querySelector("#stFile").value.trim() || t;
-      const fmt = modal.querySelector("#stFmt").value;
-      closeModal();
-      insertAtCursor(sqlMode()
-        ? `\n-- Exportar (aún no se ejecuta al cargar):\n-- COPY ${t} TO 'lib://DataFiles/${path}/${file}.${fmt}' (FORMAT ${fmt});\n`
-        : `\nSTORE ${t} INTO [lib://DataFiles/${path}/${file}.${fmt}] (${fmt});\n`);
-    });
-  }
-
   /* ---------------- Crear conexión (asistente real) ---------------- */
   function openCreateConn() {
     // Al crearla aparece en "Conexiones realizadas" y se abre su selector de datos.
@@ -1031,7 +998,7 @@ export async function render(mount, ctx) {
         <div class="ed-conn-actions">
           <button class="ed-conn-act" data-act="selectData" title="Seleccionar datos">▦</button>
           <button class="ed-conn-act" data-act="insertScript" title="Insertar script de selección">⎘</button>
-          <button class="ed-conn-act" data-act="insertStore" title="Insertar sentencia store">⇲</button>
+          <button class="ed-conn-act" data-act="newCapsule" title="Crear cápsula: guarda una tabla ya preparada para reutilizarla en cualquier app">⬭</button>
         </div>
       </div>` : "") +
       (items.length ? "" : (conns.length ? `<p class="ed-muted ed-conn-empty">Ninguna conexión coincide con “${esc(filter)}”.</p>` : `<p class="ed-muted ed-conn-empty">Aún no hay conexiones. Pulsa <strong>Crear conexión</strong>; aparecerá aquí para seleccionar sus datos.</p>`)) +

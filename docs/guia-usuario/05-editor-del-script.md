@@ -11,7 +11,9 @@ subes archivos, PROTHEO lo escribe por ti. No tienes que programar, pero convien
   **Guardar script**, **⛁ Fuentes** y **▶ Ejecutar script**.
 - **Centro**: las **pestañas** y el editor con el código (con números de línea). Una etiqueta te dice si el script está
   **auto-generado**, **editado** o **editado (sin guardar)**.
-- **Abajo**: dos pestañas, **Vista previa** (las tablas que quedaron) y **Resultado** (el registro de la última ejecución).
+- **Historial**: el registro completo de cada ejecución (botón «↻ Historial» de la barra). Los datos que quedaron se revisan en **Preparar datos**.
+- **Comentarios**: siempre con `--` (botón `--` o Ctrl+/). Al descomentar también se quitan los `//` antiguos.
+- **DataFiles → Crear cápsula**: abre el asistente de nueva cápsula para guardar una tabla preparada y reutilizarla en cualquier app.
 - **A la derecha**: el panel **Fuentes** con las conexiones.
 
 ## Las pestañas del script

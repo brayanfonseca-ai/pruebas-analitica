@@ -43,7 +43,7 @@ modo (una detrás de otra; big data en segundo plano) y deja una sección de scr
 una sola tabla.
 
 ## A nivel visual
-- Layout: editor (centro) con pestañas de secciones encima, cajón «Fuentes», bandeja inferior con "Vista previa / Resultado".
+- Layout: editor (centro) con pestañas de secciones encima, cajón «Fuentes», sin bandeja inferior: el registro de cada ejecución queda en «Historial» y los datos se revisan en Preparar datos. Comentarios siempre con `--` (botón `--` / Ctrl+/). En DataFiles, «Crear cápsula» abre el asistente de nueva cápsula.
 - **Modal de progreso de carga**: pasos del motor, tarjetas por tabla y, si hay error, el detalle dentro del modal.
 - Ventana de hojas: `q-modal` (`frontend/css/model.css`, clases `xl-pick*`, `xl-sheets*`). Asistente de conexiones:
   `frontend/css/editor.css` (`ed-ds-*`, casillas `ed-ds-pick`).

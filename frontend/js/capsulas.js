@@ -1009,4 +1009,6 @@ load().then(() => {
   render();
   const id = new URLSearchParams(location.search).get("id");
   if (id) openDetail(id, "resumen");
+  // Desde «Carga de datos → DataFiles → Crear cápsula»: abre directamente el asistente de nueva cápsula.
+  else if (new URLSearchParams(location.search).get("new") === "1") document.getElementById("capNew")?.click();
 });
