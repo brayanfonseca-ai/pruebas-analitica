@@ -4,8 +4,13 @@ import io.datasense.engine.ExprLang;
 import io.datasense.engine.Expressions;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -36,21 +41,54 @@ public final class ScriptSql {
 
     private ScriptSql() {}
 
-    private static final Pattern IS_SQL = Pattern.compile("(?im)^\\s*CREATE\\s+(?:OR\\s+REPLACE\\s+)?TABLE\\b");
+    // Un script es SQL si tiene un CREATE TABLE o una pestaña marcada «-- #pestaña X» (la marca de pestañas del SQL).
+    private static final Pattern IS_SQL = Pattern.compile("(?im)^\\s*(?:CREATE\\s+(?:OR\\s+REPLACE\\s+)?TABLE\\b|--\\s*#pesta[ñn]a\\b)");
 
     /** ¿El script está en SQL? */
     public static boolean isSql(String script) { return script != null && IS_SQL.matcher(script).find(); }
+
+    /**
+     * Una pestaña de un script SQL está escrita en la sintaxis Qlik (LOAD, RESIDENT, LET, DROP TABLE, etiquetas…). El script
+     * se puede guardar (es un borrador), pero no se puede ejecutar ni interpretar: hay que convertir esa pestaña a SQL.
+     */
+    public static final class QlikSyntaxException extends IllegalArgumentException {
+        public QlikSyntaxException(String message) { super(message); }
+    }
+
+    /** Sentencia en la sintaxis Qlik: palabra clave propia de Qlik, SELECT suelto (sin CREATE TABLE) o etiqueta «Nombre:». */
+    private static final Pattern QLIK_STMT = Pattern.compile(
+            "(?is)^(?:(?:LOAD|SQL|LIB\\s+CONNECT|LET|DROP|NoConcatenate|Concatenate|STORE|RENAME|QUALIFY|UNQUALIFY|SELECT)\\b.*"
+            + "|(?:\\[[^\\]]+\\]|[\\p{L}_][\\p{L}\\w.]*)\\s*:(?!:).*)$");
 
     // comentario dentro de la lista de columnas (uso privado de Unicode: trim() no los quita, a diferencia de \u0001)
     private static final char C1 = '\uE000', C2 = '\uE001';
 
     /* ================================ formato interno → SQL ================================ */
 
-    public static String toSql(String script) {
+    public static String toSql(String script) { return toSql(script, null); }
+
+    private static final Pattern LET_LINE = Pattern.compile("(?i)^(LET|SET)\\s+([\\p{L}_]\\w*)\\s*=\\s*(.*?);?\\s*$");
+    private static final Pattern PEEK = Pattern.compile("(?i)^Peek\\(\\s*'([^']+)'\\s*(?:,\\s*(-?\\d+)\\s*)?(?:,\\s*'([^']+)'\\s*)?\\)$");
+    private static final Pattern VAR = Pattern.compile("\\$\\(\\s*([\\p{L}_]\\w*)\\s*\\)");
+    private static final Pattern DROP_LINE = Pattern.compile("(?i)^DROP\\s+TABLES?\\s+(.+?);?\\s*$");
+
+    /**
+     * Qlik → SQL. {@code connExists}: dice si una conexión con ese nombre existe en PROTHEO (null = no se comprueba); si no
+     * existe, el {@code USE CONNECTION} queda con un comentario {@code -- REVISAR:}. Lo que no tiene equivalente (variables
+     * LET, DROP TABLE, RESIDENT, tablas derivadas) se convierte lo más fiel posible y se marca con {@code -- REVISAR:}.
+     */
+    public static String toSql(String script, Predicate<String> connExists) {
         if (script == null || script.isBlank() || isSql(script)) return script;
         String[] lines = script.split("\\r?\\n", -1);
+        // Variables que el script define con LET / SET: nombre → equivalente en SQL (si se conoce).
+        Map<String, String> defs = new LinkedHashMap<>();
+        for (String l : lines) {
+            Matcher lm = LET_LINE.matcher(l.trim());
+            if (lm.matches()) defs.put(lm.group(2), varSuggestion(lm.group(3)));
+        }
         StringBuilder out = new StringBuilder();
         Pattern head = Pattern.compile("^\\s*(?:\\[([^\\]]+)\\]|([\\p{L}_][\\p{L}\\w.]*))\\s*:\\s*$");
+        Pattern select = Pattern.compile("(?i)^SELECT\\b.*");
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i], t = line.trim();
             Matcher hm = head.matcher(line);
@@ -62,29 +100,72 @@ public final class ScriptSql {
                 for (; j < lines.length; j++) {
                     String l = lines[j], lt = l.trim();
                     if (!loadDone) {
+                        if (lt.equalsIgnoreCase("NoConcatenate")) continue;   // CREATE TABLE nunca concatena
                         block.add(l);
                         if (!lt.startsWith("//") && endsStatement(lt)) loadDone = true;
                         continue;
                     }
                     if (lt.isEmpty()) continue;
-                    if (lt.toUpperCase(Locale.ROOT).startsWith("SQL ")) {
+                    // carga previa («preceding LOAD»): el SELECT que sigue al LOAD, con o sin la palabra SQL
+                    if (lt.toUpperCase(Locale.ROOT).startsWith("SQL ") || select.matcher(lt).matches()) {
                         block.add(l);
                         while (!endsStatement(lines[j].trim()) && j + 1 < lines.length) { j++; block.add(lines[j]); }
                         j++;
                     }
                     break;
                 }
-                out.append(blockToSql(name, block)).append('\n');
+                out.append(blockToSql(name, block, defs)).append('\n');
                 i = j - 1;
                 continue;
             }
             if (t.startsWith("///$tab")) { out.append("-- #pestaña ").append(t.substring(7).trim()).append('\n'); continue; }
             Matcher lc = Pattern.compile("(?i)^LIB\\s+CONNECT\\s+TO\\s+('(?:[^']|'')*')\\s*;?$").matcher(t);
-            if (lc.matches()) { out.append("USE CONNECTION ").append(lc.group(1)).append(";\n"); continue; }
+            if (lc.matches()) {
+                String q = lc.group(1), nm = q.substring(1, q.length() - 1).replace("''", "'");
+                if (connExists != null && !connExists.test(nm))
+                    out.append("-- REVISAR: la conexión «").append(nm).append("» no existe en PROTHEO con ese nombre; créala en Conexiones o cambia el nombre aquí.\n");
+                out.append("USE CONNECTION ").append(q).append(";\n");
+                continue;
+            }
+            Matcher let = LET_LINE.matcher(t);
+            if (let.matches() && let.group(1).equalsIgnoreCase("LET")) {
+                String sug = defs.get(let.group(2));
+                out.append("-- REVISAR: ").append(t.endsWith(";") ? t : t + ";")
+                   .append("  (variable de Qlik: el SQL no tiene variables")
+                   .append(sug != null ? "; equivale a " + sug : "; usa una subconsulta o un valor fijo").append(")\n");
+                continue;
+            }
+            Matcher drop = DROP_LINE.matcher(t);
+            if (drop.matches()) {
+                out.append("-- REVISAR: DROP TABLE ").append(drop.group(1))
+                   .append(";  (Qlik quita la tabla temporal de la memoria; en SQL no hace falta. Si no debe quedar en el modelo, quita su CREATE TABLE)\n");
+                continue;
+            }
             if (t.startsWith("//")) { out.append(line.replaceFirst("//", "--")).append('\n'); continue; }
             out.append(line).append('\n');
         }
         return out.toString().replaceAll("\\n{3,}", "\n\n").replaceAll("\\n+$", "\n");
+    }
+
+    /** Equivalente en SQL del valor de una variable Qlik: Peek('campo', fila, 'tabla') → subconsulta; un texto o número → el literal. */
+    private static String varSuggestion(String value) {
+        String v = value.trim();
+        Matcher pm = PEEK.matcher(v);
+        if (pm.matches() && pm.group(3) != null) {
+            int row = pm.group(2) == null ? 0 : Integer.parseInt(pm.group(2));
+            return "(SELECT " + pm.group(1) + " FROM " + pm.group(3) + " LIMIT 1" + (row > 0 ? " OFFSET " + row : "") + ")";
+        }
+        if (v.matches("'[^']*'|-?[\\d.]+")) return v;
+        return null;
+    }
+
+    /** Sustituye {@code $(variable)} por el nombre de la variable (SQL no tiene variables) y anota las usadas. */
+    private static String vars(String expr, Set<String> used) {
+        Matcher m = VAR.matcher(expr);
+        StringBuilder sb = new StringBuilder();
+        while (m.find()) { used.add(m.group(1)); m.appendReplacement(sb, Matcher.quoteReplacement(m.group(1))); }
+        m.appendTail(sb);
+        return sb.toString();
     }
 
     private static boolean endsStatement(String t) {
@@ -98,11 +179,38 @@ public final class ScriptSql {
     }
 
     /** Un bloque [Tabla]: LOAD … (FROM [lib://…] | ; SQL …;) → CREATE TABLE … AS SELECT …. */
-    private static String blockToSql(String name, List<String> block) {
+    private static String blockToSql(String name, List<String> block, Map<String, String> defs) {
+        List<String> notes = new ArrayList<>();
+        Set<String> used = new LinkedHashSet<>();
+        String body;
+        try { body = blockToSql(name, block, notes, used); }
+        catch (RuntimeException e) {
+            return "-- REVISAR: no se pudo convertir el bloque «" + name + "» (" + e.getMessage() + "). Queda comentado tal como estaba:\n"
+                    + commentAll("[" + name + "]:\n" + String.join("\n", block));
+        }
+        StringBuilder pre = new StringBuilder();
+        for (String v : used) {
+            String sug = defs.get(v);
+            pre.append("-- REVISAR: la variable de Qlik $(").append(v).append(") quedó como el nombre «").append(v).append("»; ")
+               .append(defs.containsKey(v)
+                       ? "se define en el script" + (sug != null ? " y equivale a " + sug : "") + ": sustitúyela por su valor."
+                       : "no está definida en este script: define su valor o sustitúyela por un literal.")
+               .append('\n');
+        }
+        for (String n : notes) pre.append("-- REVISAR: ").append(n).append('\n');
+        return pre + body;
+    }
+
+    private static String blockToSql(String name, List<String> block, List<String> notes, Set<String> used) {
         StringBuilder text = new StringBuilder();
         String sql = null;
         for (String l : block) {
             String t = l.trim();
+            boolean afterLoad = sql == null && text.toString().trim().endsWith(";");
+            if (sql == null && afterLoad && (t.toUpperCase(Locale.ROOT).startsWith("SQL ") || t.matches("(?is)^SELECT\\b.*"))) {
+                sql = t.toUpperCase(Locale.ROOT).startsWith("SQL ") ? t.substring(4).trim() : t;
+                continue;
+            }
             if (t.toUpperCase(Locale.ROOT).startsWith("SQL ")) { sql = (sql == null ? "" : sql + "\n") + t.substring(4).trim(); continue; }
             if (sql != null) { sql += "\n" + t; continue; }
             if (t.startsWith("//") && !t.startsWith("///")) {
@@ -117,19 +225,25 @@ public final class ScriptSql {
         if (body.endsWith(";")) body = body.substring(0, body.length() - 1).trim();
         if (sql != null) sql = sql.trim().replaceAll(";\\s*$", "");
         Matcher lm = Pattern.compile("(?is)^LOAD\\s+(DISTINCT\\s+)?").matcher(body);
-        if (!lm.find()) return "-- (no se pudo convertir el bloque «" + name + "»)\n" + commentAll(String.join("\n", block));
+        if (!lm.find()) throw new IllegalArgumentException("no empieza con LOAD");
         boolean distinct = lm.group(1) != null;
         String rest = body.substring(lm.end());
-        int fromAt = topWord(rest, "FROM"), whereAt = topWord(rest, "WHERE");
-        int itemsEnd = minPos(fromAt, whereAt, rest.length());
-        String items = rest.substring(0, itemsEnd).trim();
-        String from = null, where = null;
+        if (topWord(rest, "GROUP BY") >= 0 || topWord(rest, "ORDER BY") >= 0)
+            throw new IllegalArgumentException("GROUP BY y ORDER BY no tienen conversión automática");
+        int fromAt = topWord(rest, "FROM"), whereAt = topWord(rest, "WHERE"), resAt = topWord(rest, "RESIDENT");
+        int itemsEnd = minPos(minPos(fromAt, resAt, rest.length()), whereAt, rest.length());
+        String items = vars(rest.substring(0, itemsEnd).trim(), used);
+        String from = null, where = null, resident = null;
         if (fromAt >= 0) {
             String f = rest.substring(fromAt + 4, whereAt > fromAt ? whereAt : rest.length()).trim();
             Matcher fm = Pattern.compile("(?s)^\\[(lib://[^\\]]+)\\].*").matcher(f);
             from = fm.matches() ? "read_file('" + fm.group(1).replace("'", "''") + "')" : f;
+        } else if (resAt >= 0) {
+            resident = unquote(rest.substring(resAt + 8, whereAt > resAt ? whereAt : rest.length()).trim());
+            notes.add("«" + name + "» lee la tabla «" + resident + "» que ya está en memoria (RESIDENT en Qlik). Queda como FROM "
+                    + ExprLang.sqlIdent(resident) + ": el motor todavía no recalcula tablas derivadas de otras tablas del script.");
         }
-        if (whereAt >= 0) where = rest.substring(whereAt + 5).trim();
+        if (whereAt >= 0) where = vars(rest.substring(whereAt + 5).trim(), used);
         StringBuilder sb = new StringBuilder("CREATE TABLE ").append(ExprLang.sqlIdent(name)).append(" AS\nSELECT").append(distinct ? " DISTINCT" : "");
         if (items.equals("*")) sb.append(" *\n");
         else {
@@ -152,6 +266,7 @@ public final class ScriptSql {
         }
         if (sql != null) sb.append("FROM (\n    ").append(sql.replace("\n", "\n    ")).append("\n) AS origen\n");
         else if (from != null) sb.append("FROM ").append(from).append('\n');
+        else if (resident != null) sb.append("FROM ").append(ExprLang.sqlIdent(resident)).append('\n');
         else sb.append("FROM connection_source()   -- los datos los entrega la conexión\n");
         if (where != null && !where.isBlank()) sb.append("WHERE ").append(ExprLang.nativeToSql(where)).append('\n');
         return sb.toString().replaceAll("\\n$", "") + ";\n";
@@ -180,15 +295,17 @@ public final class ScriptSql {
         StringBuilder out = new StringBuilder();
         String s = script.replace("\r\n", "\n");
         int i = 0, n = s.length();
+        String tab = "Main";
         while (i < n) {
             // espacios y líneas en blanco
             int ls = i;
             while (i < n && (s.charAt(i) == ' ' || s.charAt(i) == '\t')) i++;
             if (i < n && s.charAt(i) == '\n') { out.append('\n'); i++; continue; }
             if (i >= n) break;
-            // líneas de la sintaxis anterior (script mixto): se copian tal cual
+            // comentarios de la sintaxis anterior (y su marca de pestaña): se copian tal cual
             if (s.startsWith("//", i)) {
                 int e = s.indexOf('\n', i); if (e < 0) e = n;
+                if (s.startsWith("///$tab", i)) tab = s.substring(i + 7, e).trim().isEmpty() ? "Main" : s.substring(i + 7, e).trim();
                 out.append(s, i, e).append('\n');
                 i = e + 1; continue;
             }
@@ -196,8 +313,10 @@ public final class ScriptSql {
             if (s.startsWith("--", i)) {
                 int e = s.indexOf('\n', i); if (e < 0) e = n;
                 String c = s.substring(i + 2, e).trim();
-                if (c.toLowerCase(Locale.ROOT).startsWith("#pestaña") || c.toLowerCase(Locale.ROOT).startsWith("#pestana")) out.append("///$tab ").append(c.substring(8).trim()).append('\n');
-                else out.append("// ").append(c).append('\n');
+                if (c.toLowerCase(Locale.ROOT).startsWith("#pestaña") || c.toLowerCase(Locale.ROOT).startsWith("#pestana")) {
+                    tab = c.substring(8).trim().isEmpty() ? "Main" : c.substring(8).trim();
+                    out.append("///$tab ").append(c.substring(8).trim()).append('\n');
+                } else out.append("// ").append(c).append('\n');
                 i = e + 1; continue;
             }
             int end = statementEnd(s, i);
@@ -205,9 +324,19 @@ public final class ScriptSql {
             int line = 1 + (int) s.substring(0, ls).chars().filter(ch -> ch == '\n').count();
             i = Math.min(n, end + 1);
             if (stmt.isEmpty()) continue;
-            out.append(statementToNative(stmt, line)).append('\n');
+            out.append(statementToNative(stmt, line, tab)).append('\n');
         }
         return out.toString();
+    }
+
+    /**
+     * Mensaje claro cuando el script no se puede interpretar: la primera sentencia que no es SQL de PROTHEO, con su pestaña y
+     * su línea; null si el script se interpreta entero. Un script que no está en SQL no se valida aquí.
+     */
+    public static String interpretError(String script) {
+        if (!isSql(script)) return null;
+        try { toNative(script); return null; }
+        catch (IllegalArgumentException | Expressions.ExpressionError e) { return e.getMessage(); }
     }
 
     /** Posición del «;» que cierra la sentencia (fuera de textos, paréntesis y comentarios). */
@@ -227,19 +356,26 @@ public final class ScriptSql {
         return s.length();
     }
 
-    private static String statementToNative(String stmt, int line) {
+    private static String statementToNative(String stmt, int line, String tab) {
         Matcher use = Pattern.compile("(?is)^USE\\s+CONNECTION\\s+('(?:[^']|'')*')$").matcher(stmt);
         if (use.matches()) return "LIB CONNECT TO " + use.group(1) + ";";
         if (stmt.toUpperCase(Locale.ROOT).startsWith("SET ")) return stmt + ";";
-        // sentencias de la sintaxis anterior en un script mixto: [Tabla]: LOAD …; · SQL …; · LIB CONNECT TO …;
-        if (stmt.matches("(?is)^(\\[[^\\]]+\\]|[\\p{L}_][\\p{L}\\w.]*)\\s*:\\s*LOAD\\b.*") || stmt.matches("(?is)^(SQL|LIB\\s+CONNECT|LOAD)\\b.*"))
-            return stmt + ";";
         Matcher ct = Pattern.compile("(?is)^CREATE\\s+(?:OR\\s+REPLACE\\s+)?TABLE\\s+(\"(?:[^\"]|\"\")+\"|\\[[^\\]]+\\]|[\\p{L}_][\\p{L}\\w.]*)\\s+AS\\s+(.*)$").matcher(stmt);
-        if (!ct.matches()) throw new IllegalArgumentException("Línea " + line + ": sentencia no reconocida. Usa CREATE TABLE nombre AS SELECT … FROM …; o USE CONNECTION 'conexión';");
+        if (!ct.matches()) {
+            // Sintaxis Qlik dentro de un script SQL (LOAD, RESIDENT, LET, DROP TABLE, etiquetas…): no se interpreta a medias.
+            if (QLIK_STMT.matcher(stmt).matches()) {
+                String first = stmt.lines().findFirst().orElse(stmt).trim();
+                throw new QlikSyntaxException("La pestaña «" + tab + "» está en sintaxis Qlik (línea " + line + ": «"
+                        + (first.length() > 60 ? first.substring(0, 60) + "…" : first) + "»): conviértela a SQL con el botón «Convertir a SQL» "
+                        + "del editor, o escríbela con CREATE TABLE nombre AS SELECT … FROM …;");
+            }
+            throw new IllegalArgumentException("Pestaña «" + tab + "», línea " + line
+                    + ": sentencia no reconocida. Usa CREATE TABLE nombre AS SELECT … FROM …; o USE CONNECTION 'conexión';");
+        }
         String name = unquote(ct.group(1));
         String sel = ct.group(2).trim();
         try { return selectToNative(name, sel); }
-        catch (Expressions.ExpressionError | IllegalArgumentException e) { throw new IllegalArgumentException("Tabla «" + name + "» (línea " + line + "): " + e.getMessage()); }
+        catch (Expressions.ExpressionError | IllegalArgumentException e) { throw new IllegalArgumentException("Pestaña «" + tab + "», tabla «" + name + "» (línea " + line + "): " + e.getMessage()); }
     }
 
     private static String selectToNative(String name, String sel) {

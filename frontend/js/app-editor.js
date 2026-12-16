@@ -30,6 +30,19 @@ function logClass(line) {
   return "";
 }
 
+/**
+ * ¿El texto de UNA pestaña está en sintaxis Qlik? Ignora los comentarios. Es Qlik si tiene LOAD, RESIDENT, LIB CONNECT,
+ * etiquetas «Nombre:», LET var =, DROP TABLE, NoConcatenate o SQL SELECT, y no tiene ningún CREATE TABLE (ya es SQL).
+ */
+export function isQlikTab(body) {
+  const code = String(body || "").split("\n").filter((l) => !/^\s*(?:\/\/|--)/.test(l)).join("\n");
+  if (!code.trim() || /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?TABLE\b/im.test(code)) return false;
+  return /^\s*(?:LIB\s+CONNECT\s+TO|LOAD|SQL\s+SELECT|DROP\s+TABLE|NoConcatenate|Concatenate)\b/im.test(code)
+    || /^\s*LET\s+[\p{L}_]\w*\s*=/imu.test(code)
+    || /^\s*(?:\[[^\]\n]+\]|[\p{L}_][\p{L}\w.]*)\s*:\s*$/imu.test(code)
+    || /\bRESIDENT\s+[\p{L}_\[]/iu.test(code);
+}
+
 /** ¿El script está en SQL (CREATE TABLE … AS SELECT …)? Un script vacío se escribe en SQL. */
 export const isSqlScript = (text) => !String(text || "").trim() || /^\s*CREATE\s+(OR\s+REPLACE\s+)?TABLE\b/im.test(text) || /^\s*--\s*#pesta/im.test(text);
 
@@ -256,7 +269,15 @@ export async function render(mount, ctx) {
 
   const tramo = () => (cm ? cm.getValue() : code.value);
   /** Script completo: el guardado con el tramo de la pestaña activa reemplazado por lo que hay en el editor. */
-  const getCode = () => (touched ? full.slice(0, cur.start) + tramo() + full.slice(cur.end) : full);
+  const getCode = () => {
+    if (!touched) return full;
+    const rest = full.slice(cur.end);
+    let t = tramo();
+    // Si lo escrito o pegado no termina en salto de línea, la marca de la pestaña siguiente quedaría pegada a su última
+    // línea y dejaría de ser una marca (la pestaña desaparecería): se separa siempre.
+    if (rest && t && !t.endsWith("\n")) t += "\n";
+    return full.slice(0, cur.start) + t + rest;
+  };
   /** Muestra la sección `i` de `text` (el script entero) en el editor; `focusPos` coloca el cursor en esa posición del script. */
   function showSection(text, secs, i, focusPos) {
     const s = secs[i];
@@ -298,18 +319,27 @@ export async function render(mount, ctx) {
   const sqlMode = () => isSqlScript(getCode());
   const tabMarker = (name) => (sqlMode() ? `-- #pestaña ${name}` : `///$tab ${name}`);
 
-  /** Lenguaje del script: SQL, o la sintaxis anterior con el botón para convertirlo. */
+  /**
+   * Lenguaje de la PESTAÑA activa (no del script entero): SQL, o sintaxis Qlik con el botón que convierte solo esa pestaña.
+   * Un script con varias pestañas puede tener unas en SQL y otra recién pegada en Qlik.
+   */
   function paintLang() {
     const host = $("#edLang");
     if (!host) return;
-    if (sqlMode()) { host.innerHTML = `<span class="ed-lang" title="El script está en SQL">SQL</span>`; return; }
-    host.innerHTML = `<span class="ed-lang old" title="Sintaxis anterior (estilo Qlik)">Sintaxis anterior</span>${canEdit ? `<button type="button" class="ed-conv-btn" id="edConv" title="Convierte el script a SQL. Revisa y guarda: la carga da el mismo resultado.">Convertir a SQL</button>` : ""}`;
+    if (!isQlikTab(tramo())) { host.innerHTML = `<span class="ed-lang" title="Esta pestaña está en SQL">SQL</span>`; return; }
+    host.innerHTML = `<span class="ed-lang old" title="Esta pestaña tiene sintaxis Qlik (LOAD, RESIDENT, LET, DROP TABLE…): no se puede ejecutar hasta convertirla">Sintaxis Qlik en esta pestaña</span>${canEdit ? `<button type="button" class="ed-conv-btn" id="edConv" title="Convierte solo el código de esta pestaña a SQL. Las demás pestañas no se tocan. Revisa los comentarios «-- REVISAR:» y guarda.">Convertir a SQL</button>` : ""}`;
     host.querySelector("#edConv")?.addEventListener("click", async (e) => {
       const b = e.currentTarget; b.disabled = true; b.textContent = "Convirtiendo…";
       try {
-        const r = await convertScript(ctx.appId, getCode(), "sql");
-        setCode(r.text || ""); markDirty(); renderSectionList();
-        status.textContent = "Script convertido a SQL. Revísalo y pulsa Guardar script: la carga da el mismo resultado.";
+        const body = tramo();
+        const r = await convertScript(ctx.appId, body, "sql");
+        const trail = (body.match(/\s*$/) || [""])[0];
+        const next = String(r.text || "").replace(/\s+$/, "") + (trail.includes("\n") ? trail : "\n");
+        // Solo cambia el texto de la pestaña activa: getCode() lo recompone con las demás secciones intactas.
+        if (cm) cm.setValue(next); else { code.value = next; touched = true; markDirty(); }
+        const n = (next.match(/^\s*-- REVISAR:/gm) || []).length;
+        paintLang(); renderSectionList();
+        status.textContent = `Pestaña convertida a SQL.${n ? ` Revisa ${n} comentario${n === 1 ? "" : "s"} «-- REVISAR:» (lo que no tiene equivalente directo).` : ""} Pulsa Guardar script para conservar el cambio.`;
         status.style.color = "";
       } catch (err) {
         b.disabled = false; b.textContent = "Convertir a SQL";
@@ -503,8 +533,9 @@ export async function render(mount, ctx) {
         const saved = await putScript(ctx.appId, getCode(), inp.value.trim());
         dirty = false;
         genBadge.textContent = `editado · v${saved.version}`;
-        status.textContent = saved.version_created ? `Guardado como v${saved.version}: ${saved.version_message}` : `Sin cambios: la v${saved.version} ya es igual.`;
-        status.style.color = "";
+        status.textContent = (saved.version_created ? `Guardado como v${saved.version}: ${saved.version_message}` : `Sin cambios: la v${saved.version} ya es igual.`)
+          + (saved.warning ? ` Aviso: ${saved.warning}` : "");
+        status.style.color = saved.warning ? "#b54848" : "";
         closeModal();
       } catch (err) {
         m.querySelector("#edSaveOk").disabled = false;
@@ -538,11 +569,15 @@ export async function render(mount, ctx) {
    */
   async function confirmRetire() {
     if (!canEdit) return true;
-    try {
-      if (dirty) {
+    blockedMsg = null;
+    if (dirty) {
+      // Si no se puede guardar, no se ejecuta: ejecutar «lo guardado» sería correr un script distinto del que se ve en pantalla.
+      try {
         const sv = await putScript(ctx.appId, getCode(), "Guardado automático al cargar datos");
         dirty = false; genBadge.textContent = `editado · v${sv.version}`;
-      }
+      } catch (err) { blockedMsg = "No se ejecutó: el script no se pudo guardar. " + err.message; return false; }
+    }
+    try {
       const o = await listOrphanTables(ctx.appId);
       if (!o.count) return true;
       const names = o.orphans.map((x) => x.name);
@@ -555,8 +590,17 @@ export async function render(mount, ctx) {
     } catch { return true; }
   }
 
+  let blockedMsg = null;
   async function runNow() {
-    if (!(await confirmRetire())) { status.textContent = "Ejecución cancelada: el script y el modelo no cambiaron."; status.style.color = ""; return; }
+    if (!(await confirmRetire())) {
+      if (blockedMsg) {
+        status.textContent = blockedMsg; status.style.color = "#b54848";
+        setBottom("resultado");
+        bottom.innerHTML = `<pre class="ed-console"><span class="log err">✖ ${esc(blockedMsg)}</span></pre>`;
+        blockedMsg = null;
+      } else { status.textContent = "Ejecución cancelada: el script y el modelo no cambiaron."; status.style.color = ""; }
+      return;
+    }
     // Modal de progreso emergente (adicional a la bandeja inferior .ed-console).
     const prog = openLoadProgress("Ejecución del script de carga");
     setBottom("resultado");
@@ -564,11 +608,9 @@ export async function render(mount, ctx) {
     try {
       if (dirty && canEdit) {
         prog.step("Guardando script…");
-        try {
-          const sv = await putScript(ctx.appId, getCode(), "Guardado automático al cargar datos");
-          dirty = false; genBadge.textContent = `editado · v${sv.version}`;
-          if (sv.version_created) prog.step(`Script guardado como v${sv.version}.`);
-        } catch {}
+        const sv = await putScript(ctx.appId, getCode(), "Guardado automático al cargar datos");
+        dirty = false; genBadge.textContent = `editado · v${sv.version}`;
+        if (sv.version_created) prog.step(`Script guardado como v${sv.version}.`);
       }
       prog.step("Ejecutando la carga en el motor…");
       const result = await runScript(ctx.appId);

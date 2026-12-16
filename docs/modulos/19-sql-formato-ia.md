@@ -82,8 +82,10 @@ CREATE TABLE archivo AS
 SELECT * FROM read_file('lib://DataFiles/archivo.csv');
 ```
 - Un script nuevo (auto-generado) sale en SQL.
-- Si el script guardado está en la sintaxis anterior, el editor muestra **Sintaxis anterior** y el botón **Convertir a SQL**. El script convertido no se guarda solo: lo revisas y pulsas **Guardar script**.
-- Al **guardar** se valida. Si hay un error se rechaza indicando la tabla y la línea, por ejemplo «Tabla «x» (línea 1): Falta el FROM…».
+- El lenguaje se detecta **por pestaña**. Si la pestaña activa tiene sintaxis Qlik (`LOAD`, `RESIDENT`, `LIB CONNECT TO`, etiquetas `Nombre:`, `LET`, `DROP TABLE`, `NoConcatenate`, `SQL SELECT`), el editor muestra **Sintaxis Qlik en esta pestaña** y el botón **Convertir a SQL**, que convierte solo esa pestaña (las demás no se tocan). El resultado no se guarda solo: lo revisas y pulsas **Guardar script**.
+- Lo que no tiene equivalente directo queda marcado con un comentario `-- REVISAR:`: variables `LET` / `$(v)` (con la subconsulta equivalente si el valor sale de `Peek`), `DROP TABLE`, `RESIDENT` (queda como `FROM tabla`; el motor aún no recalcula tablas derivadas de otras tablas del script), conexiones `LIB CONNECT TO` que no existen en PROTHEO, y los bloques con `GROUP BY` / `ORDER BY` o funciones sin conversión (quedan comentados).
+- Al **guardar** se valida. Si hay un error se rechaza indicando la pestaña, la tabla y la línea, por ejemplo «Pestaña «x», tabla «y» (línea 1): Falta el FROM…». Una pestaña en sintaxis Qlik dentro de un script SQL se guarda como borrador (con aviso), pero **no se ejecuta**.
+- Al **ejecutar**, si alguna pestaña no se puede interpretar el script no corre y responde 400 con la pestaña y la línea («La pestaña «X» está en sintaxis Qlik…»). En ese caso no se recarga ni se **retira ninguna tabla** del modelo.
 - Al **cargar**, el SQL se traduce al formato interno de la extracción (`engine/connect/ScriptSql.java`). Por eso la carga hace exactamente lo mismo que antes:
   - columnas comentadas con `--` no se cargan;
   - `AS` renombra;

@@ -144,13 +144,22 @@ public class ScriptController {
      * convierte el script actual. Devuelve {text, language}.
      */
     @PostMapping("/script/convert")
-    public Map<String, Object> convert(@PathVariable String appId, @RequestBody(required = false) Map<String, String> body) {
+    public Map<String, Object> convert(@PathVariable String appId, @RequestBody(required = false) Map<String, String> body,
+                                       jakarta.servlet.http.HttpServletRequest request) {
         requireApp(appId);
         String to = body == null || body.get("to") == null ? "sql" : body.get("to");
         String text = body == null ? null : body.get("text");
         if (text == null) text = String.valueOf(get(appId).get("text"));
+        // Nombres de las conexiones que la persona puede usar: un LIB CONNECT a otra queda marcado con «-- REVISAR:».
+        java.util.Set<String> known = new java.util.HashSet<>();
         try {
-            String out = "qlik".equals(to) ? io.datasense.engine.connect.ScriptSql.toNative(text) : io.datasense.engine.connect.ScriptSql.toSql(text);
+            io.datasense.auth.UserRecord user = io.datasense.auth.AccessService.current(request);
+            if (user != null) for (Map<String, Object> c : connections.listFor(user.id()))
+                known.add(String.valueOf(c.get("name")).strip().toLowerCase(java.util.Locale.ROOT));
+        } catch (RuntimeException ignored) { /* sin comprobar conexiones */ }
+        try {
+            String out = "qlik".equals(to) ? io.datasense.engine.connect.ScriptSql.toNative(text)
+                    : io.datasense.engine.connect.ScriptSql.toSql(text, n -> known.contains(n.strip().toLowerCase(java.util.Locale.ROOT)));
             return Map.of("text", out, "language", "qlik".equals(to) ? "qlik" : "sql");
         } catch (IllegalArgumentException | io.datasense.engine.Expressions.ExpressionError e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
@@ -167,8 +176,13 @@ public class ScriptController {
         requireApp(appId);
         String text = body.getOrDefault("text", "");
         // Un script SQL debe poder interpretarse antes de guardarlo (el error dice la tabla y la línea).
+        String draftWarning = null;
         if (io.datasense.engine.connect.ScriptSql.isSql(text)) {
             try { io.datasense.engine.connect.ScriptSql.toNative(text); }
+            catch (io.datasense.engine.connect.ScriptSql.QlikSyntaxException e) {
+                // Una pestaña pegada en sintaxis Qlik es un borrador: se guarda (no se pierde lo escrito), pero no se ejecuta.
+                draftWarning = e.getMessage();
+            }
             catch (IllegalArgumentException | io.datasense.engine.Expressions.ExpressionError e) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El script tiene un error: " + e.getMessage());
             }
@@ -191,6 +205,7 @@ public class ScriptController {
         out.put("version", v.version());
         out.put("version_created", v.created());
         out.put("version_message", v.message());
+        if (draftWarning != null) out.put("warning", draftWarning);
         return out;
     }
 
@@ -322,6 +337,7 @@ public class ScriptController {
         io.datasense.auth.UserRecord user = io.datasense.auth.AccessService.current(request);
         long t0 = System.currentTimeMillis();
         Map<String, Object> out = runAs(appId, user);
+        if (Boolean.FALSE.equals(out.get("ok"))) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, String.valueOf(out.get("error")));
         // Historial de cargas, salud de datos y alertas «al recargar» (lo atiende AutomationService).
         events.publishEvent(new ReloadDone(appId, "manual", user == null ? null : user.id(), out, System.currentTimeMillis() - t0));
         return out;
@@ -431,8 +447,13 @@ public class ScriptController {
         if (io.datasense.engine.connect.ScriptSql.isSql(script)) {
             try { script = io.datasense.engine.connect.ScriptSql.toNative(script); log.add("Script en SQL interpretado."); }
             catch (RuntimeException e) {
-                log.add("ADVERTENCIA: el script SQL tiene un error (" + e.getMessage() + "); se usan los parámetros de la última carga.");
-                script = null;
+                // Un script que no se interpreta entero no se ejecuta: ni se recarga ni se retira ninguna tabla del modelo.
+                String msg = "El script no se ejecutó: " + e.getMessage() + " No se cambió ni se retiró ninguna tabla.";
+                log.add("ERROR: " + msg);
+                Map<String, Object> bad = new LinkedHashMap<>();
+                bad.put("ok", false); bad.put("error", msg); bad.put("log", log); bad.put("tables", List.of()); bad.put("retired", List.of());
+                bad.put("rows", 0); bad.put("duration_ms", System.currentTimeMillis() - t0);
+                return bad;
             }
         }
         int total = 0;

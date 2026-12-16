@@ -54,7 +54,7 @@ public final class ExprLang {
     static {
         for (String s : List.of("If", "IsNull", "Alt", "Upper", "Lower", "Trim", "Len", "Left", "Right", "Mid", "Replace",
                 "Round", "Floor", "Ceil", "Abs", "Num", "Text", "Date", "Year", "Month", "Day", "Class", "Match",
-                "Sum", "Avg", "Count", "Min", "Max")) NATIVE_NAME.put(s.toLowerCase(Locale.ROOT), s);
+                "Sum", "Avg", "Count", "Min", "Max", "AddMonths", "Date#")) NATIVE_NAME.put(s.toLowerCase(Locale.ROOT), s);
     }
 
     /** ¿El texto está en la sintaxis anterior? (usa corchetes [campo] fuera de un texto). */
@@ -268,7 +268,7 @@ public final class ExprLang {
             }
             if (Character.isLetter(c) || c == '_' || c == '%') {
                 int j = i;
-                while (j < n && (Character.isLetterOrDigit(s.charAt(j)) || s.charAt(j) == '_' || s.charAt(j) == '%' || (!sql && s.charAt(j) == '.'))) j++;
+                while (j < n && (Character.isLetterOrDigit(s.charAt(j)) || s.charAt(j) == '_' || s.charAt(j) == '%' || (!sql && (s.charAt(j) == '.' || s.charAt(j) == '#')))) j++;
                 out.add(new Tok('i', s.substring(i, j), i)); i = j; continue;
             }
             String two = i + 1 < n ? s.substring(i, i + 2) : "";
@@ -552,6 +552,7 @@ public final class ExprLang {
                         out = call("if", new Bin(w.equals("greatest") ? ">=" : "<=", out, a.get(i)), out, a.get(i));
                     return out;
                 }
+                case "add_months": case "addmonths": need.accept(2); return new Call("addmonths", a, false, false);
                 case "to_number": return new Call("num", a, false, false);
                 case "to_char": return new Call("text", a.subList(0, 1), false, false);
                 case "to_date": return new Call("date", a.subList(0, 1), false, false);
@@ -714,7 +715,7 @@ public final class ExprLang {
                 break;
             default: break;
         }
-        String name = switch (c.fn) { case "alt" -> "COALESCE"; case "len" -> "LENGTH"; case "mid" -> "SUBSTRING"; default -> c.fn.toUpperCase(Locale.ROOT); };
+        String name = switch (c.fn) { case "alt" -> "COALESCE"; case "len" -> "LENGTH"; case "mid" -> "SUBSTRING"; case "addmonths" -> "ADD_MONTHS"; case "date#" -> "TO_DATE"; default -> c.fn.toUpperCase(Locale.ROOT); };
         StringBuilder sb = new StringBuilder(name).append('(');
         if (c.distinct) sb.append("DISTINCT ");
         for (int i = 0; i < a.size(); i++) { if (i > 0) sb.append(", "); sb.append(emitSql(a.get(i), 0)); }
