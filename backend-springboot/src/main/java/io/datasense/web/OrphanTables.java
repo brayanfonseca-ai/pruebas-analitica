@@ -116,11 +116,12 @@ public class OrphanTables {
         Set<String> made = produced(script);
         List<Map<String, Object>> out = new ArrayList<>();
         if (made == null) return out;
-        Set<String> managed = everProduced(appId);
+        // El script es la fuente de verdad (como en Qlik): lo que no produce sale del modelo, aunque se haya subido por
+        // otra vía. Solo se respetan las tablas que crea Preparar datos (unificar) y las de ML.
         for (Map<String, Object> t : tables.listTables(appId)) {
-            String name = String.valueOf(t.get("name"));
+            String name = String.valueOf(t.get("name")), src = String.valueOf(t.get("source_name"));
             if (made.contains(name.strip().toLowerCase(Locale.ROOT))) continue;
-            if (!managed.contains(name.strip().toLowerCase(Locale.ROOT))) continue;
+            if (name.startsWith("ML_") || src.startsWith("Preparar datos")) continue;
             Map<String, Object> o = new LinkedHashMap<>();
             o.put("id", t.get("id"));
             o.put("name", name);
@@ -140,7 +141,7 @@ public class OrphanTables {
             try { script = io.datasense.engine.connect.ScriptSql.toNative(script); } catch (RuntimeException e) { return out; }
         }
         Set<String> made = produced(script);
-        if (made == null || made.isEmpty()) return out;
+        if (made == null) return out; // script vacío = ninguna tabla está en el script
         for (Map<String, Object> t : tables.listTables(appId)) {
             String name = String.valueOf(t.get("name")), src = String.valueOf(t.get("source_name"));
             String key = name.strip().toLowerCase(Locale.ROOT);
