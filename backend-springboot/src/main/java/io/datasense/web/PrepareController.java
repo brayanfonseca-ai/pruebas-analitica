@@ -4,6 +4,7 @@ import io.datasense.engine.DataFrame;
 import io.datasense.engine.DataModel;
 import io.datasense.engine.DataModelService;
 import io.datasense.engine.TableStore;
+import io.datasense.engine.connect.ScriptSqlEdit;
 import io.datasense.engine.prepare.PrepareEngine;
 import io.datasense.engine.prepare.PrepareService;
 import io.datasense.repo.AppRepository;
@@ -16,6 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -64,6 +66,15 @@ public class PrepareController {
         PrepareRepository.Row r = prep.row(tableId).orElse(null);
         Map<String, Object> out = summary(appId, t, r);
         out.put("steps", r == null ? List.of() : PrepareService.parse(r.stepsJson()));
+        boolean sm = scriptMode(appId, t);
+        out.put("mode", sm ? "script" : "legacy");
+        if (sm) {
+            List<Map<String, Object>> ss = new ArrayList<>();
+            for (var s : ScriptSqlEdit.describe(scriptText(appId), String.valueOf(t.get("name")))) ss.add(s.toMap());
+            out.put("script_steps", ss);
+        } else {
+            out.put("mode_reason", "Esta tabla viene de una conexión, una cápsula, big data o consulta directa: sus pasos se guardan aparte y se reaplican al cargar.");
+        }
         Map<String, Object> source = new LinkedHashMap<>();
         Map<String, Object> pv = prep.preview(appId, tableId, List.of(), 200);
         source.put("columns", pv.get("columns"));
@@ -94,8 +105,12 @@ public class PrepareController {
         } catch (PrepareEngine.StepError e) { throw bad(e.getMessage()); }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy
+    private ScriptController scripts;
     @org.springframework.beans.factory.annotation.Autowired
-    private ScriptMirror mirror;
+    private io.datasense.repo.ConnectionRepository connections;
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.repo.CalculatedFieldRepository calcFields;
 
     private Map<String, String> tableNames(String appId) {
         Map<String, String> m = new HashMap<>();
@@ -103,24 +118,102 @@ public class PrepareController {
         return m;
     }
 
+    /* ------------------------------ El script manda ------------------------------ */
+
+    private String scriptText(String appId) { return String.valueOf(scripts.get(appId).get("text")); }
+
+    /**
+     * «script»: la tabla tiene su bloque {@code CREATE TABLE} en el script y no viene de una conexión; Preparar datos escribe
+     * SQL en ese bloque. «legacy»: viene de una conexión, cápsula, big data o consulta directa (o su bloque no está en SQL):
+     * conserva el mecanismo anterior, con los pasos guardados aparte y reaplicados al cargar.
+     */
+    private boolean scriptMode(String appId, Map<String, Object> t) {
+        String id = String.valueOf(t.get("id"));
+        if (connections.tableSources(appId).containsKey(id)) return false;
+        try { return ScriptSqlEdit.hasBlock(scriptText(appId), String.valueOf(t.get("name"))); }
+        catch (RuntimeException e) { return false; }
+    }
+
+    private List<String> header(String appId, String tableId, boolean raw) {
+        java.nio.file.Path p = raw && java.nio.file.Files.exists(store.rawPath(appId, tableId)) ? store.rawPath(appId, tableId) : store.csvPath(appId, tableId);
+        try (java.io.Reader r = java.nio.file.Files.newBufferedReader(p, java.nio.charset.StandardCharsets.UTF_8);
+             org.apache.commons.csv.CSVParser parser = org.apache.commons.csv.CSVParser.parse(r,
+                     org.apache.commons.csv.CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).build())) {
+            return new ArrayList<>(parser.getHeaderNames());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     @PostMapping("/{tableId}/apply")
-    public Map<String, Object> apply(@PathVariable String appId, @PathVariable String tableId) {
+    public Map<String, Object> apply(@PathVariable String appId, @PathVariable String tableId, jakarta.servlet.http.HttpServletRequest request) {
         Map<String, Object> t = requireTable(appId, tableId);
-        Map<String, Object> res;
+        if (!scriptMode(appId, t)) {
+            try { return prep.apply(appId, tableId); }
+            catch (PrepareEngine.StepError e) { throw bad(e.getMessage()); }
+        }
+        long t0 = System.currentTimeMillis();
+        String name = String.valueOf(t.get("name"));
+        List<Map<String, Object>> steps = prep.steps(tableId);
+        if (steps.stream().noneMatch(s -> !Boolean.FALSE.equals(s.get("enabled")))) throw bad("No hay pasos activos que aplicar.");
+        Map<String, String> idToName = tableNames(appId);
+        Set<String> calc = new HashSet<>();
+        calcFields.list(tableId).forEach(d -> calc.add(d.name()));
+        boolean legacy = prep.isApplied(tableId);   // pasos del mecanismo anterior: parten del dato crudo, como ahora el script
+        List<String> cols = header(appId, tableId, legacy);
+        cols.removeIf(calc::contains);
+        String before = scriptText(appId);
+        ScriptSqlEdit.Applied a;
         try {
-            res = prep.apply(appId, tableId);
-        } catch (PrepareEngine.StepError e) { throw bad(e.getMessage()); }
-        // El script refleja los pasos aplicados (bloque #preparar): se reaplican solos en cada carga.
-        mirror.syncPrepare(appId, String.valueOf(t.get("name")), prep.steps(tableId), null, tableNames(appId));
-        return res;
+            a = ScriptSqlEdit.apply(before, name, steps, cols, new ScriptSqlEdit.Env() {
+                @Override public List<String> columnsOf(String table) {
+                    String id = idToName.entrySet().stream().filter(e -> e.getValue().equals(table)).map(Map.Entry::getKey).findFirst().orElse(null);
+                    if (id == null) throw new IllegalArgumentException("No existe la tabla «" + table + "» en esta app.");
+                    return header(appId, id, false);
+                }
+                @Override public String tableName(String idOrName) {
+                    if (idOrName == null || idOrName.isBlank()) throw new IllegalArgumentException("Falta la tabla a combinar.");
+                    return idToName.getOrDefault(idOrName, idOrName);
+                }
+            });
+        } catch (ScriptSqlEdit.Unsupported | IllegalArgumentException | io.datasense.engine.Expressions.ExpressionError e) { throw bad(e.getMessage()); }
+        if (a.text().equals(before)) { prep.clearSteps(appId, tableId); return Map.of("rows", rowCount(appId, tableId, false) == null ? 0 : rowCount(appId, tableId, false), "columns", cols.size(), "duration_ms", 0, "script_changed", false); }
+        io.datasense.auth.UserRecord user = io.datasense.auth.AccessService.current(request);
+        PrepareRepository.Row saved0 = prep.row(tableId).orElse(null);
+        if (legacy) prep.clearSteps(appId, tableId);   // la tabla vuelve a partir de su bloque del script
+        List<String> log = new ArrayList<>();
+        Set<String> built = scripts.buildScriptTables(appId, user, a.text(), log, Set.of(name.toLowerCase(java.util.Locale.ROOT)));
+        if (!built.contains(tableId)) {
+            if (legacy) prep.restore(appId, tableId, saved0);
+            String why = log.stream().filter(l -> l.startsWith("ADVERTENCIA")).findFirst().orElse("la sentencia no se pudo ejecutar.")
+                    .replaceFirst("^ADVERTENCIA: no se pudo crear la tabla «[^»]*» desde el script: ", "");
+            throw bad("No se aplicó (el script no se modificó): " + why);
+        }
+        String msg = "Preparar datos: " + name + " — " + a.message();
+        Map<String, String> body = new LinkedHashMap<>();
+        body.put("text", a.text());
+        body.put("message", msg.length() > 240 ? msg.substring(0, 237) + "…" : msg);
+        Map<String, Object> saved = scripts.put(appId, body, request);
+        prep.clearSteps(appId, tableId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        Integer rows = rowCount(appId, tableId, false);
+        out.put("rows", rows == null ? 0 : rows);
+        out.put("columns", tables.listColumns(tableId).size());
+        out.put("duration_ms", System.currentTimeMillis() - t0);
+        out.put("script_changed", true);
+        out.put("version", saved.get("version"));
+        out.put("message", body.get("message"));
+        return out;
     }
 
     @PostMapping("/{tableId}/reset")
     public Map<String, Object> reset(@PathVariable String appId, @PathVariable String tableId,
                                      @RequestParam(name = "keep_steps", defaultValue = "false") boolean keepSteps) {
         Map<String, Object> t = requireTable(appId, tableId);
+        // Con bloque en el script, los pasos que se aplicaron ya son SQL del script (se deshacen desde su historial de versiones):
+        // restablecer solo descarta los pasos pendientes.
+        if (scriptMode(appId, t) && !prep.isApplied(tableId)) { prep.clearSteps(appId, tableId); return Map.of("ok", true, "keep_steps", false); }
         prep.reset(appId, tableId, keepSteps);
-        mirror.syncPrepare(appId, String.valueOf(t.get("name")), List.of(), null, null);
         return Map.of("ok", true, "keep_steps", keepSteps);
     }
 
@@ -130,7 +223,7 @@ public class PrepareController {
      */
     @PostMapping("/unify")
     @SuppressWarnings("unchecked")
-    public Map<String, Object> unify(@PathVariable String appId, @RequestBody Map<String, Object> body) {
+    public Map<String, Object> unify(@PathVariable String appId, @RequestBody Map<String, Object> body, jakarta.servlet.http.HttpServletRequest request) {
         requireApp(appId);
         String name = body.get("name") == null ? "" : String.valueOf(body.get("name")).trim();
         if (name.isEmpty()) throw bad("Escribe el nombre de la tabla nueva.");
@@ -156,27 +249,18 @@ public class PrepareController {
             if (nameToId.containsKey(String.valueOf(r.get("from_table"))) && nameToId.containsKey(String.valueOf(r.get("to_table")))) rels.add(r);
         }
 
-        // Recorre el grafo desde la primera tabla y encadena un paso «merge» por cada tabla alcanzada.
+        // Recorre el grafo desde la primera tabla y encadena un JOIN por cada tabla alcanzada.
+        record Join(String inside, String outside, List<String> lk, List<String> rk) {}
         Set<String> joined = new LinkedHashSet<>(List.of(idToName.get(ids.get(0))));
-        List<Map<String, Object>> steps = new ArrayList<>();
+        List<Join> joins = new ArrayList<>();
         boolean grew = true;
         while (grew && joined.size() < ids.size()) {
             grew = false;
             for (Map<String, Object> r : rels) {
                 String a = String.valueOf(r.get("from_table")), b = String.valueOf(r.get("to_table"));
                 List<String> af = fields(r, "from"), bf = fields(r, "to");
-                String inside, outside; List<String> lk, rk;
-                if (joined.contains(a) && !joined.contains(b)) { inside = a; outside = b; lk = af; rk = bf; }
-                else if (joined.contains(b) && !joined.contains(a)) { inside = b; outside = a; lk = bf; rk = af; }
-                else continue;
-                Map<String, Object> params = new LinkedHashMap<>();
-                params.put("with_table", outside); // por nombre: la receta sigue valiendo aunque la recarga cambie los ids
-                params.put("left_keys", lk);
-                params.put("right_keys", rk);
-                params.put("kind", kind);
-                steps.add(Map.of("id", "u" + steps.size(), "type", "merge", "enabled", true, "params", params));
-                joined.add(outside);
-                grew = true;
+                if (joined.contains(a) && !joined.contains(b)) { joins.add(new Join(a, b, af, bf)); joined.add(b); grew = true; }
+                else if (joined.contains(b) && !joined.contains(a)) { joins.add(new Join(b, a, bf, af)); joined.add(a); grew = true; }
             }
         }
         if (joined.size() < ids.size()) {
@@ -184,21 +268,53 @@ public class PrepareController {
             throw bad("Estas tablas no están relacionadas con las demás en «Modelado de datos»: " + String.join(", ", miss) + ".");
         }
 
-        DataFrame df;
-        List<AutoCloseable> closers = new ArrayList<>();
-        try {
-            PrepareEngine.Flow first = PrepareService.open(store.csvPath(appId, ids.get(0)), 0, closers);
-            df = PrepareService.drain(PrepareEngine.build(first, steps, prep.ctx(appId, closers), false, new ArrayList<>()));
-        } catch (PrepareEngine.StepError e) {
-            throw bad(e.getMessage());
-        } finally {
-            for (AutoCloseable c : closers) try { c.close(); } catch (Exception ignored) {}
+        // SQL real: CREATE TABLE <nombre> AS SELECT … FROM a LEFT JOIN b ON a.k = b.k …
+        String first = idToName.get(ids.get(0));
+        List<String> items = new ArrayList<>(), used = new ArrayList<>();
+        for (String c : header(appId, ids.get(0), false)) { items.add(ScriptSqlEdit.ident(first) + "." + ScriptSqlEdit.ident(c)); used.add(c); }
+        StringBuilder from = new StringBuilder(ScriptSqlEdit.ident(first));
+        String join = switch (kind) { case "inner" -> "INNER JOIN"; case "full" -> "FULL JOIN"; default -> "LEFT JOIN"; };
+        for (Join j : joins) {
+            String outId = nameToId.get(j.outside());
+            List<String> rc = header(appId, outId, false);
+            for (String k : j.rk()) if (!rc.contains(k)) throw bad("La tabla «" + j.outside() + "» no tiene la columna «" + k + "» de la relación.");
+            List<Integer> take = new ArrayList<>();
+            for (int i = 0; i < rc.size(); i++) if (!j.rk().contains(rc.get(i))) take.add(i);
+            List<String> names = PrepareEngine.mergedNames(used, rc, take, null, j.outside());
+            for (int k = 0; k < take.size(); k++) {
+                String col = ScriptSqlEdit.ident(j.outside()) + "." + ScriptSqlEdit.ident(rc.get(take.get(k)));
+                items.add(rc.get(take.get(k)).equals(names.get(k)) ? col : col + " AS " + ScriptSqlEdit.ident(names.get(k)));
+                used.add(names.get(k));
+            }
+            List<String> on = new ArrayList<>();
+            for (int k = 0; k < j.lk().size(); k++)
+                on.add(ScriptSqlEdit.ident(j.inside()) + "." + ScriptSqlEdit.ident(j.lk().get(k)) + " = " + ScriptSqlEdit.ident(j.outside()) + "." + ScriptSqlEdit.ident(j.rk().get(k)));
+            from.append('\n').append(join).append(' ').append(ScriptSqlEdit.ident(j.outside())).append(" ON ").append(String.join(" AND ", on));
         }
-        Map<String, Object> created = tables.createTable(appId, name, "Preparar datos: unión de " + String.join(", ", joined),
-                PrepareService.profiles(df));
-        String newId = String.valueOf(created.get("id"));
-        store.save(appId, newId, df);
-        prep.saveRecipe(appId, newId, idToName.get(ids.get(0)), steps);
+        String stmt = "CREATE TABLE " + ScriptSqlEdit.ident(name) + " AS\nSELECT\n    " + String.join(",\n    ", items) + "\nFROM " + from + ";";
+        String text = ScriptSqlEdit.appendTab(scriptText(appId), name, stmt);
+        io.datasense.auth.UserRecord user = io.datasense.auth.AccessService.current(request);
+        List<String> log = new ArrayList<>();
+        Set<String> built = scripts.buildScriptTables(appId, user, text, log, Set.of(name.toLowerCase(java.util.Locale.ROOT)));
+        if (built.isEmpty()) {
+            String why = log.stream().filter(l -> l.startsWith("ADVERTENCIA")).findFirst().orElse("la sentencia no se pudo ejecutar.")
+                    .replaceFirst("^ADVERTENCIA: no se pudo crear la tabla «[^»]*» desde el script: ", "");
+            throw bad("No se creó la tabla (el script no se modificó): " + why);
+        }
+        if (replace) {
+            // Las originales salen del modelo y del script: ya no hay de dónde volver a unir, así que la tabla unificada
+            // queda como una tabla de datos propia (su bloque lee su archivo, con todos los campos explícitos).
+            List<String> outCols = header(appId, built.iterator().next(), false);
+            String own = "CREATE TABLE " + ScriptSqlEdit.ident(name) + " AS\nSELECT\n    "
+                    + String.join(",\n    ", outCols.stream().map(ScriptSqlEdit::ident).toList())
+                    + "\nFROM read_file('lib://DataFiles/" + name.replace("'", "''") + ".csv');";
+            text = ScriptSqlEdit.appendTab(scriptText(appId), name, own);
+            for (String n : joined) text = ScriptSqlEdit.removeBlock(text, n);
+        }
+        Map<String, String> put = new LinkedHashMap<>();
+        put.put("text", text);
+        put.put("message", "Preparar datos: unificar " + String.join(" + ", joined) + " en " + name + " (" + kind + ")");
+        scripts.put(appId, put, request);
 
         List<String> retired = new ArrayList<>();
         if (replace) {
@@ -210,9 +326,8 @@ public class PrepareController {
             }
             models.forgetTables(appId, retired);
         }
-        mirror.syncPrepare(appId, name, steps, "Tabla creada uniendo " + String.join(" + ", joined) + " (" + kind + ") por sus relaciones del Modelado"
-                + (replace ? "; las originales se retiraron del modelo." : "."), idToName);
-        for (String r : retired) mirror.syncPrepare(appId, r, List.of(), null, null);
+        String newId = built.iterator().next();
+        DataFrame df = store.loadShared(appId, newId);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("table_id", newId);
         out.put("name", name);
@@ -242,7 +357,7 @@ public class PrepareController {
 
     private Integer rowCount(String appId, String tableId, boolean source) {
         try {
-            if (source && java.nio.file.Files.exists(store.rawPath(appId, tableId))) {
+            if (source && prep.isApplied(tableId) && java.nio.file.Files.exists(store.rawPath(appId, tableId))) {
                 try (var lines = java.nio.file.Files.lines(store.rawPath(appId, tableId))) { return (int) Math.max(0, lines.count() - 1); }
             }
             return store.loadShared(appId, tableId).rowCount();

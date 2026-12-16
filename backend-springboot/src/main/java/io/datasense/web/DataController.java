@@ -188,7 +188,7 @@ public class DataController {
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("sheet", sheet);
                 item.put("table", out);
-                item.put("script", sheetScript(staged.filename(), sheet, out.name()));
+                item.put("script", sheetScript(staged.filename(), sheet, out.name(), out.columns().stream().map(cp -> cp.name()).toList()));
                 done.add(item);
             } catch (IllegalArgumentException | IllegalStateException | IOException | ResponseStatusException ex) {
                 Map<String, Object> err = new LinkedHashMap<>();
@@ -205,10 +205,13 @@ public class DataController {
     }
 
     /** Bloque de carga de una hoja para la Carga de datos: una pestaña con el origen y la tabla. */
-    private static String sheetScript(String filename, String sheet, String table) {
+    private static String sheetScript(String filename, String sheet, String table, List<String> columns) {
         String ident = io.datasense.engine.ExprLang.sqlIdent(table);
+        // Todos los campos explícitos (no «SELECT *»): la tabla es exactamente lo que dice el script.
+        String items = columns.isEmpty() ? "*\n" : "\n    " + String.join(",\n    ", columns.stream().map(io.datasense.engine.ExprLang::sqlIdent).toList()) + "\n";
         return "-- #pestaña " + sheet.replace('\n', ' ') + "\n-- Origen: " + filename + " · hoja «" + sheet.replace('\n', ' ') + "»\n"
-                + "CREATE TABLE " + ident + " AS\nSELECT *\nFROM read_file('lib://DataFiles/" + table.replace("'", "''") + ".csv');\n";
+                + "CREATE TABLE " + ident + " AS\nSELECT" + (columns.isEmpty() ? " " : "") + items
+                + "FROM read_file('lib://DataFiles/" + table.replace("'", "''") + ".csv');\n";
     }
 
     /** Descarta un libro subido que ya no se va a usar. */

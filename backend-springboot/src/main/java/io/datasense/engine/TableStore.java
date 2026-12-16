@@ -46,9 +46,16 @@ public class TableStore {
         return dataDir.resolve(appId).resolve(tableId + ".csv");
     }
 
+    /** Guarda el dato de origen de la tabla ({@code .raw}), del que parte su bloque del script. */
+    public void saveRaw(String appId, String tableId, DataFrame df) { write(rawPath(appId, tableId), df); }
+
     public void save(String appId, String tableId, DataFrame df) {
         Path p = pathFor(appId, tableId);
         forget(p);
+        write(p, df);
+    }
+
+    private static void write(Path p, DataFrame df) {
         try {
             Files.createDirectories(p.getParent());
             try (Writer w = Files.newBufferedWriter(p, StandardCharsets.UTF_8);

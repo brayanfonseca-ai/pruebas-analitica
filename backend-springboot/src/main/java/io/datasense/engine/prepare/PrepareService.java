@@ -95,7 +95,26 @@ public class PrepareService {
     /** Archivo de origen de la tabla: el crudo si ya se preparó, si no el CSV vigente. */
     public Path sourcePath(String appId, String tableId) {
         Path raw = store.rawPath(appId, tableId);
-        return Files.exists(raw) ? raw : store.csvPath(appId, tableId);
+        // El .raw de una tabla cuyo bloque del script manda es el origen del script, no de Preparar datos: la vista parte de la tabla vigente.
+        return Files.exists(raw) && isApplied(tableId) ? raw : store.csvPath(appId, tableId);
+    }
+
+    /** ¿La tabla tiene pasos aplicados con el mecanismo anterior (receta aparte + .raw)? Las tablas con bloque en el script no. */
+    public boolean isApplied(String tableId) {
+        return repo.get(tableId).map(r -> "applied".equals(r.state()) || r.appliedAt() != null).orElse(false);
+    }
+
+    /** Deja la fila de pasos tal como estaba (si una aplicación al script falla). */
+    public void restore(String appId, String tableId, PrepareRepository.Row r) {
+        if (r == null) { repo.delete(tableId); return; }
+        if (r.appliedAt() != null) repo.markApplied(appId, tableId, r.stepsJson(), r.appliedAt(), r.rawPath());
+        if (!"applied".equals(r.state())) repo.saveSteps(appId, tableId, r.stepsJson());
+    }
+
+    /** Borra los pasos guardados de la tabla (ya están en el script). No toca datos. */
+    public void clearSteps(String appId, String tableId) {
+        repo.delete(tableId);
+        forgetView(appId, tableId);
     }
 
     public boolean hasData(String appId, String tableId) { return Files.exists(sourcePath(appId, tableId)); }

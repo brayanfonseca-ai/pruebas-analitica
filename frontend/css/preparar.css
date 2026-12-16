@@ -136,5 +136,12 @@ html[data-theme="dark"] .pp-chip.on { color: var(--ds-a-hi); }
 .pp-order .cfg-icon { width: 26px; height: 26px; }
 .pp-rels { margin: 0; padding-left: 18px; font-size: .8rem; color: var(--ds-text); }
 
+/* Pasos que ya hace el SELECT del script (solo lectura) */
+.pp-sub-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 4px; font-size: .72rem; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--ds-muted, #6b7a90); }
+.pp-sub-h .pp-link { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.pp-script { padding-bottom: 4px; }
+.pp-step.ro { cursor: default; opacity: .92; }
+.pp-step.ro:hover { background: transparent; }
+
 @media (max-width: 1200px) { .pp-shell { grid-template-columns: 200px minmax(0, 1fr) 280px; } }
 @media (max-width: 960px) { .pp-shell { grid-template-columns: 1fr; height: auto; } .pp-grid-wrap { max-height: 60vh; } }

@@ -352,7 +352,39 @@ public final class ScriptSql {
      * @param direct      lleva la marca {@code #directquery} justo antes
      */
     public record Stmt(String name, boolean replace, int line, String tab, String connection, String from,
-                       String nativeBlock, boolean big, boolean direct) {}
+                       String nativeBlock, boolean big, boolean direct,
+                       int start, int end, String select, boolean advanced) {}
+
+    /**
+     * ¿El SELECT necesita el motor SQL completo? Sí si no empieza con SELECT (PIVOT, WITH…), si lleva JOIN, GROUP BY,
+     * ORDER BY, HAVING, LIMIT, UNION, QUALIFY o funciones de ventana, o si lee la propia tabla que crea
+     * ({@code CREATE OR REPLACE TABLE t AS SELECT … FROM t}). Las demás sentencias siguen el camino de siempre.
+     */
+    public static boolean isAdvanced(String name, String sel) {
+        String b = stripComments(sel);
+        Matcher sm = Pattern.compile("(?is)^\\s*SELECT\\s+(DISTINCT\\s+)?").matcher(b);
+        if (!sm.find()) return true;
+        String rest = b.substring(sm.end());
+        int fromAt = topWord(rest, "FROM");
+        if (fromAt < 0) return false;
+        if (topWord(rest.substring(0, fromAt), "OVER") >= 0) return true;
+        String after = rest.substring(fromAt + 4).trim();
+        for (String kw : new String[] {"JOIN", "GROUP BY", "ORDER BY", "HAVING", "LIMIT", "UNION", "INTERSECT", "EXCEPT", "QUALIFY", "WINDOW"})
+            if (topWord(after, kw) >= 0) return true;
+        Matcher self = Pattern.compile("(?is)^(\"(?:[^\"]|\"\")+\"|[\\p{L}_][\\p{L}\\w.]*)\\s*(?:WHERE\\b.*)?$").matcher(after);
+        return self.matches() && unquote(self.group(1)).equalsIgnoreCase(name);
+    }
+
+    /** El SELECT sin comentarios de línea ({@code -- …}), enteros o al final de una línea. */
+    public static String stripComments(String sel) {
+        StringBuilder b = new StringBuilder();
+        for (String l : sel.split("\n", -1)) {
+            if (l.trim().startsWith("--")) continue;
+            int c = inlineComment(l);
+            b.append(c >= 0 ? l.substring(0, c) : l).append('\n');
+        }
+        return b.toString();
+    }
 
     private static final Pattern CREATE_STMT = Pattern.compile(
             "(?is)^CREATE\\s+(OR\\s+REPLACE\\s+)?TABLE\\s+(\"(?:[^\"]|\"\")+\"|\\[[^\\]]+\\]|[\\p{L}_][\\p{L}\\w.]*)\\s+AS\\s+(.*)$");
@@ -378,6 +410,7 @@ public final class ScriptSql {
                 } else lastComment = c;
                 i = e + 1; continue;
             }
+            int sStart = i;
             int end = statementEnd(s, i);
             String stmt = s.substring(i, end).trim();
             int line = 1 + (int) s.substring(0, ls).chars().filter(ch -> ch == '\n').count();
@@ -392,8 +425,11 @@ public final class ScriptSql {
             String name = unquote(ct.group(2));
             String nat;
             try { nat = statementToNative(stmt, line, tab); } catch (RuntimeException e) { nat = null; }
-            out.add(new Stmt(name, ct.group(1) != null, line, tab, conn, fromKind(ct.group(3)), nat,
-                    marks.contains(LoadScripts.BIG_MARK), marks.contains(LoadScripts.DIRECT_MARK)));
+            String selText = ct.group(3).trim();
+            boolean adv = isAdvanced(name, selText);
+            out.add(new Stmt(name, ct.group(1) != null, line, tab, conn, adv ? "sql" : fromKind(ct.group(3)), nat,
+                    marks.contains(LoadScripts.BIG_MARK), marks.contains(LoadScripts.DIRECT_MARK),
+                    sStart, Math.min(n, end + 1), selText, adv));
         }
         return out;
     }
@@ -437,7 +473,7 @@ public final class ScriptSql {
     }
 
     /** Posición del «;» que cierra la sentencia (fuera de textos, paréntesis y comentarios). */
-    private static int statementEnd(String s, int i) {
+    static int statementEnd(String s, int i) {
         int depth = 0; boolean q = false, dq = false;
         for (int k = i; k < s.length(); k++) {
             char c = s.charAt(k);
@@ -471,6 +507,9 @@ public final class ScriptSql {
         }
         String name = unquote(ct.group(1));
         String sel = ct.group(2).trim();
+        // JOIN, GROUP BY, ORDER BY… los ejecuta el motor SQL completo: no tienen formato interno de extracción.
+        // Queda solo la cabecera de la tabla (para saber qué tablas produce el script).
+        if (isAdvanced(name, sel)) return "[" + name + "]:\n// sentencia SQL completa (la ejecuta el motor SQL)";
         try { return selectToNative(name, sel); }
         catch (Expressions.ExpressionError | IllegalArgumentException e) { throw new IllegalArgumentException("Pestaña «" + tab + "», tabla «" + name + "» (línea " + line + "): " + e.getMessage()); }
     }
@@ -558,14 +597,14 @@ public final class ScriptSql {
 
     /* ================================ utilidades ================================ */
 
-    private static String unquote(String s) {
+    static String unquote(String s) {
         String t = s.trim();
         if (t.startsWith("\"") && t.endsWith("\"") && t.length() >= 2) return t.substring(1, t.length() - 1).replace("\"\"", "\"");
         if (t.startsWith("[") && t.endsWith("]")) return t.substring(1, t.length() - 1);
         return t;
     }
 
-    private static int inlineComment(String l) {
+    static int inlineComment(String l) {
         boolean q = false, dq = false;
         for (int k = 0; k + 1 < l.length(); k++) {
             char c = l.charAt(k);

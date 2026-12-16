@@ -949,7 +949,7 @@ export async function render(mount, ctx) {
         name: i.table.name,
         tab: i.sheet || i.table.name,
         note: i.sheet ? `Origen: ${res.filename} · hoja «${i.sheet}»` : `Origen: ${res.filename}`,
-        block: cleanBlock(i.script) ? i.script.split("\n").filter((l) => !/^\s*--\s*(#pesta|Origen)/i.test(l)).join("\n") : fileBlock(i.table.name),
+        block: cleanBlock(i.script) ? i.script.split("\n").filter((l) => !/^\s*--\s*(#pesta|Origen)/i.test(l)).join("\n") : fileBlock(i.table.name, i.table.columns),
       }));
       const sm = await addSections(entries, { versionMsg: `Carga de ${res.filename}: ${tabs.map((t) => t.name).join(", ")}` }).catch((e) => `No se pudo actualizar la carga de datos: ${e.message}`);
       if (sm) msg += " " + sm;
@@ -1180,7 +1180,12 @@ export async function render(mount, ctx) {
   }
 
   /** Bloque de carga de una tabla de archivo (CSV/TXT sin hojas): lo mismo que escribe el script generado. */
-  const fileBlock = (name) => `CREATE TABLE ${/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`} AS\nSELECT *\nFROM read_file('lib://DataFiles/${name.replace(/'/g, "''")}.csv');`;
+  const sqlId = (n) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(n) ? n : `"${String(n).replace(/"/g, '""')}"`);
+  /** Con la lista de campos reales escribe cada uno (la tabla es lo que dice el script); sin ella, `*`. */
+  const fileBlock = (name, columns = []) => {
+    const cols = (columns || []).map((c) => (typeof c === "string" ? c : c?.name)).filter(Boolean);
+    return `CREATE TABLE ${sqlId(name)} AS\nSELECT${cols.length ? `\n    ${cols.map(sqlId).join(",\n    ")}\n` : " *\n"}FROM read_file('lib://DataFiles/${name.replace(/'/g, "''")}.csv');`;
+  };
 
   async function syncBigScript(j, kind = "big") {
     const name = j.table_name;

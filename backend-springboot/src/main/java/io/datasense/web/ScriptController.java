@@ -174,7 +174,8 @@ public class ScriptController {
     public Map<String, Object> put(@PathVariable String appId, @RequestBody Map<String, String> body,
                                    jakarta.servlet.http.HttpServletRequest request) {
         requireApp(appId);
-        String text = body.getOrDefault("text", "");
+        // Los bloques de comentario #preparar / #modelo de versiones anteriores ya no se guardan.
+        String text = ScriptMirror.stripDocBlocks(body.getOrDefault("text", ""));
         // Un script SQL debe poder interpretarse antes de guardarlo (el error dice la tabla y la línea).
         String draftWarning = null;
         if (io.datasense.engine.connect.ScriptSql.isSql(text)) {
@@ -454,16 +455,95 @@ public class ScriptController {
      */
     @SuppressWarnings("unchecked")
     private java.util.Set<String> buildScriptTables(String appId, io.datasense.auth.UserRecord user, String sqlText, List<String> log) {
+        return buildScriptTables(appId, user, sqlText, log, null);
+    }
+
+    /** Origen de una tabla de archivo: su dato crudo ({@code .raw}) si ya existe, si no el CSV vigente. */
+    private java.nio.file.Path sourceCsv(String appId, String tableName) {
+        Map<String, Object> t = findTable(appId, tableName);
+        if (t == null) return null;
+        java.nio.file.Path raw = store.rawPath(appId, String.valueOf(t.get("id")));
+        return java.nio.file.Files.exists(raw) ? raw : store.csvPath(appId, String.valueOf(t.get("id")));
+    }
+
+    private static final java.util.regex.Pattern READ_FILE_STEM =
+            java.util.regex.Pattern.compile("(?is)read_file\\s*\\(\\s*'lib://DataFiles/((?:[^']|'')+?)\\.csv'\\s*\\)");
+
+    /** Nombre de la tabla/archivo del {@code read_file('lib://DataFiles/x.csv')} de la sentencia, o null. */
+    private static String fileStem(io.datasense.engine.connect.ScriptSql.Stmt st) {
+        var m = READ_FILE_STEM.matcher(io.datasense.engine.connect.ScriptSql.stripComments(st.select()));
+        return m.find() ? m.group(1).replace("''", "'") : null;
+    }
+
+    /**
+     * Como {@link #buildScriptTables(String, io.datasense.auth.UserRecord, String, List)} pero solo para las tablas de
+     * {@code only} (nombres en minúsculas; null = todas). Una sentencia con JOIN, GROUP BY, ORDER BY o que lee su propia
+     * tabla, y el primer bloque de una tabla de archivo ({@code read_file} de su propio CSV), se ejecutan con
+     * {@link io.datasense.engine.connect.ScriptDuck}: la tabla es exactamente lo que dice el script.
+     */
+    @SuppressWarnings("unchecked")
+    public java.util.Set<String> buildScriptTables(String appId, io.datasense.auth.UserRecord user, String sqlText, List<String> log,
+                                                   java.util.Set<String> only) {
         java.util.Set<String> built = new java.util.HashSet<>();
         List<io.datasense.engine.connect.ScriptSql.Stmt> stmts;
         try { stmts = io.datasense.engine.connect.ScriptSql.statements(sqlText); } catch (RuntimeException e) { return built; }
         java.util.Set<String> seen = new java.util.HashSet<>();
+        // Última sentencia de cada tabla: los campos calculados se añaden solo al final de su cadena de CREATE OR REPLACE.
+        Map<String, Integer> lastAt = new java.util.HashMap<>();
+        for (int k = 0; k < stmts.size(); k++) lastAt.put(stmts.get(k).name().strip().toLowerCase(java.util.Locale.ROOT), k);
+        int idx = -1;
         for (io.datasense.engine.connect.ScriptSql.Stmt st : stmts) {
+            idx++;
             if (st.nativeBlock() == null) continue;
             String name = st.name();
+            boolean lastOfTable = lastAt.get(name.strip().toLowerCase(java.util.Locale.ROOT)) == idx;
             boolean again = !seen.add(name.strip().toLowerCase(java.util.Locale.ROOT));   // CREATE OR REPLACE sobre una tabla creada antes
+            if (only != null && !only.contains(name.strip().toLowerCase(java.util.Locale.ROOT))) continue;
             Map<String, Object> ex = findTable(appId, name);
             boolean fresh = ex == null;
+            // Motor SQL completo: JOIN / GROUP BY / ORDER BY / lectura de la propia tabla, o el bloque de carga de una tabla de archivo.
+            String stem = st.advanced() ? null : fileStem(st);
+            boolean ownFile = !fresh && "file".equals(st.from()) && stem != null && stem.equalsIgnoreCase(name)
+                    && !connections.tableSources(appId).containsKey(String.valueOf(ex.get("id")))
+                    && !prepareSvc.isApplied(String.valueOf(ex.get("id")));
+            if (st.advanced() || ownFile) {
+                if (!fresh && connections.tableSources(appId).containsKey(String.valueOf(ex.get("id")))) continue;
+                try {
+                    if (ownFile) {
+                        // El origen intacto (el archivo subido, sin campos calculados): el script parte siempre de él.
+                        String tid = String.valueOf(ex.get("id"));
+                        if (!java.nio.file.Files.exists(store.rawPath(appId, tid))) {
+                            java.util.Set<String> calcNames = new java.util.HashSet<>();
+                            calcFields.list(tid).forEach(d -> calcNames.add(d.name()));
+                            store.saveRaw(appId, tid, io.datasense.engine.CalculatedFields.without(store.load(appId, tid), calcNames));
+                        }
+                    }
+                    List<String> names = new ArrayList<>();
+                    for (Map<String, Object> t : tables.listTables(appId)) names.add(String.valueOf(t.get("name")));
+                    DataFrame df = io.datasense.engine.connect.ScriptDuck.run(st.select(),
+                            n -> { Map<String, Object> t = findTable(appId, n); return t == null ? null : store.csvPath(appId, String.valueOf(t.get("id"))); },
+                            n -> sourceCsv(appId, n), names);
+                    if (df.columns().isEmpty()) throw new IllegalArgumentException("la sentencia no devolvió columnas");
+                    String tableId = fresh
+                            ? String.valueOf(tables.createTable(appId, name, SCRIPT_SOURCE, profilesOf(df)).get("id"))
+                            : String.valueOf(ex.get("id"));
+                    try {
+                        DataFrame fin = lastOfTable ? withCalculated(df, tableId, name, log) : df;
+                        store.save(appId, tableId, fin);
+                        if (!fresh || fin != df) tables.replaceColumns(tableId, profilesOf(fin));
+                        df = fin;
+                    } catch (RuntimeException e) {
+                        if (fresh) tables.deleteTable(tableId);
+                        throw e;
+                    }
+                    built.add(tableId);
+                    if (lastOfTable) log.add(String.format("%s «%s» %s desde su sentencia del script: %,d filas y %d campos.", fresh ? "Tabla nueva" : "Tabla", name,
+                            fresh ? "creada" : "recalculada", df.rowCount(), df.columns().size()).replace(',', '.'));
+                } catch (Exception e) {
+                    log.add("ADVERTENCIA: no se pudo crear la tabla «" + name + "» desde el script: " + e.getMessage());
+                }
+                continue;
+            }
             if (!fresh) {
                 String id = String.valueOf(ex.get("id"));
                 if (connections.tableSources(appId).containsKey(id)) continue;      // tabla de una conexión: la recarga de siempre

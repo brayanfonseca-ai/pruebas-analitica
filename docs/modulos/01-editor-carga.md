@@ -113,13 +113,26 @@ archivo que otra. Duplicar un bloque con otro nombre (y, por ejemplo, un `CASE W
   se aplica el SELECT con `DataTransform` (el mismo motor de Preparar datos y de las conexiones), se registra con
   `TableRepository.createTable` (origen «Script SQL»), `TableStore.save` y perfiles de columnas. En cada recarga las tablas
   de origen «Script SQL» se recalculan desde su sentencia, en el orden del script (una puede leer otra creada antes).
-  Preparar datos (`#preparar`) y los campos calculados se reaplican también a ellas (`withCalculated`).
+  Los campos calculados se reaplican también a ellas (`withCalculated`), al final de la cadena de sentencias de la tabla.
+- **Campos explícitos**: al subir un archivo o cargar hojas de Excel, el bloque lista todos los campos reales
+  (`SELECT "id", cliente, monto, … FROM read_file(…)`, con comillas dobles cuando el nombre lo pide), no `SELECT *`
+  (`fileBlock` en app-editor.js, `DataController.sheetScript`). Los scripts con `SELECT *` siguen funcionando.
+- **El bloque de un archivo manda**: `CREATE TABLE t AS SELECT … FROM read_file('lib://DataFiles/t.csv')` se ejecuta sobre
+  el dato de origen del archivo (`{tabla}.raw`, copia intacta que se guarda la primera vez), así que editar el SELECT
+  (renombrar con `AS`, `CAST`, `TRIM`, `WHERE`…) cambia la tabla al ejecutar. Preparar datos escribe en este mismo bloque
+  (ver [28](./28-preparar-datos.md)).
+- **Motor SQL completo** (`engine/connect/ScriptDuck.java`, DuckDB en memoria): ejecuta las sentencias con `JOIN`,
+  `GROUP BY`, `ORDER BY`, `HAVING`, `PIVOT`/`UNPIVOT`, `UNION`, `QUALIFY`, funciones de ventana y las que leen su propia
+  tabla (`CREATE OR REPLACE TABLE t AS SELECT *, expr AS x FROM t;`). Ve solo las tablas del modelo; `CAST` se ejecuta como
+  `TRY_CAST` (un valor que no se convierte queda vacío).
 - **Orígenes**: `read_file('lib://DataFiles/x.csv')` (tabla `x` del modelo), `FROM otra_tabla` (tabla del modelo o creada antes
   en el script, como RESIDENT) y una conexión (`USE CONNECTION 'c'` + `FROM ( SELECT … ) AS origen`; la tabla queda con su
   `table_sources`, así que las recargas siguientes usan la ruta de conexiones). Admite `*`, `*, expr AS campo`, alias,
-  `CASE WHEN`, `WHERE` y las funciones comunes. Las tablas de archivos subidos y de conexiones ya registradas no se
-  recalculan desde el script; `#bigdata` y `#directquery` siguen igual (una tabla nueva con esas marcas se registra desde
-  Conexiones realizadas). Los comentarios `#preparar`, `#modelo` y `#calculados` no se ejecutan.
+  `CASE WHEN`, `WHERE` y las funciones comunes. Las tablas de conexiones ya registradas no se recalculan desde el script
+  (usan la ruta de conexiones); `#bigdata` y `#directquery` siguen igual (una tabla nueva con esas marcas se registra desde
+  Conexiones realizadas). El comentario `#calculados` no se ejecuta. El script ya no lleva pestañas documentales
+  («Preparar datos» con `#preparar`, «Modelado de datos» con `#modelo`): si un script guardado las trae, `PUT /script` quita
+  esos bloques y la pestaña que quede vacía (`ScriptMirror.stripDocBlocks`).
 - **Nombre repetido = error**: si dos `CREATE TABLE` usan el mismo nombre (sin distinguir mayúsculas, en cualquier pestaña),
   «Ejecutar script» no ejecuta nada ni retira nada y responde 400: «La tabla «X» se crea dos veces: líneas 3 y 9 (pestaña
   «Hoja 2»). Cambia el nombre de una de ellas.» (`ScriptSql.duplicateError`). `CREATE OR REPLACE TABLE` explícito sobre una

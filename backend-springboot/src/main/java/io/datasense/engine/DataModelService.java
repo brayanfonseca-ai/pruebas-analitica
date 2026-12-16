@@ -44,7 +44,7 @@ public class DataModelService {
         }
     }
 
-    /** Modelado guardado: lo escucha {@code ScriptMirror} para reflejar las relaciones en el script de carga. */
+    /** Evento: el Modelado de datos se guardó. */
     public record Saved(String appId, Map<String, Object> doc) {}
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)

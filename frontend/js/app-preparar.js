@@ -150,7 +150,7 @@ export async function render(mount, ctx) {
     <div class="q-subtoolbar pp-toolbar">
       <span class="q-sub-title">Preparar datos</span>
       <p class="mdl-sub">Aquí se transforman los datos antes de analizarlos: tipos de dato, limpieza, columnas nuevas y combinación de tablas.
-        Cada cambio queda como un paso aplicado que puedes revisar, mover o deshacer; nada cambia en los datos hasta que pulses <strong>Aplicar a los datos</strong>.</p>
+        Cada cambio queda como un paso aplicado que puedes revisar, mover o deshacer; nada cambia en los datos hasta que pulses <strong>Aplicar a los datos</strong>. Al aplicar, los pasos se escriben como SQL en el bloque de la tabla en el script de Carga de datos.</p>
     </div>
     <div class="pp-shell">
       <aside class="pp-tables" aria-label="Tablas"><div class="pp-side-h">Tablas</div><div id="ppList" class="pp-list"><p class="pp-muted pp-pad">Cargando tablas…</p></div></aside>
@@ -342,7 +342,7 @@ export async function render(mount, ctx) {
         <label class="pp-goto">Ir a fila <input type="number" min="1" max="${total}" id="ppGoto" /></label>
       </span>
       <span>${cols.length} columnas</span>
-      <span>${st.cur?.applied_at ? `Aplicado: ${new Date(st.cur.applied_at).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" })}` : "Nunca aplicado"}</span>`;
+      <span>${st.cur?.mode === "script" ? "Tal como la produce el script" : st.cur?.applied_at ? `Aplicado: ${new Date(st.cur.applied_at).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" })}` : "Nunca aplicado"}</span>`;
     const goPage = (o) => { st.off = Math.max(0, Math.min(o, last)); preview(); $("#ppGridWrap").scrollTop = 0; };
     foot.querySelectorAll("[data-pg]").forEach((b) => b.addEventListener("click", () => goPage(+b.dataset.pg)));
     foot.querySelector("#ppGoto")?.addEventListener("keydown", (e) => {
@@ -370,23 +370,34 @@ export async function render(mount, ctx) {
           <button type="button" class="cfg-icon danger" data-del="${i}" ${dis} title="Borrar el paso" aria-label="Borrar el paso ${i + 1}">${ico("trash")}</button>
         </span></li>`;
     };
+    const scriptMode = st.cur.mode === "script";
+    // Lo que el SELECT del script ya hace (se lee del bloque; se cambia editando el script).
+    const ss = st.cur.script_steps || [];
+    const scriptBlock = scriptMode
+      ? `<div class="pp-sub-h">En el script<a class="pp-link" href="#editor" title="Abrir Carga de datos en el bloque de esta tabla">Ver en el script</a></div>
+         ${ss.length ? `<ul class="pp-steplist pp-script">${ss.map((s) => `<li class="pp-step ro" title="Línea ${esc(s.line)} · pestaña ${esc(s.tab)}"><span class="pp-step-ic">${ico("source")}</span>
+           <span class="pp-step-t"><b>${esc(s.label)}</b><small title="${esc(s.detail)}">${esc(s.detail)}</small></span></li>`).join("")}</ul>`
+          : `<p class="pp-muted pp-hint">El bloque de la tabla en el script no hace más que traer sus campos.</p>`}`
+      : `<p class="pp-muted pp-hint">${esc(st.cur.mode_reason || "")}</p>`;
     el.innerHTML = `
-      <div class="pp-side-h">Pasos aplicados
+      <div class="pp-side-h">${scriptMode ? "Preparar datos" : "Pasos aplicados"}
         <span class="pp-undo">
           <button type="button" class="cfg-icon" id="ppUndo" ${!canEdit || st.hi <= 0 ? "disabled" : ""} title="Deshacer (Ctrl+Z)" aria-label="Deshacer">${ico("undo")}</button>
           <button type="button" class="cfg-icon" id="ppRedo" ${!canEdit || st.hi >= st.hist.length - 1 ? "disabled" : ""} title="Rehacer (Ctrl+Y)" aria-label="Rehacer">${ico("redo")}</button>
         </span></div>
-      <ol class="pp-steplist" id="ppStepList">
-        <li class="pp-step src ${st.sel === -1 ? "sel" : ""}" data-i="-1"><span class="pp-step-ic">${ico("source")}</span><span class="pp-step-t"><b>Origen</b><small>${esc(st.cur.name)} · ${num(st.cur.source?.rows)} filas</small></span></li>
+      ${scriptBlock}
+      ${scriptMode && st.steps.length ? `<div class="pp-sub-h">Por aplicar</div>` : ""}
+      ${scriptMode && !st.steps.length ? "" : `<ol class="pp-steplist" id="ppStepList">
+        <li class="pp-step src ${st.sel === -1 ? "sel" : ""}" data-i="-1"><span class="pp-step-ic">${ico("source")}</span><span class="pp-step-t"><b>${scriptMode ? "Tabla del script" : "Origen"}</b><small>${esc(st.cur.name)} · ${num(st.cur.source?.rows)} filas</small></span></li>
         ${st.steps.map(item).join("")}
-      </ol>
-      ${st.steps.length ? "" : `<p class="pp-muted pp-hint">Sin pasos todavía. Usa la cinta o el menú <b>▾</b> de cada columna; cada cambio aparece aquí.</p>`}
+      </ol>`}
+      ${st.steps.length ? "" : `<p class="pp-muted pp-hint">${scriptMode ? "Sin pasos por aplicar." : "Sin pasos todavía."} Usa la cinta o el menú <b>▾</b> de cada columna; cada cambio aparece aquí${scriptMode ? " y se escribe como SQL en el script al aplicar" : ""}.</p>`}
       <div class="pp-steps-foot">
-        <button type="button" class="q-btn primary" id="ppApply" ${!canEdit || !st.cur.dirty ? "disabled" : ""} title="${st.cur.dirty ? "Reescribe la tabla con todos los pasos activos" : "No hay pasos pendientes de aplicar"}">${ico("play")}<span>Aplicar a los datos</span></button>
-        <button type="button" class="q-btn" id="ppReset" ${!canEdit || (!st.steps.length && !st.cur.applied_at) ? "disabled" : ""} title="Vuelve a los datos de origen">${ico("reset")}<span>Restablecer</span></button>
+        <button type="button" class="q-btn primary" id="ppApply" ${!canEdit || !st.cur.dirty ? "disabled" : ""} title="${st.cur.dirty ? (scriptMode ? "Escribe los pasos como SQL en el bloque de esta tabla del script, guarda una versión y recarga la tabla" : "Reescribe la tabla con todos los pasos activos") : "No hay pasos pendientes de aplicar"}">${ico("play")}<span>Aplicar a los datos</span></button>
+        <button type="button" class="q-btn" id="ppReset" ${!canEdit || (scriptMode ? !st.steps.length : (!st.steps.length && !st.cur.applied_at)) ? "disabled" : ""} title="${scriptMode ? "Descarta los pasos sin aplicar. Lo ya aplicado está en el script y se deshace desde su historial de versiones" : "Vuelve a los datos de origen"}">${ico("reset")}<span>${scriptMode ? "Descartar" : "Restablecer"}</span></button>
       </div>`;
     el.querySelectorAll(".pp-step").forEach((li) => li.addEventListener("click", (e) => {
-      if (e.target.closest("button")) return;
+      if (e.target.closest("button") || li.classList.contains("ro")) return;
       const i = +li.dataset.i;
       st.sel = i === st.steps.length - 1 ? null : i;
       renderSteps(); renderGrid(); preview();
@@ -403,7 +414,7 @@ export async function render(mount, ctx) {
     el.querySelector("#ppRedo")?.addEventListener("click", () => undoRedo(1));
     el.querySelector("#ppApply")?.addEventListener("click", apply);
     el.querySelector("#ppReset")?.addEventListener("click", reset);
-    if (canEdit) wireDrag(el.querySelector("#ppStepList"));
+    if (canEdit && el.querySelector("#ppStepList")) wireDrag(el.querySelector("#ppStepList"));
   }
 
   function wireDrag(list) {
@@ -438,7 +449,8 @@ export async function render(mount, ctx) {
       ["clean", "Recortar espacios", () => addStep({ id: newId(), type: "trim", enabled: true, params: { columns: [c] } })],
       ["case", "MAYÚSCULAS", () => addStep({ id: newId(), type: "case", enabled: true, params: { columns: [c], mode: "upper" } })],
       ["case", "minúsculas", () => addStep({ id: newId(), type: "case", enabled: true, params: { columns: [c], mode: "lower" } })],
-      ["case", "Cada Palabra En Mayúscula", () => addStep({ id: newId(), type: "case", enabled: true, params: { columns: [c], mode: "title" } })],
+      ["case", "Cada Palabra En Mayúscula", () => addStep({ id: newId(), type: "case", enabled: true, params: { columns: [c], mode: "title" } }),
+        st.cur?.mode === "script" ? "No disponible: el script es SQL y el motor no tiene una función de mayúscula inicial" : ""],
       ["replace", "Reemplazar valores…", () => openStep("replace", { columns: [c] })],
       ["fill", "Rellenar vacíos…", () => openStep("fill", { columns: [c] })],
       null,
@@ -453,7 +465,7 @@ export async function render(mount, ctx) {
     pop = document.createElement("div");
     pop.className = "ds-card-pop pp-pop";
     pop.setAttribute("role", "menu");
-    pop.innerHTML = `<div class="ds-card-pop-h" title="${esc(c)}">${esc(c)}</div>` + items.map((it, i) => (it ? `<button type="button" role="menuitem" data-i="${i}">${ico(it[0])}<span>${esc(it[1])}</span></button>` : `<div class="ds-card-pop-sep"></div>`)).join("");
+    pop.innerHTML = `<div class="ds-card-pop-h" title="${esc(c)}">${esc(c)}</div>` + items.map((it, i) => (it ? `<button type="button" role="menuitem" data-i="${i}" ${it[3] ? `disabled title="${esc(it[3])}"` : ""}>${ico(it[0])}<span>${esc(it[1])}</span></button>` : `<div class="ds-card-pop-sep"></div>`)).join("");
     document.body.appendChild(pop);
     const r = btn.getBoundingClientRect();
     pop.style.left = `${Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left))}px`;
@@ -692,12 +704,25 @@ export async function render(mount, ctx) {
     const b = $("#ppApply"); if (b) { b.disabled = true; b.classList.add("busy"); }
     try {
       const r = await applyPrepare(appId, st.tid);
-      toast(`Datos preparados: ${num(r.rows)} filas · ${num(r.columns)} columnas (${num(r.duration_ms)} ms).`);
+      toast(r.script_changed ? `Script actualizado (v${r.version}): ${num(r.rows)} filas · ${num(r.columns)} columnas.` : `Datos preparados: ${num(r.rows)} filas · ${num(r.columns)} columnas (${num(r.duration_ms)} ms).`);
       await reloadAfter(st.tid);
     } catch (e) { toast(e.message, "err"); if (b) { b.disabled = false; b.classList.remove("busy"); } }
   }
 
   function reset() {
+    if (st.cur.mode === "script") {
+      const d = modal({
+        title: "Descartar los pasos sin aplicar",
+        body: `<p class="cfg-confirm">Se descartan los ${st.steps.length} pasos de «${esc(st.cur.name)}» que aún no están en el script. Lo ya aplicado no cambia.</p>`,
+        actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn danger" id="ppRd">Descartar</button>`,
+      });
+      d.el.querySelector("#ppRd").addEventListener("click", async () => {
+        d.close();
+        try { await resetPrepare(appId, st.tid, false); toast("Pasos descartados."); await reloadAfter(st.tid); }
+        catch (e) { toast(e.message, "err"); }
+      });
+      return;
+    }
     const m = modal({
       title: "Restablecer la tabla",
       body: `<p class="cfg-confirm">La tabla «${esc(st.cur.name)}» vuelve a los datos de origen. Elige qué pasa con los ${st.steps.length} pasos aplicados.</p>`,
