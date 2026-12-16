@@ -8,6 +8,7 @@
 
 import * as api from "./api.js";
 import { authService } from "./auth-service.js";
+import { checkDataFile, fmtBytes, DATA_ACCEPT, DATA_FORMATS } from "./upload-file.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nf = (v) => (v == null || isNaN(v) ? "—" : Number(v).toLocaleString("es-CO", { maximumFractionDigits: 2 }));
@@ -183,10 +184,10 @@ export function openQuick({ onDone } = {}) {
       <div class="ah-m-body" id="ahqBody">
         <p class="ah-sub">Sube un CSV o Excel: creo la aplicación, perfilo los datos y te armo un tablero con KPIs, gráficos y filtros. Después puedes preguntarle lo que quieras.</p>
         <label class="ah-drop" id="ahDrop" tabindex="0">
-          <input type="file" id="ahFile" accept=".csv,.xlsx,.xls" hidden />
+          <input type="file" id="ahFile" accept="${DATA_ACCEPT}" hidden />
           <span class="ah-drop-ico" aria-hidden="true">⬆</span>
           <b id="ahFileName">Arrastra el archivo aquí o haz clic para elegirlo</b>
-          <small>.csv, .xlsx o .xls</small>
+          <small>${DATA_FORMATS} (de un libro de Excel se usa la primera hoja)</small>
         </label>
         <label class="ah-lbl">Nombre de la aplicación<input id="ahName" maxlength="120" placeholder="Se usa el nombre del archivo" /></label>
         <ol class="ah-prog" id="ahProg" hidden>
@@ -207,9 +208,10 @@ export function openQuick({ onDone } = {}) {
   wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
   const pick = (f) => {
     if (!f) return;
-    if (!/\.(csv|xlsx|xls)$/i.test(f.name)) { $("#ahqErr").textContent = "Formato no soportado: usa .csv, .xlsx o .xls."; return; }
+    const bad = checkDataFile(f);
+    if (bad) { $("#ahqErr").textContent = bad; return; }
     file = f; $("#ahqErr").textContent = "";
-    $("#ahFileName").textContent = `${f.name} · ${(f.size / 1024).toFixed(0)} KB`;
+    $("#ahFileName").textContent = `${f.name} · ${fmtBytes(f.size)}`;
     if (!$("#ahName").value) $("#ahName").value = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
     $("#ahBuild").disabled = false;
   };

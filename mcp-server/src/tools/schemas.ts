@@ -144,9 +144,13 @@ const sheetObjectSchema = z
       ),
     title: z.string().optional().describe("Titulo del objeto."),
     dimension: z
-      .union([z.string(), z.array(z.string()).min(1)])
+      .union([
+        z.string(),
+        z.object({ source: z.literal("master"), masterId: z.string(), label: z.string().optional() }).passthrough(),
+        z.array(z.union([z.string(), z.object({ source: z.literal("master"), masterId: z.string(), label: z.string().optional() }).passthrough()])).min(1),
+      ])
       .optional()
-      .describe("Campo de dimension, o lista de campos ['Region','Categoria'] para pivot, block (treemap), filterpane con varios campos o drill-down."),
+      .describe("Campo de dimension, o lista de campos ['Region','Categoria'] para pivot, block (treemap) o filterpane con varios campos. Tambien {source:'master', masterId} para una dimension maestra; si es JERARQUICA (ver list_hierarchies / save_hierarchy) el objeto (bar, line, pie, table, combo...) hace drill-down: muestra el primer nivel, al seleccionar un valor baja al siguiente y la ruta de navegacion sube; en filterpane muestra todos los niveles."),
     measure: z
       .union([
         z.object({

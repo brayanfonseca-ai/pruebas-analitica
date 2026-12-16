@@ -1,7 +1,6 @@
 package io.datasense.web;
 
 import io.datasense.auth.AccessService;
-import io.datasense.auth.Permissions;
 import io.datasense.auth.UserRecord;
 import io.datasense.repo.NotificationRepository;
 import io.datasense.repo.NotificationRepository.NotificationFeed;
@@ -13,9 +12,8 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
 /**
- * Notificaciones de la campana. El administrador (users:manage) ve la actividad de la plataforma (nuevas apps,
- * datos cargados, hojas, maestros, conexiones, ML) y todos los eventos de automatización; cualquier otro usuario
- * ve sus propios eventos (alertas disparadas o resueltas, recargas programadas). El estado de lectura es por usuario.
+ * Notificaciones de la campana. Todas las personas, administrador incluido, ven solo lo suyo: lo que ellas hicieron
+ * y lo que les concierne (alertas, recargas, comparticiones dirigidas, comentarios en su app). El estado de lectura es por usuario.
  *
  * <ul>
  *   <li>{@code GET  /api/v1/notifications?limit=50&unread=false} → {items, unread, total}</li>
@@ -40,7 +38,7 @@ public class NotificationController {
     public NotificationFeed list(HttpServletRequest req, @RequestParam(defaultValue = "50") int limit,
                                  @RequestParam(defaultValue = "false") boolean unread) {
         UserRecord u = me(req);
-        return repo.feed(u.id(), u.has(Permissions.USERS), limit, unread);
+        return repo.feed(u.id(), limit, unread);
     }
 
     @PostMapping("/read-all")

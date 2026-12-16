@@ -27,7 +27,7 @@ tus datos de verdad. Funciona en el navegador; no instalas nada.
 2. [Espacios y roles](./02-espacios-y-roles.md): qué puede hacer cada persona.
 3. [Crear una aplicación](./03-crear-una-app.md)
 4. [Cargar datos](./04-cargar-datos.md): archivos, conexiones, el selector de datos y **Big data**.
-5. [El script de datos](./05-editor-del-script.md): pestañas, ejecutar y guardar.
+5. [La carga de datos](./05-editor-del-script.md): pestañas, ejecutar y guardar.
 6. [El modelo de datos](./06-modelo-de-datos.md): tablas, campos y relaciones.
 7. [Hojas y gráficos](./07-hojas-y-graficos.md)
 8. [Selecciones y filtros](./08-selecciones-y-filtros.md)

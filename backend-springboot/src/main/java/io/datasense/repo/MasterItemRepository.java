@@ -79,6 +79,7 @@ public class MasterItemRepository {
                         + "resolved_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
                 id, appId, kind, name, expression, description, write(resolved), now, now);
         addVersion(id, 1, name, expression, description, "Creación", author, now);
+        ActivityLog.recordAsActor(jdbc, "master", name, ActivityLog.appName(jdbc, appId), appId, id, kind);
         return get(id).orElseThrow();
     }
 

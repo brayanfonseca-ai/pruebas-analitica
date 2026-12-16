@@ -149,6 +149,7 @@
 .cn-form-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-size: 0.95rem; }
 .cn-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
 .cn-fields .ed-field { margin: 0; }
+.cn-fields .cn-wide { grid-column: 1 / -1; }
 .cn-check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; grid-column: 1 / -1; }
 .cn-req { color: #b54848; margin-left: 2px; }
 .cn-help { display: block; font-size: 0.72rem; color: var(--q-muted, var(--ds-muted, #6b7280)); margin-top: 3px; }
@@ -156,6 +157,7 @@
 .cn-back:hover { text-decoration: underline; }
 .cn-status { min-height: 1.2em; margin-top: 10px; font-size: 0.85rem; }
 .cn-status.ok { color: var(--ds-accent, #0f2a52); } .cn-status.err { color: #b54848; }
+.cn-fields [aria-invalid="true"] { border-color: #b54848 !important; box-shadow: 0 0 0 2px rgba(181, 72, 72, .15); }
 .ed-conn .cn-ic { vertical-align: middle; margin-right: 6px; }
 .ed-conn-load-btn { border-color: var(--q-green, var(--ds-accent, #0f2a52)); color: var(--q-green-dark, var(--ds-accent-2, #0f2a52)); }
 
@@ -184,6 +186,14 @@
 .ed-ds-item.active { background: var(--ds-accent-soft, #e6eaf7); border-color: var(--ds-border-2, #dbe7f7); color: var(--ds-accent-2, #0f2a52); font-weight: 600; }
 .ed-ds-item-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ed-ds-item-m { flex: none; font-size: 10.5px; color: var(--q-muted); font-weight: 400; }
+/* Carga: casilla para marcar la tabla + nombre que abre la vista previa. */
+.ed-ds-item { justify-content: flex-start; padding: 0 8px; gap: 6px; }
+.ed-ds-item .ed-ds-pick { flex: none; width: 15px; height: 15px; cursor: pointer; margin: 0; }
+.ed-ds-item-btn { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 8px; align-items: center; border: 0; background: none; padding: 6px 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ed-ds-item.picked:not(.active) { background: var(--ds-surface-2, #eef1f8); }
+.ed-ds-pickbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; color: var(--q-muted); padding: 2px 4px 6px; }
+.ed-ds-pickbar .ed-ds-link { margin-left: 8px; }
+.ed-ds [hidden], .ed-ds-modal [hidden] { display: none !important; }
 .ed-ds-main { padding: 14px 18px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .ed-ds-form { display: grid; grid-template-columns: 2fr 1fr 1.4fr; gap: 0 12px; }
 .ed-ds-form .ed-field:only-child { grid-column: 1 / -1; }
@@ -350,3 +360,6 @@
   .ed-ds-nav { border-right: 0; border-bottom: 1px solid var(--q-border); max-height: 32vh; }
   .ed-ds-compform { grid-template-columns: 1fr; }
 }
+
+/* Aviso de tablas que se retirarán del modelo (borrar sección, vaciar el script, ejecutar) */
+.ed-warn-note { margin: 0 0 10px; padding: 10px 12px; border-radius: 8px; background: #fff8e6; border: 1px solid #f0d58a; color: #6b4e00; font-size: 13px; line-height: 1.45; }

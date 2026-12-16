@@ -5,7 +5,10 @@ import io.datasense.engine.DataFrame;
 import io.datasense.engine.Profiler;
 import io.datasense.engine.TableStore;
 import io.datasense.engine.connect.AthenaExecutor;
+import io.datasense.engine.connect.ConnectionExecutors;
+import io.datasense.engine.connect.JdbcExecutor;
 import io.datasense.engine.connect.LoadScripts;
+import io.datasense.engine.connect.RowSink;
 import io.datasense.model.AppModels.ColumnProfile;
 import io.datasense.repo.ConnectionRepository;
 import io.datasense.repo.TableRepository;
@@ -45,6 +48,7 @@ public class BigLoadService {
     private final TableStore store;
     private final BigTables big;
     private final AthenaExecutor athena;
+    private final ConnectionExecutors executors;
     private final ExecutorService pool = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "big-load");
         t.setDaemon(true);
@@ -52,17 +56,23 @@ public class BigLoadService {
     });
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
 
-    public BigLoadService(ConnectionRepository repo, TableRepository tables, TableStore store, BigTables big, AthenaExecutor athena) {
+    /** Conectores con carga big data: Athena (UNLOAD a Parquet) y SQL Server (cursor directo o gateway → CSV → Parquet). */
+    static final java.util.Set<String> BIG_CONNECTORS = java.util.Set.of("athena", "sqlserver");
+
+    public BigLoadService(ConnectionRepository repo, TableRepository tables, TableStore store, BigTables big, AthenaExecutor athena,
+                          ConnectionExecutors executors) {
         this.repo = repo;
         this.tables = tables;
         this.store = store;
         this.big = big;
         this.athena = athena;
+        this.executors = executors;
     }
 
     /** Estado de una carga. Los campos son públicos de solo lectura vía {@link #view}. */
     static final class Job {
         final String id, appId, userId, connId, connName, tableName;
+        volatile String connector = "athena";
         final Map<String, Object> params;
         volatile String state = "queued", step = "En cola", message, tableId, script;
         volatile int segDone, segTotal;
@@ -83,8 +93,8 @@ public class BigLoadService {
     @SuppressWarnings("unchecked")
     public Map<String, Object> start(String appId, String userId, Map<String, Object> conn, Map<String, Object> params) {
         String connector = String.valueOf(conn.getOrDefault("connector", ""));
-        if (!"athena".equals(connector))
-            throw new IllegalArgumentException("La carga big data por segmentos está disponible para Amazon Athena.");
+        if (!BIG_CONNECTORS.contains(connector))
+            throw new IllegalArgumentException("La carga big data por segmentos está disponible para Amazon Athena y Microsoft SQL Server.");
         Map<String, Object> p = new LinkedHashMap<>(params == null ? Map.of() : params);
         p.remove("maxRows");
         p.remove("transform");
@@ -96,6 +106,7 @@ public class BigLoadService {
                 && (j.state.equals("queued") || j.state.equals("running")));
         if (running) throw new IllegalArgumentException("Ya hay una carga en curso de la tabla «" + tableName + "».");
         Job job = new Job(appId, userId, String.valueOf(conn.get("id")), String.valueOf(conn.getOrDefault("name", "")), tableName, p);
+        job.connector = connector;
         jobs.put(job.id, job);
         Map<String, Object> config = (Map<String, Object>) conn.getOrDefault("config", Map.of());
         pool.submit(() -> run(job, config));
@@ -130,18 +141,22 @@ public class BigLoadService {
             if (free < MIN_FREE)
                 throw new IllegalStateException("El servidor tiene " + (free / (1024 * 1024)) + " MB libres; se necesitan al menos 2 GB para una carga big data.");
 
-            athena.unload(config, job.params, job.id, tmp, new AthenaExecutor.UnloadProgress() {
-                @Override public void step(String message) { job.step = message; }
-                @Override public void segments(int done, int total, long bytes) {
-                    job.segDone = done; job.segTotal = total; job.bytes = bytes;
-                    job.step = "Descargando segmentos: " + done + " de " + total;
-                }
-                @Override public boolean cancelled() { return job.cancel; }
-            });
-            if (job.cancel) throw new java.util.concurrent.CancellationException("Carga cancelada.");
-
-            job.step = "Contando filas y preparando la muestra…";
-            BigTables.Summary s = big.summarize(tmp);
+            BigTables.Summary s;
+            if ("athena".equals(job.connector)) {
+                athena.unload(config, job.params, job.id, tmp, new AthenaExecutor.UnloadProgress() {
+                    @Override public void step(String message) { job.step = message; }
+                    @Override public void segments(int done, int total, long bytes) {
+                        job.segDone = done; job.segTotal = total; job.bytes = bytes;
+                        job.step = "Descargando segmentos: " + done + " de " + total;
+                    }
+                    @Override public boolean cancelled() { return job.cancel; }
+                });
+                if (job.cancel) throw new java.util.concurrent.CancellationException("Carga cancelada.");
+                job.step = "Contando filas y preparando la muestra…";
+                s = big.summarize(tmp);
+            } else {
+                s = streamJdbc(job, config, tmp);
+            }
 
             // Volver a cargar la misma tabla la reemplaza.
             for (Map<String, Object> t : tables.listTables(job.appId)) {
@@ -154,7 +169,7 @@ public class BigLoadService {
             List<ColumnProfile> profiles = new ArrayList<>();
             DataFrame sample = s.sample();
             for (int c = 0; c < sample.columns().size(); c++) profiles.add(Profiler.profile(sample.columns().get(c), sample.columnValues(c)));
-            Map<String, Object> row = tables.createTable(job.appId, job.tableName, "conn:athena", profiles);
+            Map<String, Object> row = tables.createTable(job.appId, job.tableName, "conn:" + job.connector, profiles);
             String tableId = (String) row.get("id");
             try {
                 Path dest = big.dir(job.appId, tableId);
@@ -177,10 +192,10 @@ public class BigLoadService {
             }
             Map<String, Object> stored = new LinkedHashMap<>(job.params);
             stored.put("mode", "big");
-            repo.saveTableSource(tableId, job.appId, job.connId, job.connName, "athena", stored);
+            repo.saveTableSource(tableId, job.appId, job.connId, job.connName, job.connector, stored);
             job.tableId = tableId;
-            // Sentencia de carga real (sin LIMIT, marcada #bigdata) para el Script de datos, lista antes de dar el trabajo por terminado.
-            job.script = LoadScripts.blockSql(job.connName, "athena", config, stored, job.tableName, s.columns());
+            // Sentencia de carga real (sin LIMIT, marcada #bigdata) para la Carga de datos, lista antes de dar el trabajo por terminado.
+            job.script = LoadScripts.blockSql(job.connName, job.connector, config, stored, job.tableName, s.columns());
             job.rows = s.rows();
             job.columns = s.columns().size();
             finish(job, "done", "Tabla " + job.tableName + " cargada completa: " + String.format("%,d", s.rows()).replace(',', '.')
@@ -193,6 +208,57 @@ public class BigLoadService {
             finish(job, "error", e.getMessage() == null ? e.toString() : e.getMessage());
         } finally {
             BigTables.deleteDir(tmp);
+        }
+    }
+
+    /** Filas por segmento recibido (solo para mostrar el avance; el Parquet final se arma en un solo paso). */
+    private static final long SEGMENT_ROWS = 100_000;
+
+    /**
+     * SQL Server (directo o vía gateway): lee la tabla con un cursor, la escribe en un CSV en disco a medida que llega
+     * y DuckDB la convierte a Parquet detectando el tipo de cada columna con todas las filas. Nunca junta la tabla en
+     * memoria.
+     */
+    private BigTables.Summary streamJdbc(Job job, Map<String, Object> config, Path tmp) throws Exception {
+        if (!(executors.get(job.connector) instanceof JdbcExecutor jdbc))
+            throw new IllegalStateException("No hay motor JDBC para " + job.connector + ".");
+        boolean viaGateway = config.get("gatewayId") != null && !String.valueOf(config.get("gatewayId")).isBlank();
+        job.step = viaGateway ? "Pidiendo la tabla al gateway…" : "Conectando con SQL Server…";
+        Path csv = tmp.resolveSibling("_carga-" + job.id + ".csv");
+        try {
+            long total;
+            int[] cols = {0};
+            try (java.io.Writer w = Files.newBufferedWriter(csv, java.nio.charset.StandardCharsets.UTF_8);
+                 org.apache.commons.csv.CSVPrinter out = new org.apache.commons.csv.CSVPrinter(w, org.apache.commons.csv.CSVFormat.DEFAULT)) {
+                total = jdbc.stream(config, job.params, new RowSink() {
+                    @Override public void columns(List<String> columns) throws Exception {
+                        cols[0] = columns.size();
+                        out.printRecord(columns);
+                        job.step = "Recibiendo filas" + (viaGateway ? " del gateway" : "") + "…";
+                    }
+                    @Override public boolean rows(List<List<String>> batch) throws Exception {
+                        if (job.cancel) return false;
+                        for (List<String> r : batch) out.printRecord(r);
+                        job.rows += batch.size();
+                        job.segDone = (int) Math.ceil(job.rows / (double) SEGMENT_ROWS);
+                        job.segTotal = job.segDone;
+                        job.bytes = Files.size(csv);
+                        job.step = "Recibidas " + String.format("%,d", job.rows).replace(',', '.') + " filas" + (viaGateway ? " del gateway" : "");
+                        return true;
+                    }
+                });
+            }
+            if (job.cancel) throw new java.util.concurrent.CancellationException("Carga cancelada.");
+            if (cols[0] == 0) throw new IllegalArgumentException("La consulta no devolvió columnas.");
+            job.rows = total;
+            job.segTotal = Math.max(1, (int) Math.ceil(total / (double) SEGMENT_ROWS));
+            job.segDone = job.segTotal;
+            job.step = "Convirtiendo " + String.format("%,d", total).replace(',', '.') + " filas a formato columnar…";
+            BigTables.Summary s = big.ingestCsv(csv, tmp);
+            job.bytes = Files.size(tmp.resolve("segmento-00000.parquet"));
+            return s;
+        } finally {
+            Files.deleteIfExists(csv);
         }
     }
 

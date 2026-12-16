@@ -38,3 +38,13 @@ recarga el origen limpio para que la clasificación sea correcta.
 ## Interfaz actual
 
 Pestañas **Resumen** (tarjetas por tipo y estado de la lógica), **Campos** (tipo, visibilidad y agregación por campo con guardado automático), **Jerarquías** y **Calendario**. Iconos SVG de línea y un color por tipo (dimensión azul, medida verde, fecha ámbar, jerarquía violeta); la lógica se activa con un interruptor. Estilos en `frontend/css/logico.css` (prefijo `lm-`).
+
+## Dimensiones jerárquicas (drill-down)
+
+**Un solo almacén.** Las jerarquías de la capa de negocio SON las dimensiones maestras jerárquicas de *Elementos maestros*: una fila de `master_items` con `kind = dimension` y `resolved_json = {hierarchy:true, table, field, levels:[{table, field, expr?}]}` (`table/field` repiten el primer nivel para los consumidores que solo leen una dimensión). `expression` guarda el texto «País > Departamento > Ciudad». El documento del modelo lógico ya no guarda jerarquías: `GET /logical-model` rellena `hierarchies` desde los maestros (`[{id, masterId, name, description, levels:[campo…]}]`) y `summary.hierarchies` las cuenta.
+
+- **Causa del fallo anterior**: las jerarquías se guardaban solo dentro de `logical_model.doc_json` y nada las leía (ni *Elementos maestros*, ni el selector de dimensiones de un gráfico, ni el MCP, ni el motor de consulta).
+- **Migración**: al leer el modelo lógico, las jerarquías heredadas del documento pasan a dimensiones maestras (resolviendo nombres para mostrar a campos reales). Las que no se pueden migrar (campo que ya no existe) se conservan marcadas «Sin migrar» para borrarlas.
+- **API**: `POST|PUT|DELETE /logical-model/hierarchies[/{id}]` (`{name, description?, levels}`) y, equivalente, `POST|PUT /master-items` con `{kind:'dimension', name, description?, levels}`. Validación (400): mínimo 2 niveles, sin repetidos, campos existentes (o una dimensión calculada maestra). Editar crea una versión en el historial de la maestra. Código: `web/HierarchySupport.java`, `MasterController`, `LogicalModelController`.
+- **UI**: pestaña *Jerarquías* de la Capa de negocio y «+ → Jerárquica» en *Elementos maestros → Dimensiones* de la hoja usan el mismo editor (`frontend/js/hierarchy-editor.js`): nombre, descripción y niveles que se añaden, ordenan y quitan.
+- **MCP**: `list_hierarchies`, `save_hierarchy`, `delete_hierarchy`; `logical_model_item` con `collection=hierarchies` escribe en el mismo almacén.

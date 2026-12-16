@@ -1,16 +1,16 @@
 # 4. Cargar datos
 
 Hay dos caminos: subir un **archivo** o usar una **conexión** a una fuente externa (por ejemplo Amazon Athena o S3). Los dos
-empiezan en **Datos → Script de datos**.
+empiezan en **Datos → Carga de datos**.
 
 ## Opción A: subir un archivo (Excel o CSV)
 
-1. En **Script de datos**, pulsa **⛁ Fuentes** (arriba a la derecha) para abrir el panel de fuentes.
+1. En **Carga de datos**, pulsa **⛁ Fuentes** (arriba a la derecha) para abrir el panel de fuentes.
 2. En **DataFiles**, pulsa el icono **▦** (*Seleccionar datos*). Se abre la ventana **Seleccionar archivo**.
-3. Arrastra el archivo a la zona punteada o haz clic para elegirlo (`.xlsx`, `.xls` o `.csv`, hasta 50 MB).
+3. Arrastra el archivo a la zona punteada o haz clic para elegirlo (Excel `.xlsx`, `.xlsm`, `.xlsb`, `.xls` o texto `.csv`, `.tsv`, `.txt`; hasta 1 GB por archivo, `.xls` hasta 50 MB). Si es un libro de Excel se abre una ventana con **todas sus hojas** (nombre, filas, columnas y una vista previa): marca las que quieres cargar, revisa el nombre de cada tabla y, si hace falta, la **fila de encabezados** de cada hoja (también con clic en una fila de la vista previa), y pulsa **Confirmar carga**. Cada hoja marcada queda como una tabla separada y con su propia pestaña en el script. Las macros de un `.xlsm` o `.xlsb` no se ejecutan: solo se leen los valores. Un archivo grande puede tardar varios minutos; se procesa uno a la vez.
 4. Verás «Cargada: nombre (N filas, M columnas)». Pulsa **▶ Ejecutar script** para que el modelo se arme.
 
-Si subes otra vez un archivo con el mismo nombre, la tabla se **reemplaza** (no se duplica).
+Si el nombre de una tabla ya existe en la app, la ventana de hojas lo marca en rojo y no deja confirmar hasta que lo cambies.
 
 ## Opción B: usar una conexión
 
@@ -31,8 +31,9 @@ Para administrarlas (editar, compartir, eliminar) abre **Conexiones** desde el b
 En **Conexiones realizadas**, haz clic en una conexión: se abre la ventana **Seleccionar datos**. Es parecida a Power Query de
 Excel.
 
-**A la izquierda, el explorador**: la base de datos (en Athena) y la lista de tablas o archivos, con buscador. Haz clic en una
-tabla para elegirla.
+**A la izquierda, el explorador**: la base de datos (en Athena) y la lista de tablas o archivos, con buscador. Marca la
+**casilla** de cada tabla que quieras traer (puedes marcar varias; «Todas las visibles» / «Ninguna»). Un clic en el nombre
+muestra su vista previa.
 
 **Arriba, qué traer**:
 
@@ -41,7 +42,6 @@ tabla para elegirla.
 | **Tabla** / **Archivo** | La tabla elegida (también puedes escribir su nombre) |
 | **Extracción** | Cuántas filas traer (ver abajo) |
 | **Cantidad de filas** | El número de filas para *Parcial* y *Muestra aleatoria* |
-| **Tabla destino en el modelo** | Cómo se llamará la tabla en tu app (si lo dejas vacío usa el mismo nombre) |
 | **Consulta SQL propia** | Opcional: una consulta que reemplaza la tabla elegida (para traer un periodo o datos ya agrupados) |
 
 **Los modos de Extracción**:
@@ -52,28 +52,18 @@ tabla para elegirla.
 | **Parcial (primeras N filas)** | Las primeras N filas. Es el modo por defecto en bases de datos |
 | **Muestra aleatoria (N filas)** | N filas al azar |
 | **Big data: toda la tabla por segmentos (sin límite)** | Solo en Amazon Athena. Para tablas de millones de filas (ver más abajo) |
+| **Consulta directa** | Solo en Amazon Athena. No descarga filas: cada gráfico consulta Athena (con caché) |
 
-**Validar extracción**: pulsa este botón antes de cargar. Trae una muestra real de 50 filas **sin cargarlas** y te dice si la
-tabla existe y si el resultado es el esperado. Si la fuente da un error (por ejemplo «TABLE_NOT_FOUND»), lo verás tal cual.
+**Vista previa**: un clic en el nombre de una tabla o **Validar extracción** trae una muestra real de 50 filas **sin
+cargarlas**, para ver que la tabla existe y tiene lo esperado. Si la fuente da un error (por ejemplo «TABLE_NOT_FOUND»), lo
+verás tal cual. Esta ventana solo carga: no cambia tipos, nombres ni valores (eso será de **Preparar datos**).
 
-**Las cuatro pestañas de trabajo**:
+**Para terminar**, abajo a la derecha: **Confirmar carga** trae cada tabla marcada con el modo elegido (una detrás de otra) y
+añade **una pestaña de script por tabla** al final, sin tocar las que ya tienes. Si una tabla ya tiene un bloque en el
+script, PROTHEO pregunta si reemplazar solo ese bloque, añadir otra pestaña o no tocar el script. **Cancelar** cierra sin
+cargar.
 
-- **Vista previa**: la muestra ya transformada. En el encabezado de cada columna puedes **incluirla o quitarla** (casilla),
-  **renombrarla** y elegir su **tipo** (Automático, Texto, Entero, Decimal, Fecha).
-- **Transformar**: limpieza columna por columna (recortar espacios, MAYÚSCULAS, minúsculas, qué hacer con los vacíos),
-  **columnas calculadas** (por ejemplo `[Altas] - [Bajas]`), **filtro de filas** y **quitar duplicados**. Los **Pasos** aplicados
-  se ven arriba y cada uno se deshace con ✕.
-- **Ver script**: el código que se añadirá a tu script, generado por lo que elegiste.
-- **Editar script**: si sabes SQL, modifícalo a mano y pulsa **Aplicar script**; el asistente visual se actualiza.
-
-**Para terminar**, abajo a la derecha:
-
-- **Cargar datos**: trae los datos con lo elegido y deja el código en el script. Está deshabilitado hasta que valides la extracción.
-- **Insertar script**: solo agrega el bloque al script, sin traer datos todavía.
-- **Cancelar**.
-
-Si vuelves a cargar la misma tabla, la **reemplaza**. Y cuando ejecutas el script, las tablas que vienen de una conexión se
-vuelven a traer con los mismos parámetros.
+Cuando ejecutas el script, las tablas que vienen de una conexión se vuelven a traer con los mismos parámetros.
 
 ## Cuando la tabla es enorme: Big data (solo Athena)
 
@@ -89,8 +79,7 @@ normal. En Athena tienes una salida: **Big data**.
 
 Abajo se lee: «Se cargará: toda la tabla, por segmentos y en segundo plano».
 
-> Los pasos de **Transformar** (columnas calculadas, filtros…) **no se aplican** en Big data. Si necesitas acotar los datos, escribe
-> una **Consulta SQL propia** antes de cargar.
+> Si necesitas acotar los datos (un periodo, unas columnas), escribe una **Consulta SQL propia** antes de cargar.
 
 ### Qué muestra la ventana de progreso
 
@@ -120,5 +109,5 @@ se completó»** con el motivo; los datos anteriores se conservan.
 
 ## Después de cargar
 
-Abre **Datos → Tablas y campos** para ver las tablas con sus columnas y una vista previa, y **Datos → Mapa de relaciones** para
+Abre **Datos → Tablas y campos** para ver las tablas con sus columnas y una vista previa, y **Datos → Modelado de datos** para
 ver cómo se conectan (capítulo 6).

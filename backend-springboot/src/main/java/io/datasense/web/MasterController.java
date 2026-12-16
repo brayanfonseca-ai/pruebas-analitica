@@ -30,9 +30,11 @@ public class MasterController {
     private final MasterItemRepository items;
     private final TableRepository tables;
     private final TableStore store;
+    private final HierarchySupport hierarchies;
 
     public MasterController(AppRepository apps, MasterItemRepository items,
-                            TableRepository tables, TableStore store) {
+                            TableRepository tables, TableStore store, HierarchySupport hierarchies) {
+        this.hierarchies = hierarchies;
         this.apps = apps;
         this.items = items;
         this.tables = tables;
@@ -151,6 +153,13 @@ public class MasterController {
     public Map<String, Object> create(HttpServletRequest req, @PathVariable String appId, @RequestBody Map<String, Object> body) {
         requireApp(appId);
         String kind = s(body, "kind");
+        // Dimensión jerárquica (drill-down): {kind:"dimension", name, description?, levels:["País","Departamento",…]}.
+        if (body.containsKey("levels")) {
+            if (!"dimension".equals(kind)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Solo una dimensión puede ser jerárquica (kind=dimension).");
+            Map<String, Object> h = hierarchies.create(appId, s(body, "name"), sn(body, "description"), body.get("levels"), authorName(req));
+            if (body.containsKey("format")) { items.setFormat((String) h.get("id"), format(body.get("format"))); h = items.get((String) h.get("id")).orElseThrow(); }
+            return h;
+        }
         String expression = s(body, "expression").strip();
         String name = s(body, "name").strip();
         Map<String, Object> resolved = compile(appId, kind, expression, name);
@@ -226,6 +235,15 @@ public class MasterController {
             items.setFormat(itemId, format(body.get("format")));
             return items.get(itemId).orElseThrow();
         }
+        if (body.containsKey("levels")) {
+            if (!"dimension".equals(kind)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Solo una dimensión puede ser jerárquica (kind=dimension).");
+            guardCertified(req, existing, "modificar");
+            Map<String, Object> out = hierarchies.update(appId, itemId, s(body, "name"), sn(body, "description"), body.get("levels"), authorName(req), sn(body, "message"));
+            if (body.containsKey("format")) { items.setFormat(itemId, format(body.get("format"))); out = items.get(itemId).orElseThrow(); }
+            return out;
+        }
+        if (HierarchySupport.isHierarchy(existing))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "«" + existing.get("name") + "» es una dimensión jerárquica: edítala con «levels» (lista ordenada de campos).");
         String expression = s(body, "expression").strip();
         String name = s(body, "name").strip();
         guardCertified(req, existing, "modificar");
@@ -293,6 +311,8 @@ public class MasterController {
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Versión no encontrada: v" + version));
         String kind = (String) existing.get("kind");
         String name = (String) v.get("name"), expression = (String) v.get("expression");
+        if (HierarchySupport.isHierarchy(existing))
+            return hierarchies.update(appId, itemId, name, (String) v.get("description"), List.of(expression.split("\\s*>\\s*")), authorName(req), "Restaurada desde v" + version);
         Map<String, Object> resolved = compile(appId, kind, expression, name);
         if (Boolean.TRUE.equals(resolved.get("calculated"))) uniqueCalculatedName(appId, kind, name, itemId);
         return items.update(itemId, name, expression, (String) v.get("description"), resolved, authorName(req), "Restaurada desde v" + version)

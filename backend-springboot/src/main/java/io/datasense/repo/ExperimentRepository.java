@@ -72,6 +72,7 @@ public class ExperimentRepository {
         String now = Ids.now();
         jdbc.update("INSERT INTO ml_experiments (id, app_id, capsule_id, name, description, table_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 id, appId, capsuleId, name, description, table, now, now);
+        ActivityLog.recordAsActor(jdbc, "experiment", name, ActivityLog.appName(jdbc, appId), appId, id, table);
         return id;
     }
 
@@ -97,6 +98,12 @@ public class ExperimentRepository {
         jdbc.update("INSERT INTO ml_runs (id, experiment_id, algorithm, label, params_json, result_json, metric_name, metric_value, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 id, experimentId, algorithm, label, paramsJson, resultJson, metricName, metricValue, Ids.now());
         touch(experimentId);
+        List<Map<String, Object>> ex = jdbc.queryForList("SELECT name, app_id FROM ml_experiments WHERE id = ?", experimentId);
+        String exName = ex.isEmpty() ? "" : String.valueOf(ex.get(0).get("name"));
+        String exApp = ex.isEmpty() ? null : (String) ex.get(0).get("app_id");
+        ActivityLog.recordAsActor(jdbc, "run", label != null && !label.isBlank() ? label : algorithm, exName, exApp, experimentId,
+                metricName != null && metricValue != null
+                        ? algorithm + "|" + metricName + "|" + String.format(java.util.Locale.ROOT, "%.4f", metricValue) : algorithm);
         return id;
     }
 

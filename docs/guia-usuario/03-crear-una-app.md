@@ -12,10 +12,11 @@ Una **aplicación** es donde trabajas con un conjunto de datos: ahí viven sus t
 
 ## Los cinco primeros pasos
 
-1. Ve a **Datos → Script de datos**.
+1. Ve a **Datos → Carga de datos**.
 2. Trae datos: sube un archivo Excel o CSV, o usa una conexión (capítulo 4).
 3. Pulsa **▶ Ejecutar script**: PROTHEO lee los datos y arma el modelo.
-4. Revisa **Datos → Mapa de relaciones**: las tablas se relacionan solas cuando comparten campos con el mismo nombre
+4. Revisa **Datos → Modelado de datos**: las tablas se relacionan solas cuando comparten campos con el mismo nombre, y
+   puedes unir campos de nombre distinto arrastrando uno sobre otro
    (capítulo 6).
 5. Ve a **Explorar → Hojas**, pulsa **Editar hoja** y arrastra gráficos, indicadores, tablas y filtros (capítulo 7).
 

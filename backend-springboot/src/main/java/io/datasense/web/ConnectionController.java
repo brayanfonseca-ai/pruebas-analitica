@@ -54,7 +54,7 @@ public class ConnectionController {
             "redshift", List.of("host", "port", "database"),
             "postgres", List.of("host", "port", "database"),
             "mysql", List.of("host", "port", "database"),
-            "sqlserver", List.of("host", "port", "database"),
+            "sqlserver", List.of("host", "database"), // puerto opcional: 1433 por defecto o el de la instancia nombrada
             "odbc", List.of("dsn"),
             "rest", List.of("url")
     );
@@ -97,8 +97,16 @@ public class ConnectionController {
         List<String> missing = missingFields(connector, config);
         if (!missing.isEmpty())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Faltan campos obligatorios: " + String.join(", ", missing));
+        String gid = str(config.get("gatewayId")).trim();
+        if (!gid.isBlank()) {
+            try { gatewayService.requireOwned(AccessService.current(req).id(), gid); }
+            catch (io.datasense.gateway.GatewayService.GatewayException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage()); }
+        }
         return repo.create(AccessService.current(req).id(), name, connector, str(body.get("space")), str(body.get("description")), config);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.gateway.GatewayService gatewayService;
 
     /**
      * Prueba de conexión. Si faltan campos requeridos devuelve el error de
@@ -107,8 +115,15 @@ public class ConnectionController {
      * devuelve como {@code {ok, message}}. Todo envuelto para no propagar 5xx.
      */
     @PostMapping("/test")
-    public Map<String, Object> test(@PathVariable String appId, @RequestBody Map<String, Object> body) {
+    public Map<String, Object> test(HttpServletRequest req, @PathVariable String appId, @RequestBody Map<String, Object> body) {
         requireApp(appId);
+        // Probar con un gateway ajeno no se permite (igual que al crear la conexión).
+        Object cfg = body.get("config");
+        String gid = cfg instanceof Map<?, ?> m && m.get("gatewayId") != null ? String.valueOf(m.get("gatewayId")).trim() : "";
+        if (!gid.isBlank()) {
+            try { gatewayService.requireOwned(AccessService.current(req).id(), gid); }
+            catch (io.datasense.gateway.GatewayService.GatewayException e) { return Map.of("ok", false, "message", e.getMessage()); }
+        }
         return runTest(executors, body);
     }
 
@@ -179,8 +194,10 @@ public class ConnectionController {
 
             // Volver a cargar la misma tabla la reemplaza (no duplica nombres en el modelo).
             boolean replaced = false;
+            List<io.datasense.repo.CalculatedFieldRepository.Def> carried = new ArrayList<>();
             for (Map<String, Object> t : tables.listTables(appId)) {
                 if (tableName.equals(t.get("name"))) {
+                    carried.addAll(calcFields.list((String) t.get("id"))); // los campos calculados sobreviven a la recarga
                     tables.deleteTable((String) t.get("id"));
                     store.delete(appId, (String) t.get("id"));
                     repo.deleteTableSource((String) t.get("id"));
@@ -188,6 +205,8 @@ public class ConnectionController {
                 }
             }
 
+            List<String> calcWarnings = new ArrayList<>();
+            if (!carried.isEmpty()) df = io.datasense.engine.CalculatedFields.apply(df, carried, false, calcWarnings);
             List<ColumnProfile> profiles = new ArrayList<>();
             for (int c = 0; c < df.columns().size(); c++) {
                 profiles.add(Profiler.profile(df.columns().get(c), df.columnValues(c)));
@@ -198,6 +217,7 @@ public class ConnectionController {
             Map<String, Object> stored = new LinkedHashMap<>(p);
             stored.remove("maxRows");
             repo.saveTableSource((String) row.get("id"), appId, connId, str(conn.get("name")), connector, stored);
+            for (var d : carried) calcFields.create(appId, (String) row.get("id"), d.name(), d.expr(), d.description());
 
             Map<String, Object> table = new LinkedHashMap<>();
             table.put("id", row.get("id"));
@@ -210,6 +230,7 @@ public class ConnectionController {
                     + df.columns().size() + " columnas)");
             out.put("table", table);
             out.put("replaced", replaced);
+            if (!calcWarnings.isEmpty()) out.put("calculated_warnings", calcWarnings);
             out.put("rowsExtracted", tr.rowsIn());
             if (!tr.warnings().isEmpty()) out.put("warnings", tr.warnings());
             out.put("script", LoadScripts.blockSql(str(conn.get("name")), connector, config, stored, tableName, df.columns()));
@@ -267,6 +288,9 @@ public class ConnectionController {
         if (!bigLoads.cancel(appId, jobId)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Carga no encontrada: " + jobId);
         return Map.of("ok", true);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.repo.CalculatedFieldRepository calcFields;
 
     @org.springframework.beans.factory.annotation.Autowired
     private BigLoadService bigLoads;

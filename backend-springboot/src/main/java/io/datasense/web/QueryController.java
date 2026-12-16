@@ -82,7 +82,9 @@ public class QueryController {
         addCalculated(appId, loaded, spec);
         try {
             // El motor degrada combinaciones imposibles (sum sobre texto -> count) sin lanzar 500.
-            return QueryEngine.run(loaded, spec, effectiveTypes, displays);
+            // Modelado de datos: relaciones explícitas, asociaciones automáticas activas y tablas de enlace.
+            io.datasense.engine.DataModelService.Prepared prep = dataModels.prepare(appId, loaded);
+            return QueryEngine.run(prep.tables(), spec, effectiveTypes, displays, prep.links());
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
@@ -117,7 +119,8 @@ public class QueryController {
         }
         addCalculated(appId, loaded, spec);
         try {
-            return QueryEngine.distribution(loaded, spec, effectiveTypes);
+            io.datasense.engine.DataModelService.Prepared prep = dataModels.prepare(appId, loaded);
+            return QueryEngine.distribution(prep.tables(), spec, effectiveTypes, prep.links());
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
@@ -144,6 +147,9 @@ public class QueryController {
 
     @org.springframework.beans.factory.annotation.Autowired
     private io.datasense.engine.BigTables big;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.engine.DataModelService dataModels;
 
     @org.springframework.beans.factory.annotation.Autowired
     private io.datasense.engine.direct.DirectTables directTables;
@@ -360,7 +366,8 @@ public class QueryController {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se pudo leer la tabla grande: " + e.getMessage());
             }
         }
-        return Map.of("field", field, "values", QueryEngine.fieldStates(loaded, physical, selections));
+        io.datasense.engine.DataModelService.Prepared prep = dataModels.prepare(appId, loaded);
+        return Map.of("field", field, "values", QueryEngine.fieldStates(prep.tables(), physical, selections, prep.links()));
     }
 
     private void addCalculated(String appId, Map<String, DataFrame> loaded, String blob) {

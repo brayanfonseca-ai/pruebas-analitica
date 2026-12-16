@@ -68,7 +68,9 @@ Más en [`modulos/07-conexiones.md`](./modulos/07-conexiones.md#big-data-toda-la
 | Método | Ruta | Descripción |
 |---|---|---|
 | GET | `/apps/{appId}/tables` | Lista tablas (con preview ≤ 50 filas). |
-| POST | `/apps/{appId}/tables` | Sube un archivo (multipart `file`) → crea tabla. |
+| POST | `/apps/{appId}/tables` | Sube un archivo (multipart `file` o `upload_id`, `sheet?`, `header_row?`) → crea tabla. Excel .xlsx/.xlsm/.xls, CSV/TSV/TXT; máx. 1 GB (413 si se pasa). |
+| POST | `/apps/{appId}/tables/inspect` | Sube un libro sin crear la tabla → `{upload_id, sheets, sheet, rows:[{row, cells}]}`. `POST …/inspect/{uploadId}` `{sheet}` otra hoja; `DELETE …/inspect/{uploadId}` descarta. |
+| GET | `/apps/{appId}/storage` | Espacio en disco de la app: `{bytes, upload_limit_bytes, tables:[{id,name,kind,bytes}]}`. |
 | GET | `/apps/{appId}/tables/{tableId}` | Tabla: columns (perfil), rows (total), preview. |
 | GET | `/apps/{appId}/fields` | `{dimensions:[{table,field,type}], measures:[...]}`. |
 | POST | `/apps/{appId}/fields/values` | Valores distintos de un campo `{field}`. |

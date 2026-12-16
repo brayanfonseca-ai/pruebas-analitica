@@ -69,6 +69,8 @@ public class AppCopier {
             throw e;
         }
         registerRollbackCleanup(created);
+        io.datasense.repo.ActivityLog.record(jdbc, ownerId, publishVersion > 0 ? "publish" : "app", name,
+                publishVersion > 0 ? "Publicada en el espacio" : "Copia de una app", dstId, dstId, null);
         return dstId;
     }
 
@@ -106,7 +108,7 @@ public class AppCopier {
 
         if (replace) {
             jdbc.update("DELETE FROM tables WHERE app_id = ?", dst); // las columnas caen en cascada
-            for (String t : List.of("table_sources", "field_overrides", "associations", "script_versions", "scripts", "logical_model",
+            for (String t : List.of("table_sources", "field_overrides", "associations", "data_model", "script_versions", "scripts", "logical_model",
                     "app_notes", "table_notes", "column_notes")) {
                 jdbc.update("DELETE FROM " + t + " WHERE app_id = ?", dst);
             }
@@ -227,6 +229,8 @@ public class AppCopier {
             jdbc.update("INSERT INTO associations (id, app_id, left_table, right_table, fields_json, basis, confidence, is_custom) VALUES (?,?,?,?,?,?,?,?)",
                     Ids.newId(), dst, a.get("left_table"), a.get("right_table"), remap((String) a.get("fields_json"), ids), a.get("basis"), a.get("confidence"), a.get("is_custom"));
         }
+        // Modelado de datos (relaciones por nombre de tabla y campo: se copia tal cual).
+        jdbc.update("INSERT INTO data_model (app_id, doc_json, updated_at) SELECT ?, doc_json, updated_at FROM data_model WHERE app_id = ?", dst, src);
         for (Map<String, Object> ts : jdbc.queryForList("SELECT table_id, conn_id, conn_name, connector, params_json, created_at FROM table_sources WHERE app_id = ?", src)) {
             String nt = tableIds.get((String) ts.get("table_id"));
             if (nt == null) continue;
@@ -238,6 +242,12 @@ public class AppCopier {
             if (nt == null) continue;
             jdbc.update("INSERT INTO field_overrides (id, app_id, table_id, source_field, rename, forced_type, hidden, updated_at) VALUES (?,?,?,?,?,?,?,?)",
                     Ids.newId(), dst, nt, fo.get("source_field"), fo.get("rename"), fo.get("forced_type"), fo.get("hidden"), fo.get("updated_at"));
+        }
+        for (Map<String, Object> cf : jdbc.queryForList("SELECT table_id, name, expr, description, position, created_at, updated_at FROM calculated_fields WHERE app_id = ? ORDER BY position", src)) {
+            String nt = tableIds.get((String) cf.get("table_id"));
+            if (nt == null) continue;
+            jdbc.update("INSERT INTO calculated_fields (id, app_id, table_id, name, expr, description, position, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    Ids.newId(), dst, nt, cf.get("name"), cf.get("expr"), cf.get("description"), cf.get("position"), cf.get("created_at"), cf.get("updated_at"));
         }
         for (Map<String, Object> lm : jdbc.queryForList("SELECT enabled, doc_json, updated_at FROM logical_model WHERE app_id = ?", src)) {
             jdbc.update("INSERT INTO logical_model (app_id, enabled, doc_json, updated_at) VALUES (?,?,?,?)",

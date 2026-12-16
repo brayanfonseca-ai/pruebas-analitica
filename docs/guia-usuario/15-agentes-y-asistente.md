@@ -13,7 +13,7 @@ estés**:
 |---|---|---|
 | En una **hoja** (vista) | Analista | Responde preguntas sobre el tablero y los indicadores, con datos reales |
 | En **Editar hoja** | Diseñador | Propone y **crea** gráficos o un tablero completo a partir de una instrucción |
-| En el **Script de datos** | Ingeniero de datos | Propone el modelo y el script de carga; puede aplicarlo y ejecutarlo si se lo confirmas |
+| En la **Carga de datos** | Ingeniero de datos | Propone el modelo y el script de carga; puede aplicarlo y ejecutarlo si se lo confirmas |
 | En **Informes** | Asesor de informes | Ayuda a armar el informe |
 
 Ejemplos de preguntas: «¿Cuáles son las ventas por región?», «Arma un tablero con ventas por mes y por producto».

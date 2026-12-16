@@ -118,7 +118,31 @@ public class SpaceRepository {
                         rs.getString("email"), parseRoles(rs.getString("roles_json")), rs.getString("created_at")), spaceId);
     }
 
+    /** Personas (directas o por grupo) que forman parte del espacio ahora mismo. */
+    private Set<String> memberUserIds(String spaceId) {
+        Set<String> out = new java.util.LinkedHashSet<>(jdbc.queryForList(
+                "SELECT principal_id FROM space_members WHERE space_id = ? AND principal_type = 'user'", String.class, spaceId));
+        out.addAll(jdbc.queryForList("SELECT gm.user_id FROM space_members m JOIN user_group_members gm ON gm.group_id = m.principal_id "
+                + "WHERE m.space_id = ? AND m.principal_type = 'group'", String.class, spaceId));
+        return out;
+    }
+
     public void setMembers(String spaceId, List<MemberIn> members) {
+        Set<String> before = memberUserIds(spaceId);
+        replaceMembers(spaceId, members);
+        Set<String> added = memberUserIds(spaceId);
+        added.removeAll(before);
+        if (!added.isEmpty()) {
+            UserRecord actor = ActivityLog.actor();
+            String by = actor == null ? null : actor.id();
+            List<String> sn = jdbc.queryForList("SELECT name FROM spaces WHERE id = ?", String.class, spaceId);
+            ActivityLog.notifyOthers(jdbc, new java.util.ArrayList<>(added), by, "share_space",
+                    (actor == null ? "Alguien" : actor.name()) + " te añadió al espacio «" + (sn.isEmpty() ? "" : sn.get(0)) + "»",
+                    "Ya puedes ver sus apps según tus roles.", null, spaceId, null);
+        }
+    }
+
+    private void replaceMembers(String spaceId, List<MemberIn> members) {
         jdbc.update("DELETE FROM space_members WHERE space_id = ?", spaceId);
         String now = Ids.now();
         for (MemberIn m : members) {

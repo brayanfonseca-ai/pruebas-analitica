@@ -183,7 +183,8 @@ export const actionTools: ContextTool[] = [
     name: "run_script",
     title: "Correr script (recargar modelo)",
     description:
-      "Ejecuta el script de carga y RECARGA el modelo de datos de la aplicacion. Devuelve {ok, log:[string], tables:[{table,rows,fields}]}. POST /api/v1/apps/{appId}/script/run.",
+      "Ejecuta el script de carga y RECARGA el modelo de datos de la aplicacion. Como en Qlik, el modelo se reconstruye desde el script: las tablas que ningun bloque del script produce (ver list_orphan_tables) " +
+        "se retiran del modelo si la carga termina sin advertencias, con respaldo en {data-dir}/backups/tablas-retiradas/. Devuelve {ok, log:[string], tables:[{table,rows,fields}], retired:[tablas retiradas]}. POST /api/v1/apps/{appId}/script/run.",
     inputShape: deleteAppShape,
     handler: async (args) =>
       toToolText(await post(`${appPath(args.appId)}/script/run`)),
@@ -227,7 +228,7 @@ export const actionTools: ContextTool[] = [
     name: "create_connection",
     title: "Crear conexion de datos",
     description:
-      "Crea una conexion de datos (s3, athena, postgres, mysql, mariadb, sqlserver, oracle, redshift, webfile, rest, etc.). Las conexiones son del USUARIO que las crea (la cuenta con la que entra el MCP): privadas hasta que se comparten con share_connection, y reutilizables en todos sus proyectos. Los conectores sin ejecutor real (vista previa) guardan la config pero al probar/cargar devuelven un aviso honesto. Devuelve 201 con la conexion. POST /api/v1/connections con {name, connector, space?, config}. Requiere connections:manage.",
+      "Crea una conexion de datos (s3, athena, postgres, mysql, mariadb, sqlserver, oracle, redshift, webfile, rest, etc.). Las conexiones son del USUARIO que las crea (la cuenta con la que entra el MCP): privadas hasta que se comparten con share_connection, y reutilizables en todos sus proyectos. Los conectores sin ejecutor real (vista previa) guardan la config pero al probar/cargar devuelven un aviso honesto. SQL Server (sqlserver): config {host (admite SERVIDOR\\INSTANCIA y servidor,puerto), port?, database, authType? sql|windows, domain?, username, password, encrypt?, trustServerCertificate?, gatewayId?}; con gatewayId (de list_gateways) la conexion se ejecuta por un gateway de datos en la red del cliente (ver create_gateway_connection). Devuelve 201 con la conexion. POST /api/v1/connections con {name, connector, space?, config}. Requiere connections:manage.",
     inputShape: createConnectionShape,
     handler: async (args) => {
       const body: Record<string, unknown> = {

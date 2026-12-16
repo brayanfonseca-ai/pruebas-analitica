@@ -144,9 +144,11 @@ Detalle en [`docs/arquitectura.md`](./docs/arquitectura.md).
 - **☰ (hamburguesa, solo dentro de una app)**: pliega el menú de la app a una columna de iconos; se recuerda.
 - **? (Ayuda, también F1)**: centro de ayuda con guía de primeros pasos, manual técnico, preguntas
   frecuentes y atajos, con buscador. Contenido editable en [`frontend/help/ayuda.json`](./frontend/help/ayuda.json).
-- **Campana (Notificaciones)**: actividad de la plataforma para el administrador (nuevas apps, datos
-  cargados, hojas, colecciones, elementos maestros, conexiones, experimentos y modelos de ML), con
-  contador real, filtros, agrupado por día, avisos emergentes y «Marcar todo como leído» / «Vaciar».
+- **Campana (Notificaciones)**: solo de cada persona, administrador incluido: lo que ella hizo (apps,
+  datos cargados, hojas, colecciones, elementos maestros, conexiones, ML) y lo que le concierne (sus
+  alertas, recargas, flujos, agentes y cápsulas; espacios, conexiones o cápsulas compartidos con ella;
+  comentarios en sus apps). Contador real, filtros, agrupado por día, avisos emergentes y «Marcar todo
+  como leído» / «Vaciar», por usuario.
 
 ## Cuentas de demostración
 

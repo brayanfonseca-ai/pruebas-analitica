@@ -35,6 +35,7 @@ public class TableRepository {
             deleteTable(id);
             throw e;
         }
+        ActivityLog.recordAsActor(jdbc, "table", name, ActivityLog.appName(jdbc, appId), appId, id, null);
         return Map.of("id", id, "app_id", appId, "name", name,
                 "source_name", sourceName == null ? "" : sourceName, "created_at", now);
     }

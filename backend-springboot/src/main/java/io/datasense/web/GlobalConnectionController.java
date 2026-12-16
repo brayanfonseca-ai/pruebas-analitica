@@ -47,11 +47,27 @@ public class GlobalConnectionController {
     private final ConnectionRepository repo;
     private final ConnectionExecutors executors;
     private final UserRepository users;
+    private final io.datasense.gateway.GatewayService gateways;
 
-    public GlobalConnectionController(ConnectionRepository repo, ConnectionExecutors executors, UserRepository users) {
+    public GlobalConnectionController(ConnectionRepository repo, ConnectionExecutors executors, UserRepository users,
+                                      io.datasense.gateway.GatewayService gateways) {
         this.repo = repo;
         this.executors = executors;
         this.users = users;
+        this.gateways = gateways;
+    }
+
+    /** Una conexión vía gateway solo puede usar un gateway propio (y solo SQL Server por ahora). Devuelve el error o {@code null}. */
+    private String gatewayError(HttpServletRequest req, String connector, Map<String, Object> config) {
+        String gid = config == null || config.get("gatewayId") == null ? "" : String.valueOf(config.get("gatewayId")).trim();
+        if (gid.isBlank()) return null;
+        if (!"sqlserver".equals(connector)) return "El gateway de datos admite por ahora solo Microsoft SQL Server.";
+        try {
+            gateways.requireOwned(me(req).id(), gid);
+            return null;
+        } catch (io.datasense.gateway.GatewayService.GatewayException e) {
+            return e.getMessage();
+        }
     }
 
     private static UserRecord me(HttpServletRequest req) { return AccessService.current(req); }
@@ -90,13 +106,18 @@ public class GlobalConnectionController {
         List<String> missing = ConnectionController.missingFields(connector, config);
         if (!missing.isEmpty())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Faltan campos obligatorios: " + String.join(", ", missing));
+        String gwErr = gatewayError(req, connector, config);
+        if (gwErr != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, gwErr);
         return repo.create(me(req).id(), name, connector, str(body.get("space")), str(body.get("description")), config);
     }
 
     /** Prueba de conexión REAL (no guarda nada). Errores de la fuente → {ok:false, message} con 200. */
     @SuppressWarnings("unchecked")
     @PostMapping("/test")
-    public Map<String, Object> test(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> test(HttpServletRequest req, @RequestBody Map<String, Object> body) {
+        Object cfg = body.get("config");
+        String gwErr = gatewayError(req, str(body.get("connector")), cfg instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of());
+        if (gwErr != null) return Map.of("ok", false, "message", gwErr);
         return ConnectionController.runTest(executors, body);
     }
 
@@ -108,6 +129,10 @@ public class GlobalConnectionController {
         String name = body.containsKey("name") ? str(body.get("name")).trim() : null;
         if (name != null && name.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El nombre no puede estar vacío.");
         Map<String, Object> cfg = body.get("config") instanceof Map<?, ?> m ? (Map<String, Object>) m : null;
+        if (cfg != null) {
+            String gwErr = gatewayError(req, repo.getRaw(id).map(c -> String.valueOf(c.get("connector"))).orElse(""), cfg);
+            if (gwErr != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, gwErr);
+        }
         return repo.update(me(req).id(), id, name,
                         body.containsKey("space") ? str(body.get("space")) : null,
                         body.containsKey("description") ? str(body.get("description")) : null, cfg)

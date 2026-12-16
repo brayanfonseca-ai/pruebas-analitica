@@ -17,7 +17,7 @@ public class ConnectionExecutors {
 
     private final Map<String, ConnectionExecutor> registry = new LinkedHashMap<>();
 
-    public ConnectionExecutors(S3Executor s3, AthenaExecutor athena,
+    public ConnectionExecutors(S3Executor s3, AthenaExecutor athena, io.datasense.gateway.GatewayService gateways,
                                @org.springframework.beans.factory.annotation.Value("${datasense.connections.max-rows:200000}") long maxRows) {
         Extraction.maxRows(maxRows);
         register(s3);
@@ -25,7 +25,7 @@ public class ConnectionExecutors {
 
         // Bases de datos vía JDBC (drivers en el pom).
         for (String db : new String[]{"postgres", "mysql", "mariadb", "sqlserver", "oracle", "redshift"}) {
-            register(new JdbcExecutor(db));
+            register(new JdbcExecutor(db, gateways));
         }
 
         // HTTP real: descarga de archivo y REST GET.

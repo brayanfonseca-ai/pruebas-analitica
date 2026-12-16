@@ -106,7 +106,7 @@ Módulo ES cargado en todas las páginas con barra superior.
 
 - **Menú plegable**: `data-side="collapsed"` en `<html>` (clave `ds.side`); 210 px → 68 px solo iconos, con tooltip.
 - **Centro de ayuda**: panel lateral que lee `frontend/help/ayuda.json` (secciones `inicio`, `manual`, `faq`, `atajos`). Para ampliar el manual basta editar ese JSON; el MCP (`get_help`) lo lee también. Se abre con el botón «?», `F1` o `?`.
-- **Notificaciones**: `NotificationRepository` **deriva** el feed de las tablas existentes (`apps`, `tables`, `app_sheets`, `collections`, `master_items`, `data_connections`, `ml_experiments`, `ml_runs`) por su `created_at`; solo se guarda el estado de lectura (`notification_state`, `notification_reads`). API: `GET /api/v1/notifications`, `POST /read-all`, `POST /{id}/read`, `POST /clear`. Solo el rol admin ve el contador y el feed; se refresca cada minuto y al volver a la pestaña.
+- **Notificaciones**: cada persona (administrador incluido) ve solo su actividad y lo que le concierne. Los eventos se escriben en `automation_events` con `user_id` en el momento de la acción, desde un único punto (`repo/ActivityLog.java`); `NotificationRepository.feed` filtra por `user_id`. El estado de lectura es por usuario (`notification_state`, `notification_reads`). API: `GET /api/v1/notifications`, `POST /read-all`, `POST /{id}/read`, `POST /clear`. Se refresca cada minuto y al volver a la pestaña. Detalle en [16-automatizar](./modulos/16-automatizar.md#campana).
 
 ### Identidad visual y temas (`frontend/css/theme.css` + `frontend/js/theme.js`)
 

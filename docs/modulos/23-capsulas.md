@@ -14,7 +14,7 @@ muchas apps, y quien la crea decide quién puede verla.
 
 - **Desde una app:** se elige la app y la tabla. La cápsula guarda la tabla **tal como se ve en la app**: con los
   renombres, las columnas ocultas y los tipos de la preparación de datos (Gestor de datos).
-- **Desde un archivo:** CSV o Excel de hasta 50 MB (se puede arrastrar).
+- **Desde un archivo:** CSV/TXT/TSV o Excel (.xlsx, .xlsm, .xls; primera hoja) de hasta 50 MB (se puede arrastrar). El tope es menor que el de las apps (1 GB) porque la cápsula guarda la tabla entera en memoria.
 - **Desde una conexión:** una tabla de Athena, de una base SQL (PostgreSQL, MySQL, MariaDB, SQL Server, Oracle,
   Redshift), un archivo CSV/Excel de S3, un archivo web o una API REST, sin pasar por ninguna app. Solo aparece si
   tienes el permiso «Crear y usar conexiones». Se elige la conexión (propia o compartida contigo), se explora **base ›

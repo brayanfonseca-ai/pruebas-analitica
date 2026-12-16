@@ -117,6 +117,7 @@ public class SheetRepository {
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 id, appId, str(body.get("title"), "Mi nueva hoja"), str(body.get("description"), null),
                 pos == null ? 0 : pos, doc, "privada", now, now);
+        ActivityLog.recordAsActor(jdbc, "sheet", str(body.get("title"), "Mi nueva hoja"), ActivityLog.appName(jdbc, appId), appId, id, null);
         return get(id).orElseThrow();
     }
 

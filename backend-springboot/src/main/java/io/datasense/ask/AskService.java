@@ -69,6 +69,7 @@ public class AskService {
         Map<String, List<String>> fieldIndex = new LinkedHashMap<>();
         Map<String, Map<String, String>> types = new HashMap<>(), displays = new HashMap<>();
         String mainTable;
+        String appId;
     }
 
     /** Modelo en caché por app (se invalida si cambian tablas, maestros o notas; y a los 5 minutos). */
@@ -185,8 +186,16 @@ public class AskService {
     }
 
     QueryResult run(Model m, QuerySpec spec) {
+        // Con el Modelado de datos (relaciones explícitas, asociaciones quitadas y tablas de enlace), igual que las hojas.
+        if (dataModels != null && m.appId != null) {
+            io.datasense.engine.DataModelService.Prepared prep = dataModels.prepare(m.appId, m.frames);
+            return io.datasense.engine.QueryEngine.run(prep.tables(), spec, m.types, m.displays, prep.links());
+        }
         return io.datasense.engine.QueryEngine.run(m.frames, spec, m.types, m.displays);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private io.datasense.engine.DataModelService dataModels;
 
     private static final Set<String> STOP = Set.of("de", "del", "la", "el", "los", "las", "en", "y", "a", "al", "por", "con", "un", "una");
     private static final Pattern ID_NAME = Pattern.compile("(^| )(id|cedula|documento|codigo|cod|nit|placa|placas|identificacion|dni|consecutivo)( |$)");
@@ -194,6 +203,7 @@ public class AskService {
 
     Model load(String appId) {
         Model m = new Model();
+        m.appId = appId;
         Map<String, String[]> notes = new HashMap<>();   // tabla\u0001columna -> {synonyms, semantic}
         try {
             jdbc.query("SELECT table_name, column_name, synonyms, semantic FROM column_notes WHERE app_id = ?", rs -> {

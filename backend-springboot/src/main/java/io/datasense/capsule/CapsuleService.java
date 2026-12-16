@@ -370,7 +370,7 @@ public class CapsuleService {
         } catch (RuntimeException e) {
             String msg = e instanceof ResponseStatusException r ? r.getReason() : e.getMessage();
             repo.markFailed(id, msg);
-            notifications.addEvent("capsule_fail", "No se pudo actualizar la cápsula «" + name + "»", msg, null, id, null, String.valueOf(c.get("owner_id")));
+            notifications.addEvent("capsule_fail", "No se pudo actualizar la cápsula «" + name + "»", msg, null, id, null, c.get("owner_id") == null ? null : String.valueOf(c.get("owner_id")));
             events.publishEvent(new AutomationEvents.CapsuleRefreshed(id, name, "error", msg, ((Number) c.get("current_version")).intValue(), ((Number) c.get("rows")).intValue(), trigger));
             if (e instanceof ResponseStatusException r) throw r;
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, msg);

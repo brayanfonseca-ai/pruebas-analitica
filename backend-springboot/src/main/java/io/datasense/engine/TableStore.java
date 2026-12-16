@@ -33,6 +33,15 @@ public class TableStore {
     /** Carpeta de datos de una app. */
     public Path appDir(String appId) { return dataDir.resolve(appId); }
 
+    /** CSV de la tabla (la versión que leen consultas, hojas y Modelado; si está preparada, es la preparada). */
+    public Path csvPath(String appId, String tableId) { return pathFor(appId, tableId); }
+
+    /** Dato crudo conservado por Preparar datos ({@code {tableId}.raw}, un CSV): permite deshacer y reaplicar los pasos. */
+    public Path rawPath(String appId, String tableId) { return dataDir.resolve(appId).resolve(tableId + ".raw"); }
+
+    /** Descarta la copia en caché de la tabla (tras reescribir su CSV por fuera de {@link #save}). */
+    public void invalidate(String appId, String tableId) { forget(pathFor(appId, tableId)); }
+
     private Path pathFor(String appId, String tableId) {
         return dataDir.resolve(appId).resolve(tableId + ".csv");
     }
@@ -76,6 +85,7 @@ public class TableStore {
             if (c != null && c.modified() == modified && c.size() == size) return c.df();
         }
         DataFrame df = load(appId, tableId);
+        df.sig(p + "|" + size + "|" + modified);
         long cells = (long) df.rowCount() * Math.max(1, df.columns().size());
         if (cells <= CACHE_MAX_CELLS) synchronized (cache) {
             Cached old = cache.put(p, new Cached(df, modified, size, cells));
@@ -93,6 +103,9 @@ public class TableStore {
     }
 
     private void forget(Path p) {
+        DataModel.invalidate(p.toString());
+        DataFrame.invalidateTypes(p.toString());
+        Profiler.invalidate(p.toString());
         synchronized (cache) {
             Cached old = cache.remove(p);
             if (old != null) cachedCells -= old.cells();
@@ -121,13 +134,43 @@ public class TableStore {
     public void delete(String appId, String tableId) {
         forget(pathFor(appId, tableId));
         try { Files.deleteIfExists(pathFor(appId, tableId)); } catch (IOException ignored) {}
+        try { Files.deleteIfExists(rawPath(appId, tableId)); } catch (IOException ignored) {}
+        try { Files.deleteIfExists(dataDir.resolve(appId).resolve(tableId + ".view")); } catch (IOException ignored) {}
         BigTables.deleteDir(dataDir.resolve(appId).resolve(tableId + ".big"));
         BigTables.deleteDir(dataDir.resolve(appId).resolve(tableId + ".direct"));
+    }
+
+    /** Carpeta de respaldos de datos retirados: {@code {data-dir}/backups}. */
+    public Path backupRoot() { return dataDir.getParent().resolve("backups"); }
+
+    /**
+     * Mueve (no copia) a {@code dest} los archivos de datos de una tabla: CSV, segmentos Parquet ({@code .big}) y consulta
+     * directa ({@code .direct}). Comprueba que cada uno quedó en el destino. Devuelve los nombres movidos. Si algo falla
+     * lanza IOException y lo ya movido sigue en {@code dest} (recuperable a mano).
+     */
+    public List<String> moveToBackup(String appId, String tableId, Path dest) throws IOException {
+        Files.createDirectories(dest);
+        List<String> moved = new ArrayList<>();
+        Path dir = dataDir.resolve(appId);
+        forget(pathFor(appId, tableId));
+        for (String suffix : new String[] {".csv", ".raw", ".big", ".direct"}) {
+            Path src = dir.resolve(tableId + suffix);
+            if (!Files.exists(src)) continue;
+            Path to = dest.resolve(tableId + suffix);
+            try { Files.move(src, to, java.nio.file.StandardCopyOption.ATOMIC_MOVE); }
+            catch (java.nio.file.AtomicMoveNotSupportedException e) { Files.move(src, to); }
+            if (!Files.exists(to) || Files.exists(src)) throw new IOException("No se pudo mover " + src.getFileName() + " al respaldo.");
+            moved.add(to.getFileName().toString());
+        }
+        return moved;
     }
 
     public void deleteApp(String appId) {
         Path dir = dataDir.resolve(appId);
         if (!Files.exists(dir)) return;
+        DataModel.invalidate(dir.toString());
+        DataFrame.invalidateTypes(dir.toString());
+        Profiler.invalidate(dir.toString());
         synchronized (cache) { cache.keySet().removeIf(k -> k.startsWith(dir)); cachedCells = cache.values().stream().mapToLong(Cached::cells).sum(); }
         try (var walk = Files.walk(dir)) {
             walk.sorted((a, b) -> b.getNameCount() - a.getNameCount())

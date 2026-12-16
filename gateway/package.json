@@ -1,0 +1,18 @@
+{
+  "name": "protheo-gateway",
+  "version": "1.0.0",
+  "description": "Gateway de datos de PROTHEO: agente que se instala en la red del cliente, se conecta de forma saliente a PROTHEO y ejecuta consultas de solo lectura en su SQL Server.",
+  "private": true,
+  "main": "src/agent.js",
+  "scripts": {
+    "start": "node src/agent.js",
+    "check": "node --check src/agent.js && node --check src/sql.js && node --check src/guard.js && node --check src/secrets.js && node --check src/config.js && node --check src/log.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "mssql": "^11.0.1"
+  },
+  "license": "UNLICENSED"
+}

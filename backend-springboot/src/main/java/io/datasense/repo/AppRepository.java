@@ -59,6 +59,7 @@ public class AppRepository {
         String now = Ids.now();
         jdbc.update("INSERT INTO apps (id, name, created_at, owner_id, stage) VALUES (?, ?, ?, ?, 'personal')",
                 id, name, now, ownerId);
+        ActivityLog.record(jdbc, ownerId, "app", name, null, id, id, null);
         return getApp(id).orElseThrow();
     }
 

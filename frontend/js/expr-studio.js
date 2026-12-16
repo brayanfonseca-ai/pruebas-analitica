@@ -133,6 +133,18 @@ function balance(text) {
   return "";
 }
 
+/** Vista previa por fila de un campo calculado: {fields, rows:[{campo, ..., __result}], evaluated, empty, errors, first_error}. */
+function previewHtml(p) {
+  const fs = p.fields || [];
+  const cell = (v) => (v == null || v === "" ? `<i class="xs-nil">vacío</i>` : esc(v));
+  const sum = [`${p.evaluated ?? p.rows.length} filas evaluadas`];
+  if (p.empty) sum.push(`${p.empty} sin resultado`);
+  if (p.errors) sum.push(`${p.errors} con error${p.first_error ? ` (${esc(p.first_error)})` : ""}`);
+  return `<div class="xs-prev"><div class="xs-prev-sum">Vista previa de las primeras filas · ${sum.join(" · ")}</div>
+    <div class="xs-prev-scroll"><table><thead><tr>${fs.map((f) => `<th>${esc(f)}</th>`).join("")}<th class="res">Resultado</th></tr></thead>
+    <tbody>${p.rows.map((r) => `<tr>${fs.map((f) => `<td>${cell(r[f])}</td>`).join("")}<td class="res">${cell(r.__result)}</td></tr>`).join("")}</tbody></table></div></div>`;
+}
+
 /** Ordena la expresión en varias líneas (CASE, FILTER y argumentos largos). */
 function pretty(text) {
   const t = String(text).replace(/\s+/g, " ").trim();
@@ -159,7 +171,7 @@ export function openExprStudio(o) {
   const fields = o.fields || [];
   const funcs = isText ? TEXT_FUNCS : isMeasure ? MEAS_FUNCS : DIM_FUNCS;
   const kindLabel = isMeasure ? "medida" : "dimensión";
-  const title = isText ? (o.title || "Expresión de texto") : isMaster ? `${item ? "Editar" : "Nueva"} ${kindLabel} maestra` : `Expresión de la ${kindLabel}`;
+  const title = (!isText && o.title) ? o.title : isText ? (o.title || "Expresión de texto") : isMaster ? `${item ? "Editar" : "Nueva"} ${kindLabel} maestra` : `Expresión de la ${kindLabel}`;
   let format = item?.format || o.format || null;
 
   // Ejemplos con los campos reales del modelo.
@@ -203,7 +215,7 @@ export function openExprStudio(o) {
     <div class="xs">
       <header class="xs-head">
         <span class="xs-badge ${isText ? "t" : isMeasure ? "m" : "d"}">${isText ? "Aa" : isMeasure ? "Σ" : "≡"}</span>
-        <div class="xs-ttl"><h3>${esc(title)} <span class="xs-lang" title="Lenguaje de la expresión">${isText ? "Texto" : "SQL"}</span></h3><small>${isText ? "Devuelve un texto. Une literales entre comillas simples y resultados con &amp;, p. ej. 'Ventas ' &amp; Num(Sum(campo), '#.##0'). El tipo de letra, tamaño y color se cambian en Aspecto → Estilos." : isMeasure ? "Agrega valores (SUM, COUNT, AVG, MIN, MAX, COUNT DISTINCT) y combínalos: porcentajes, tasas, FILTER (WHERE …)." : "Un campo o una expresión por fila (CASE WHEN, ||, YEAR…)."}</small></div>
+        <div class="xs-ttl"><h3>${esc(title)} <span class="xs-lang" title="Lenguaje de la expresión">${isText ? "Texto" : "SQL"}</span></h3><small>${isText ? "Devuelve un texto. Une literales entre comillas simples y resultados con &amp;, p. ej. 'Ventas ' &amp; Num(Sum(campo), '#.##0'). El tipo de letra, tamaño y color se cambian en Aspecto → Estilos." : isMeasure ? "Agrega valores (SUM, COUNT, AVG, MIN, MAX, COUNT DISTINCT) y combínalos: porcentajes, tasas, FILTER (WHERE …)." : (o.subtitle || "Un campo o una expresión por fila (CASE WHEN, ||, YEAR…).")}</small></div>
         <button class="ho-x" data-close aria-label="Cerrar">✕</button>
       </header>
       <div class="xs-body">
@@ -217,8 +229,8 @@ export function openExprStudio(o) {
             <span>Número: <code>Num(Sum(x), '#.##0')</code></span>
             <span>Fecha: <code>Date(Max(f), 'DD/MM/YYYY')</code></span>
             <span>Condición: <code>If(Sum(x)&gt;0, 'Sí', 'No')</code></span></div>` : `<div class="xs-type" id="xsType"></div>
-          <div class="xs-fmt"><span class="xs-tlbl">Formato</span><div id="xsFmt"></div></div>`}
-          ${isMaster && item ? `<div class="xs-gov" id="xsGov"></div>` : ""}
+          ${o.noFormat ? "" : `<div class="xs-fmt"><span class="xs-tlbl">Formato</span><div id="xsFmt"></div></div>`}`}
+          ${isMaster && item && !o.noGov ? `<div class="xs-gov" id="xsGov"></div>` : ""}
           <div class="xs-tip">
             <b>Atajos</b>
             <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> probar</span>
@@ -260,7 +272,7 @@ export function openExprStudio(o) {
       </div>
       <footer class="xs-foot">
         ${isMaster && item ? `<button class="ho-btn danger" id="xsDel">Eliminar</button>` : ""}
-        <span class="xs-msg" id="xsMsg">${isMaster && item ? "Si cambias la definición, se actualizan todos los gráficos que la usan." : ""}</span>
+        <span class="xs-msg" id="xsMsg">${isMaster && item ? (o.footNote ?? "Si cambias la definición, se actualizan todos los gráficos que la usan.") : ""}</span>
         <button class="ho-btn" data-close>Cancelar</button>
         <button class="ho-btn primary" id="xsOk">${isMaster ? (item ? "Guardar" : "Crear") : "Aplicar"}</button>
       </footer>
@@ -271,7 +283,7 @@ export function openExprStudio(o) {
   let tab = "campos";
 
   // Formato al lado del editor (la vista previa usa el último resultado probado).
-  const fmtPanel = isText ? { setSample() {} } : mountFormatPanel($("#xsFmt"), { kind: o.kind, value: format, onChange: (f) => { format = f; } });
+  const fmtPanel = (isText || o.noFormat) ? { setSample() {} } : mountFormatPanel($("#xsFmt"), { kind: o.kind, value: format, onChange: (f) => { format = f; } });
 
   function paint() {
     const v = ta.value;
@@ -506,7 +518,7 @@ export function openExprStudio(o) {
     }
     try {
       const name = isMaster ? ($("#xsName").value.trim() || "Dimensión calculada") : undefined;
-      const res = await api.parseExpression(o.appId, o.kind, expr, name);
+      const res = o.validate ? await o.validate(expr, name) : await api.parseExpression(o.appId, o.kind, expr, name);
       let extra = "";
       if (isMeasure) {
         if (res.value != null) {
@@ -516,6 +528,8 @@ export function openExprStudio(o) {
         if (res.composite && res.parts?.length) {
           extra += `<div class="xs-vals"><span>${res.parts.length === 1 ? "1 agregación" : `${res.parts.length} agregaciones combinadas`}</span></div>`;
         }
+      } else if (res.calculated && res.preview) {
+        extra = previewHtml(res.preview);
       } else if (res.calculated) {
         extra = `<div class="xs-vals"><span>${res.distinct ?? "?"} valores distintos · ejemplos:</span>${(res.sample || []).map((v) => `<i>${esc(v)}</i>`).join("")}${(res.distinct || 0) > (res.sample || []).length ? "<i>…</i>" : ""}</div>`;
         if (res.sample?.length) fmtPanel.setSample(res.sample[0]);
@@ -559,7 +573,7 @@ export function openExprStudio(o) {
     }
   });
   $("#xsDel")?.addEventListener("click", async () => {
-    if (!confirm(`¿Eliminar "${item.name}"? Los gráficos que lo usan mostrarán el elemento como eliminado.`)) return;
+    if (!confirm(o.deleteConfirm || `¿Eliminar "${item.name}"? Los gráficos que lo usan mostrarán el elemento como eliminado.`)) return;
     try { await o.onDelete(); } catch (e) { $("#xsMsg").textContent = e.message; $("#xsMsg").classList.add("err"); }
   });
 

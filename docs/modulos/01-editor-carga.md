@@ -1,33 +1,184 @@
-# Módulo: Editor de carga de datos
+# Módulo: Carga de datos
 
-Edición del **script de carga** y subida de archivos. Equivale al "Editor de carga de datos" de Qlik Sense.
+Edición del **script de carga** y subida de archivos. Equivale al "Editor de carga de datos" de Qlik Sense. En el menú
+de la app se llama **Carga de datos** (antes «Script de datos», y antes «Editor de carga de datos»); la ruta sigue siendo
+`app.html?app=…#editor`.
 
 > **Lenguaje**: el script se escribe en **SQL** (`CREATE TABLE t AS SELECT … FROM ( consulta ) AS origen`, comentarios `--`). La sintaxis anterior (`LOAD … FROM`) sigue funcionando; la etiqueta junto al editor muestra el lenguaje y el botón **Convertir a SQL / a sintaxis anterior** traduce el script (`POST /script/convert`). Detalle en [19 · SQL, formato e IA](./19-sql-formato-ia.md).
 
+> **Solo carga.** Esta pantalla y sus asistentes eligen *qué* traer (hojas, tablas, cantidad de filas, modo de
+> extracción). No transforman: tipos, renombres, limpieza y columnas nuevas serán del item **Preparar datos** (ver
+> «Transformaciones escondidas» abajo).
+
 ## A nivel de usuario
-- Un editor de código (CodeMirror) con el script `LOAD ... FROM [lib://DataFiles/...]` de la app.
-- Panel derecho "Añadir datos": subir Excel/CSV (arrastrar o seleccionar), incluir script, y **Conexiones de datos** (crear/usar conexiones reales).
+- Un editor de código (CodeMirror) con el script de la app, dividido en **secciones** (pestañas `-- #pestaña Nombre`).
+- Panel "Fuentes": subir Excel/CSV (arrastrar o seleccionar), incluir script, y **Conexiones de datos** (crear/usar conexiones reales).
 - Botones: **Cargar datos** (ejecuta el script y reconstruye el modelo, mostrando el progreso en un modal), **Ver vista previa**, **Guardar script**, **Historial**, **Depurar**.
-- Al cargar un archivo, su tabla queda disponible y el script auto-generado se actualiza.
+- **Cada tabla cargada queda en su propia sección**, con el nombre de la hoja (libro de Excel) o de la tabla (conexión),
+  añadida al final del script. Las secciones existentes no se tocan; si la tabla ya tiene un bloque de carga en alguna
+  sección se pregunta: reemplazar solo ese bloque, añadir otra sección igualmente o no tocar el script. Se guarda una
+  versión nueva en el historial.
 - El **asistente "estrellita"** aquí es un *ingeniero de datos*: propone el modelo (estrella/copo/araña), llaves y script.
 
+### Libro de Excel: ventana «Seleccionar datos» con todas las hojas
+Al subir un `.xlsx`, `.xlsm`, `.xlsb` o `.xls` se abre una ventana con **todas las hojas del libro**:
+
+| Columna | Qué es |
+|---|---|
+| Casilla | Marca la hoja para cargarla (por defecto la primera; «Todas» / «Ninguna»). |
+| Hoja, Filas, Columnas | Nombre y tamaño. En `.xlsx`/`.xlsm` es la dimensión que declara Excel (`≈`, puede contar filas vacías al final y la fila de encabezados); en `.xls` se cuentan las filas con datos; en `.xlsb` sale «—». |
+| Nombre de la tabla | Por defecto `libro_hoja` (o el nombre del archivo si el libro tiene una sola hoja). Si ya existe en la app o se repite, se marca en rojo y «Confirmar carga» queda deshabilitado con el motivo. |
+| Fila de encabezados | Por hoja, como en Qlik. Vacía = primera fila con datos. También se elige con clic en una fila de la vista previa. |
+
+Debajo, la **vista previa** (30 filas con su número de fila) de la hoja enfocada (clic en su fila). **Confirmar carga**
+crea una tabla por hoja marcada y una sección de script por hoja. Una hoja que falla (vacía, por ejemplo) no impide las
+demás: el mensaje dice cuál no se cargó y el libro queda 30 minutos en el servidor para reintentar.
+
+### Conexiones (Athena, JDBC, S3): asistente «Seleccionar datos»
+El asistente muestra solo la interfaz de carga: base de datos (Athena), lista de tablas **con casilla** (se pueden marcar
+varias; «Todas las visibles» / «Ninguna»), **Extracción** (Parcial, Muestra aleatoria, Todo; en Athena también Big data y
+Consulta directa) con su cantidad de filas, consulta SQL propia opcional y una **vista previa mínima** (clic en el nombre de
+una tabla o «Validar extracción»: 50 filas reales, sin editar). **Confirmar carga** trae cada tabla marcada con el mismo
+modo (una detrás de otra; big data en segundo plano) y deja una sección de script por tabla. Una consulta SQL propia es
+una sola tabla.
+
 ## A nivel visual
-- Layout de 3 zonas: editor (centro), panel "Añadir datos" (derecha), bandeja inferior con "Vista previa / Resultado".
-- **Modal de progreso de carga**: ventana emergente que muestra los pasos del motor y, si hay error, lo destaca dentro del modal.
-- Estilos en `frontend/css/editor.css`. Acento azul de marca.
+- Layout: editor (centro) con pestañas de secciones encima, cajón «Fuentes», bandeja inferior con "Vista previa / Resultado".
+- **Modal de progreso de carga**: pasos del motor, tarjetas por tabla y, si hay error, el detalle dentro del modal.
+- Ventana de hojas: `q-modal` (`frontend/css/model.css`, clases `xl-pick*`, `xl-sheets*`). Asistente de conexiones:
+  `frontend/css/editor.css` (`ed-ds-*`, casillas `ed-ds-pick`).
+
+## Subida de archivos: formatos, límites y memoria
+
+**Formatos** (los mismos en Tablas y campos → Agregar datos, Carga de datos → Seleccionar datos, «De archivo a tablero»,
+cápsulas y el MCP; regla común en `frontend/js/upload-file.js`):
+
+| Formato | Lectura | Límite |
+|---|---|---|
+| `.xlsx`, `.xlsm` | Apache POI en modo SAX (`XSSFReader`) sobre el archivo en disco, fila a fila | 1 GB |
+| `.xlsb` (Excel binario) | POI `XSSFBReader` + `XSSFBSheetHandler`, registro a registro | 1 GB |
+| `.xls` (Excel 97-2003, máx. 65.536 filas) | POI HSSF (este formato binario no se puede leer por partes) | 50 MB |
+| `.csv`, `.tsv`, `.txt` | Commons CSV en streaming; separador detectado (`,` `;` tabulador `|`), UTF-8 | 1 GB |
+
+- **Macros**: las de un `.xlsm`/`.xlsb` **nunca se ejecutan**. Solo se lee el XML (o los registros binarios) de la hoja
+  elegida, los textos compartidos y los estilos; el `vbaProject.bin` no se abre. Las fórmulas entregan su último valor
+  calculado (el que guardó Excel).
+- El formato se detecta por el contenido, no por la extensión: un `.xls` que en realidad es `.xlsx`, uno protegido con
+  contraseña o una página HTML renombrada dan un mensaje claro.
+- Valores: números sin formato de visualización (moneda, %), fechas en ISO (`2024-01-31`, `2024-01-31 08:30:00`), errores
+  de Excel (`#N/A`, `#DIV/0!`) vacíos, encabezados vacíos → `Campo N`, repetidos → `Nombre_2`.
+- Lo que **sí** ocupa memoria: la tabla de textos compartidos del libro (`ReadOnlySharedStringsTable`), que POI carga
+  entera. Un libro con millones de textos distintos puede quedarse sin memoria; el error lo dice y sugiere CSV.
+
+**Límite de 1 GB por archivo**, en tres capas: el navegador avisa antes de subir (`checkDataFile`), Spring lo impone
+(`spring.servlet.multipart.max-file-size: 1GB`, `max-request-size: 1040MB`; al pasarse responde 413 con mensaje en
+español, `config/UploadLimitAdvice`) y `TableIngest.check` lo vuelve a validar. No hay nginx ni proxy delante: Docker
+publica directamente el 8080 de Tomcat (`docker-compose.yml`). Si se pone un proxy delante (nginx, ALB), debe permitir
+cuerpos de 1 GB (`client_max_body_size 1040m;`) y un tiempo de espera de varios minutos. Las cápsulas siguen en 50 MB
+porque guardan la tabla entera en memoria.
+
+**Sin saturar el servidor** (`engine/TableIngest.java`):
+1. Tomcat escribe la subida directo a disco (`file-size-threshold: 0`, carpeta `{data-dir}/_uploads`), nunca en RAM.
+2. Las filas se escriben a un CSV temporal a medida que se leen.
+3. Hasta 6 millones de celdas (filas × columnas, `DATASENSE_UPLOAD_BIG_CELLS`) la tabla queda como tabla normal. Más
+   grande, DuckDB convierte el CSV a Parquet y queda como **tabla grande** (`{tabla}.big/`, igual que las cargas big data
+   de Athena): los gráficos, KPI y filtros se calculan sobre todas las filas en disco y en memoria solo vive una muestra de
+   20.000 filas. El umbral se evalúa **por hoja**: en un libro, cada hoja elegida decide por sí sola.
+4. Una sola conversión a la vez en todo el servidor (`DATASENSE_UPLOAD_CONCURRENT`, por defecto 1); las demás esperan en
+   cola. Varias hojas de un libro se convierten una detrás de otra. Antes de empezar se comprueba que haya en disco al
+   menos 3 veces el tamaño del archivo.
+5. Los temporales se borran al terminar; un libro subido para elegir hojas vence a los 30 minutos; al arrancar se vacía
+   `_uploads`.
+6. Contar filas y columnas de cada hoja no lee los datos: en `.xlsx`/`.xlsm` solo se lee la etiqueta `<dimension>` del
+   inicio del XML de cada hoja (`ExcelStream.sheetInfo`).
+
+**Espacio de cada app**: `GET /apps/{appId}/storage` → `{bytes, upload_limit_bytes, tables:[{id, name, kind, bytes}]}`.
+La tarjeta **Espacio en disco** de Tablas y campos lo muestra. El límite de 1 GB es por archivo, no por app.
+
+### Endpoints
+| Método y ruta | Qué hace |
+|---|---|
+| `POST /apps/{id}/tables/inspect` (multipart `file`) | Sube el libro sin crear tablas. Devuelve `{upload_id, filename, size, sheets, sheet_info:[{name, rows, columns, exact}], sheet, rows:[{row, cells}], max_columns}`. |
+| `POST /apps/{id}/tables/inspect/{uploadId}` `{sheet}` | Vista previa de otra hoja. |
+| `POST /apps/{id}/tables/inspect/{uploadId}/load` `{sheets:[{sheet, header_row?, name?}]}` | **Carga varias hojas**, una tabla por hoja. Devuelve `{tables:[{sheet, table, script}], errors:[{sheet, message}]}`; `script` es el bloque sugerido (`-- #pestaña <hoja>` + `CREATE TABLE … read_file('lib://DataFiles/<tabla>.csv')`). Descarta el libro si todas cargaron. |
+| `DELETE /apps/{id}/tables/inspect/{uploadId}` | Descarta el libro subido. |
+| `POST /apps/{id}/tables` (multipart `file` **o** `upload_id`, `sheet?`, `header_row?`) | Una sola tabla (CSV, o una hoja). |
+
+## Tablas que ya no están en el script (huérfanas)
+Como en Qlik, **ejecutar el script reconstruye el modelo desde lo que el script define**. Una tabla del modelo cuyo bloque se
+borró del script (o se vació el script) es **huérfana** y se retira del modelo al ejecutar.
+
+- **Qué cuenta como «el script la produce»**: `OrphanTables.produced(script)` pasa el script a la sintaxis interna
+  (`ScriptSql.toNative`) y toma cada cabecera `[tabla]:` y cada `LOAD … FROM [archivo]` sin etiqueta (Excel, CSV, conexión,
+  big data `-- #bigdata` y consulta directa `-- #directquery` producen la misma cabecera). Si el script tiene sentencias
+  pero no se reconoce ninguna tabla, no se retira nada.
+- **Solo lo que el script manejaba**: una tabla es huérfana si el script guardado no la produce **y** alguna versión
+  guardada del script sí la producía (`script_versions`; el primer guardado registra como v1 el script auto-generado). Una
+  tabla subida desde Tablas y campos sin tocar el script nunca se retira sola. Nunca se tocan tablas de otras apps.
+- **Cuándo**: `POST /script/run` no recarga las huérfanas y, al final, las retira solo si la carga terminó sin
+  `ADVERTENCIA` y sin cargas big data en curso. El resultado trae `retired:[…]` y el log la línea «Tablas retiradas porque
+  ya no están en el script: X, Y (respaldo en …)». Si no se retiran, el log explica por qué.
+- **Qué se retira**: la fila de `tables` y sus `columns`, `calculated_fields`, `field_overrides` (preparación de campos),
+  `table_sources`, `associations` de la tabla, notas de tabla y de columna, y del documento del Modelado sus relaciones,
+  enlaces y posición (`DataModelService.forgetTables`).
+- **Respaldo recuperable**: antes de borrar nada, `OrphanTables.backup` crea
+  `{data-dir}/backups/tablas-retiradas/{appId}/{fecha}_{tabla}_{tableId}/` (en Docker: `backend-springboot/data/backups/…`)
+  con `manifest.json` (todas las filas de la base anteriores) y **mueve** ahí los archivos de datos (`{id}.csv`,
+  `{id}.big/`, `{id}.direct/`), comprobando que llegaron. Si el respaldo falla, la tabla no se retira y el log lo dice.
+  Para restaurar a mano: devolver los archivos a `{data-dir}/tables/{appId}/`, reinsertar las filas del manifiesto y
+  recuperar la sección en el historial de versiones del script. Los respaldos no se borran solos.
+- **Avisos en la interfaz**: al eliminar una pestaña que carga tablas, la ventana dice cuáles se retirarán; la ventana
+  **Guardar script** lista las tablas que el texto ya no produce; **Ejecutar script** pide confirmar («Se retirarán tablas
+  del modelo») cuando hay huérfanas, y el modal de progreso y el historial de ejecuciones dicen cuáles se retiraron. En
+  **Tablas y campos** un aviso amarillo lista las huérfanas con el botón **Retirar del modelo** (ventana `q-modal`).
+- Endpoints: `GET /apps/{id}/script/orphans` → `{orphans:[{id,name}], count}`; `POST /apps/{id}/script/orphans/retire`
+  `{tables?}` → `{retired, errors, backup_dir, message}`. MCP: `list_orphan_tables`, `retire_orphan_tables`.
+
+## Pestañas = secciones (por qué se duplicaban)
+El editor guarda el script entero en `full` y CodeMirror solo muestra el tramo de la pestaña activa (`showSection`,
+`loadFull`, `getCode` recompone). Antes, el editor era un único texto y las pestañas solo movían el cursor; además, al
+cargar una hoja con el script aún **auto-generado**, el editor releía `GET /script`, que el servidor genera desde las
+tablas del modelo y ya incluía la tabla recién subida dentro de la primera pestaña: por eso la nueva pestaña mostraba
+todo el script y la siguiente carga «ya existía» (misma sección repetida hasta pulsar F5). Ahora `syncFromServer` solo
+parte del servidor cuando hay un script guardado por alguien, y cada carga añade una sección al final con
+`insertAtCursor(…, {atEnd:true})`, sin tocar las demás. El MCP `load_workbook_sheets` lee el script **antes** de cargar
+las hojas por la misma razón.
+
+## Transformaciones escondidas (para «Preparar datos»)
+El asistente de conexiones (`frontend/js/data-selector.js`) **conserva** todo el código de transformación, pero no se
+muestra: la constante `TRANSFORM_UI = false` al inicio de `openDataSelector` esconde las pestañas *Transformar*, *Ver
+script* y *Editar script*, el campo *Tabla destino*, el botón *Insertar script* y la cabecera editable de la vista previa
+(incluir/renombrar/tipo por columna), y hace que la carga no envíe `params.transform`. Lo que debe moverse a
+«Preparar datos»: `st.tf` y `colSpec`, `stepsList`, `drawTransform`, la rama transformable de `drawPreview` (`outMap`),
+`retransform`/`changed` (`POST /connections/{id}/transform`), `drawScript`, `drawEdit`, `applyEditedScript`
+(`parseLoadScript`), y las constantes `TYPES`, `TEXT_OPS`, `NULL_OPS`, `FUNCS`. El backend no cambió: `params.transform`
+sigue aceptándose en `POST /connections/{id}/load` y en la recarga del script. Al moverlas, borrar la bandera y las ramas
+`if (!TRANSFORM_UI)`.
 
 ## A nivel de desarrollo
-- Frontend: `frontend/js/app-editor.js`. Funciones clave: `getCode()/setCode()`, `saveScript()` (`PUT /script`), `runNow()` (`POST /script/run` + modal de progreso), `doUpload()` (`POST /tables`, multipart), `renderConnections()`.
+- Frontend: `frontend/js/app-editor.js`.
+  - `doUpload()` → `loadDataFile()` de `upload-file.js` (valida, abre `openWorkbookPicker` para libros y llama
+    `POST /tables/inspect/{id}/load`) → `addSections()`.
+  - `addSections(entries)`: una sección por tabla al final del script (`insertAtCursor(…, {atEnd:true})` + `planInsertion`,
+    que solo inserta), nombre de pestaña único (`Hoja (2)` si se repite), `askExisting()` si la tabla ya tiene bloque
+    (`findTableBlock` en todo el script), y una versión con `PUT /script`.
+  - Conexiones: `openDataSelector` → `loadMany` → `doLoadConnections(conn, paramsList)` → `loadOneTable` (normal/directa)
+    o `bigLoadOne` (big data por segmentos) por tabla → `addSections`.
+  - Otros: `getCode()/setCode()`, `saveScript()` (`PUT /script`), `runNow()` (`POST /script/run`), `renderConnections()`.
 - Backend:
   - `ScriptController` — `GET/PUT /script`, `POST /script/run`. Genera el script por defecto desde las tablas y refleja los field-overrides (alias `AS`, omite ocultos).
-  - `DataController` — `POST /tables` (sube y perfila con `Profiler`), sirve tablas.
-  - `TableStore` — materializa/lee los CSV; `TableReader` lee Excel (POI) y CSV.
-- El asistente usa `aiModelar(appId, {pregunta, contexto})`; el contexto se arma de `listTables`.
+  - `DataController` — `POST /tables`, `/tables/inspect`, `/tables/inspect/{id}/load` (`loadSheets`, `sheetScript`), `GET /storage`.
+  - `TableIngest` — subida a disco, cola de conversión, paso a tabla grande; `ExcelStream` lee Excel en streaming
+    (SAX/XSSFB/HSSF) y `sheetInfo` da filas y columnas por hoja; `TableReader` lee CSV/TXT/TSV y normaliza encabezados.
+  - `TableStore` — materializa/lee los CSV; `BigTables.ingestCsv` convierte a Parquet las tablas grandes.
+- MCP: `inspect_workbook` (lista las hojas con filas y columnas) y `load_workbook_sheets` (carga las hojas elegidas y
+  añade una sección de script por hoja). Ver [10 · MCP](./10-mcp.md).
 
 ## Archivos
-`frontend/js/app-editor.js`, `frontend/css/editor.css`,
-`backend: web/ScriptController.java`, `web/DataController.java`,
-`engine/Profiler.java`, `engine/TableReader.java`, `engine/TableStore.java`.
+`frontend/js/app-editor.js`, `frontend/js/data-selector.js`, `frontend/js/upload-file.js`, `frontend/css/editor.css`,
+`frontend/css/model.css`, `backend: web/ScriptController.java`, `web/DataController.java`,
+`engine/Profiler.java`, `engine/TableReader.java`, `engine/ExcelStream.java`, `engine/TableIngest.java`, `engine/TableStore.java`,
+`config/UploadLimitAdvice.java`.
 
 
 ## Herramientas de la barra (actualización)

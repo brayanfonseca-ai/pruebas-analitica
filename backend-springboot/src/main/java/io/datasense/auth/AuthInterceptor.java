@@ -59,6 +59,9 @@ public class AuthInterceptor implements HandlerInterceptor {
         // Disparador webhook de una automatización: lo autentica su token secreto en la URL (flw_…).
         if (path.startsWith("/hooks/flows/flw_") && ("POST".equals(method) || "GET".equals(method))) return true;
 
+        // Agente del gateway de datos (red del cliente): lo autentica su propio token (gwt_…) en GatewayAgentController.
+        if (path.startsWith("/gateway-agent/") && "POST".equals(method)) return true;
+
         String token = bearer(req);
         if (token != null && token.startsWith("dse_")) return embedRequest(req, res, method, path, token);
         Optional<UserRecord> found = auth.validate(token);

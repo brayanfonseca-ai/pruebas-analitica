@@ -11,6 +11,10 @@ import io.datasense.repo.AppRepository;
 import io.datasense.repo.FieldOverrideRepository;
 import io.datasense.repo.Ids;
 import io.datasense.repo.LogicalModelRepository;
+import io.datasense.repo.MasterItemRepository;
+import io.datasense.auth.AccessService;
+import io.datasense.auth.UserRecord;
+import jakarta.servlet.http.HttpServletRequest;
 import io.datasense.repo.TableRepository;
 
 import org.springframework.http.HttpStatus;
@@ -51,10 +55,15 @@ public class LogicalModelController {
     private final LogicalModelRepository models;
     private final LogicalModelService service;
     private final ObjectMapper mapper;
+    private final MasterItemRepository masters;
+    private final HierarchySupport hierarchies;
 
     public LogicalModelController(AppRepository apps, TableRepository tables, TableStore store,
                                   FieldOverrideRepository fieldOverrides, LogicalModelRepository models,
-                                  LogicalModelService service, ObjectMapper mapper) {
+                                  LogicalModelService service, ObjectMapper mapper,
+                                  MasterItemRepository masters, HierarchySupport hierarchies) {
+        this.masters = masters;
+        this.hierarchies = hierarchies;
         this.apps = apps;
         this.tables = tables;
         this.store = store;
@@ -92,11 +101,61 @@ public class LogicalModelController {
 
     /** Documento efectivo: default regenerado, mezclado con lo guardado si existe. */
     private Map<String, Object> effectiveDoc(String appId) {
-        Map<String, Object> base = service.generateDefault(loadFields(appId));
+        List<FieldInput> fields = loadFields(appId);
+        Map<String, Object> base = service.generateDefault(fields);
         Optional<String> saved = models.getDocJson(appId);
-        if (saved.isEmpty()) return base;
-        Map<String, Object> savedDoc = parseDoc(saved.get());
-        return service.merge(base, savedDoc);
+        Map<String, Object> doc = base;
+        List<Map<String, Object>> legacy = new ArrayList<>();
+        if (saved.isPresent()) {
+            Map<String, Object> savedDoc = parseDoc(saved.get());
+            legacy = migrateLegacyHierarchies(appId, savedDoc, fields);
+            doc = service.merge(base, savedDoc);
+        }
+        doc.put("hierarchies", hierarchyList(appId, legacy));
+        return doc;
+    }
+
+    /** Las jerarquías de la capa de negocio SON las dimensiones maestras jerárquicas (un único almacén), más las heredadas sin migrar. */
+    private List<Map<String, Object>> hierarchyList(String appId, List<Map<String, Object>> legacy) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> m : masters.list(appId, "dimension"))
+            if (HierarchySupport.isHierarchy(m)) out.add(HierarchySupport.toLogical(m));
+        out.addAll(legacy);
+        return out;
+    }
+
+    /**
+     * Antes las jerarquías vivían solo dentro del documento del modelo lógico y nadie las leía. Las que haya guardadas pasan a
+     * dimensiones maestras jerárquicas y se quitan del documento. Devuelve las que no se pudieron migrar (campo que ya no
+     * existe…): se conservan en el documento, marcadas {@code legacy}, para que el usuario las vea y las borre.
+     */
+    private List<Map<String, Object>> migrateLegacyHierarchies(String appId, Map<String, Object> savedDoc, List<FieldInput> fields) {
+        List<Map<String, Object>> old = asList(savedDoc.get("hierarchies"));
+        if (old.isEmpty() || old.stream().allMatch(h -> Boolean.TRUE.equals(h.get("legacy")))) return old;
+        List<Map<String, Object>> kept = new ArrayList<>();
+        for (Map<String, Object> h : old) {
+            if (Boolean.TRUE.equals(h.get("legacy"))) { kept.add(h); continue; }
+            String hn = String.valueOf(h.getOrDefault("name", "Jerarquía"));
+            if (masters.list(appId, "dimension").stream().anyMatch(m -> HierarchySupport.isHierarchy(m) && hn.equalsIgnoreCase(String.valueOf(m.get("name"))))) continue;
+            try {
+                List<String> levels = new ArrayList<>();
+                for (Object l : h.get("levels") instanceof List<?> ls ? ls : List.of()) {
+                    String name = String.valueOf(l);
+                    String real = name;
+                    for (FieldInput f : fields) if (name.equals(f.display) || name.equals(f.field)) { real = f.field; break; }
+                    levels.add(real);
+                }
+                hierarchies.create(appId, String.valueOf(h.getOrDefault("name", "Jerarquía")), null, levels, null);
+            } catch (ResponseStatusException e) {
+                Map<String, Object> k = new LinkedHashMap<>(h);
+                k.put("legacy", true);
+                k.put("error", e.getReason());
+                kept.add(k);
+            }
+        }
+        savedDoc.put("hierarchies", kept);
+        persist(appId, new LinkedHashMap<>(savedDoc));
+        return kept;
     }
 
     private Map<String, Object> withSummary(String appId, Map<String, Object> doc) {
@@ -183,20 +242,42 @@ public class LogicalModelController {
         return removeFromCollection(appId, "packages", id);
     }
 
+    /** Crea una dimensión jerárquica (se guarda como elemento maestro: la misma que se ve en «Elementos maestros»). */
     @PostMapping("/hierarchies")
-    public Map<String, Object> addHierarchy(@PathVariable String appId, @RequestBody Map<String, Object> body) {
-        return mutateCollection(appId, "hierarchies", body, this::validateHierarchy, null);
+    public Map<String, Object> addHierarchy(HttpServletRequest req, @PathVariable String appId, @RequestBody Map<String, Object> body) {
+        requireApp(appId);
+        validateHierarchy(body);
+        hierarchies.create(appId, str(body.get("name")), str(body.get("description")), body.get("levels"), authorName(req));
+        return withSummary(appId, effectiveDoc(appId));
     }
 
     @PutMapping("/hierarchies/{id}")
-    public Map<String, Object> updateHierarchy(@PathVariable String appId, @PathVariable String id,
+    public Map<String, Object> updateHierarchy(HttpServletRequest req, @PathVariable String appId, @PathVariable String id,
                                                @RequestBody Map<String, Object> body) {
-        return mutateCollection(appId, "hierarchies", body, this::validateHierarchy, id);
+        requireApp(appId);
+        validateHierarchy(body);
+        Map<String, Object> m = masters.get(id).filter(x -> appId.equals(x.get("app_id")) && HierarchySupport.isHierarchy(x)).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "Jerarquía no encontrada: " + id));
+        hierarchies.update(appId, (String) m.get("id"), str(body.get("name")), str(body.get("description")), body.get("levels"), authorName(req), null);
+        return withSummary(appId, effectiveDoc(appId));
     }
 
     @DeleteMapping("/hierarchies/{id}")
     public Map<String, Object> deleteHierarchy(@PathVariable String appId, @PathVariable String id) {
-        return removeFromCollection(appId, "hierarchies", id);
+        requireApp(appId);
+        Optional<Map<String, Object>> m = masters.get(id).filter(x -> appId.equals(x.get("app_id")) && HierarchySupport.isHierarchy(x));
+        if (m.isPresent()) {
+            masters.delete(id);
+            return withSummary(appId, effectiveDoc(appId));
+        }
+        return removeFromCollection(appId, "hierarchies", id); // heredada (sin migrar)
+    }
+
+    private static String str(Object o) { return o == null ? null : String.valueOf(o); }
+
+    private static String authorName(HttpServletRequest req) {
+        UserRecord me = AccessService.current(req);
+        return me == null ? null : me.name();
     }
 
     @PostMapping("/behaviors")
@@ -339,7 +420,12 @@ public class LogicalModelController {
 
     private void persist(String appId, Map<String, Object> doc) {
         try {
-            String json = mapper.writeValueAsString(doc);
+            // Las jerarquías viven en los elementos maestros: el documento solo conserva las heredadas sin migrar.
+            Map<String, Object> toStore = new LinkedHashMap<>(doc);
+            List<Map<String, Object>> legacy = new ArrayList<>();
+            for (Map<String, Object> h : asList(doc.get("hierarchies"))) if (Boolean.TRUE.equals(h.get("legacy"))) legacy.add(h);
+            toStore.put("hierarchies", legacy);
+            String json = mapper.writeValueAsString(toStore);
             models.upsert(appId, json, models.isEnabled(appId));
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se pudo serializar el documento.");

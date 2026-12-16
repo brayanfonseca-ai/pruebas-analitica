@@ -62,12 +62,29 @@ public final class QueryEngine {
     public static QueryResult run(Map<String, DataFrame> tables, QuerySpec spec,
                                   Map<String, Map<String, String>> effectiveTypes,
                                   Map<String, Map<String, String>> displays) {
+        return run(tables, spec, effectiveTypes, displays, null);
+    }
+
+    /**
+     * Igual que {@link #run(Map, QuerySpec, Map, Map)} con los enlaces del modelado de datos ({@link DataModel#links}):
+     * relaciones explícitas campo A ↔ campo B, asociaciones por nombre activas y tablas de enlace. {@code links = null}
+     * = solo por nombre de campo (comportamiento clásico).
+     */
+    public static QueryResult run(Map<String, DataFrame> tables, QuerySpec spec,
+                                  Map<String, Map<String, String>> effectiveTypes,
+                                  Map<String, Map<String, String>> displays, List<DataModel.Link> links) {
         List<MeasureSpec> measures = spec.measures() == null ? List.of() : spec.measures();
         if (measures.isEmpty()) return new QueryResult(List.of(), List.of(), null, List.of());
+        // Sin relaciones del Modelado de datos las tablas son independientes (ya no se unen solas por el nombre del campo).
+        List<DataModel.PairLink> pairs = DataModel.pairs(links != null ? links : List.of());
+
+        // Una dimensión de otra tabla sin camino de relaciones hasta la medida no se puede cruzar: aviso claro.
+        QueryResult unrelated = unrelated(tables, spec, measures, pairs);
+        if (unrelated != null) return unrelated;
 
         // Modelo asociativo: una selección en un campo de otra tabla (p. ej. categoria de productos)
-        // restringe también las filas de las tablas enlazadas por su campo común (producto_id).
-        tables = associate(tables, spec.selections());
+        // restringe también las filas de las tablas enlazadas (por la relación del modelo).
+        tables = associate(tables, spec.selections(), pairs);
 
         // Tabla base: la de la primera medida (o la de la dimensión si existe).
         MeasureSpec m0 = measures.get(0);
@@ -78,9 +95,10 @@ public final class QueryEngine {
         boolean sameTable = measures.stream().allMatch(m -> java.util.Objects.equals(m.table(), m0.table()));
 
         // --- Dos dimensiones en una sola consulta (tabla dinámica, cuadrícula, Sankey) ---
+        String base = tables.containsKey(m0.table()) ? m0.table() : spec.dimension() == null ? null : spec.dimension().table();
         if (spec.dimension() != null && spec.dimension2() != null && sameTable) {
-            DataFrame f = withDim(tables, df, spec.dimension(), spec.selections());
-            if (f != null) f = withDim(tables, f, spec.dimension2(), spec.selections());
+            DataFrame f = withDim(tables, df, base, spec.dimension(), spec.selections(), pairs);
+            if (f != null) f = withDim(tables, f, base, spec.dimension2(), spec.selections(), pairs);
             if (f == null) return new QueryResult(List.of(), List.of(), null, List.of());
             return aggregateGrid(f, applySelections(f, spec.selections()), spec, measures, effectiveTypes, displays);
         }
@@ -92,8 +110,14 @@ public final class QueryEngine {
         if (multiTable && sameTable) {
             // La dimensión se lleva a cada fila de la tabla de la medida por la clave compartida: la medida se agrega
             // sobre filas reales (sum/avg/count exactos, y las compuestas no aditivas como un % también).
-            DataFrame mapped = withDim(tables, df, spec.dimension(), spec.selections());
+            DataFrame mapped = withDim(tables, df, base, spec.dimension(), spec.selections(), pairs);
             if (mapped != null) return aggregateDim(mapped, applySelections(mapped, spec.selections()), spec, measures, effectiveTypes, displays);
+        }
+        if (spec.dimension() != null && !sameTable && spec.dimension2() == null) {
+            // Medidas de varias tablas: cada una se agrega sobre sus propias filas con la dimensión llevada por el
+            // camino de relaciones; luego se alinean por etiqueta (sin duplicar filas por el fan-out).
+            QueryResult per = perMeasure(tables, spec, measures, pairs, effectiveTypes, displays);
+            if (per != null) return per;
         }
         if (multiTable) {
             DataFrame joined = AssociativeJoin.join(tables, spec);
@@ -109,7 +133,12 @@ public final class QueryEngine {
         if (spec.dimension() == null) {
             int[] all = rowsOf(keep);
             List<Double> vals = new ArrayList<>();
-            for (MeasureSpec m : measures) vals.add(aggregate(df, all, m, effectiveTypes));
+            for (MeasureSpec m : measures) {
+                // Cada medida sobre las filas (ya asociadas) de SU tabla.
+                DataFrame mt = tables.get(m.table());
+                if (mt == null || mt == df) vals.add(aggregate(df, all, m, effectiveTypes));
+                else vals.add(aggregate(mt, rowsOf(applySelections(mt, spec.selections())), m, effectiveTypes));
+            }
             // value = primera medida (contrato del KPI del frontend)
             return new QueryResult(List.of(), vals, vals.get(0), List.of());
         }
@@ -364,18 +393,27 @@ public final class QueryEngine {
      */
     public static DistributionResult distribution(Map<String, DataFrame> tables, QuerySpec spec,
                                                   Map<String, Map<String, String>> effectiveTypes) {
+        return distribution(tables, spec, effectiveTypes, null);
+    }
+
+    /** {@link #distribution(Map, QuerySpec, Map)} con los enlaces del modelado de datos (null = por nombre). */
+    public static DistributionResult distribution(Map<String, DataFrame> tables, QuerySpec spec,
+                                                  Map<String, Map<String, String>> effectiveTypes, List<DataModel.Link> links) {
         if (spec.dimension() == null) throw new IllegalArgumentException("Falta la dimensión (el grupo).");
         if (spec.measures() == null || spec.measures().isEmpty()) throw new IllegalArgumentException("Falta la medida.");
         MeasureSpec m = spec.measures().get(0);
-        tables = associate(tables, spec.selections());
+        List<DataModel.PairLink> pairs = DataModel.pairs(links != null ? links : List.of());
+        if (tables.containsKey(spec.dimension().table()) && !connected(pairs, m.table(), spec.dimension().table()))
+            throw new IllegalArgumentException(UNRELATED_MSG);
+        tables = associate(tables, spec.selections(), pairs);
         DataFrame df = tables.get(m.table());
         if (df == null) throw new IllegalArgumentException("La tabla de la medida no existe: " + m.table());
-        DataFrame f = withDim(tables, df, spec.dimension(), spec.selections());
+        DataFrame f = withDim(tables, df, m.table(), spec.dimension(), spec.selections(), pairs);
         if (f == null) throw new IllegalArgumentException("No se pudo llevar la dimensión «" + spec.dimension().field()
                 + "» a la tabla de la medida (sin campo en común).");
         FieldRef detail = spec.detail();
         if (detail != null && detail.field() != null && !detail.field().isBlank()) {
-            f = withDim(tables, f, detail, spec.selections());
+            f = withDim(tables, f, m.table(), detail, spec.selections(), pairs);
             if (f == null) throw new IllegalArgumentException("No se pudo llevar el detalle «" + detail.field() + "» a la tabla de la medida.");
         } else detail = null;
         if (detail == null && m.composite())
@@ -469,9 +507,15 @@ public final class QueryEngine {
      * Devuelve [{value, state}] en orden de aparición (orden de carga).
      */
     public static List<Map<String, Object>> fieldStates(Map<String, DataFrame> tables, String field, Map<String, List<Object>> selections) {
+        return fieldStates(tables, field, selections, null);
+    }
+
+    /** {@link #fieldStates(Map, String, Map)} con los enlaces del modelado de datos (null = por nombre). */
+    public static List<Map<String, Object>> fieldStates(Map<String, DataFrame> tables, String field, Map<String, List<Object>> selections,
+                                                        List<DataModel.Link> links) {
         Map<String, List<Object>> others = new LinkedHashMap<>();
         if (selections != null) selections.forEach((k, v) -> { if (!k.equals(field) && v != null && !v.isEmpty()) others.put(k, v); });
-        Map<String, boolean[]> keep = associateKeep(tables, others);
+        Map<String, boolean[]> keep = associateKeep(tables, others, DataModel.pairs(links != null ? links : List.of()));
         List<Object> own = selections == null ? null : selections.get(field);
         boolean hasOwn = own != null && !own.isEmpty();
         Set<String> chosen = new HashSet<>();
@@ -509,12 +553,104 @@ public final class QueryEngine {
        Modelo asociativo
        ====================================================================== */
 
-    /** Añade a {@code mt} la columna {@code d.field()} tomándola de la tabla de la dimensión por la clave compartida. */
-    private static DataFrame withDim(Map<String, DataFrame> tables, DataFrame mt, FieldRef d, Map<String, List<Object>> selections) {
+    /**
+     * Medidas de tablas distintas con una dimensión: cada medida se agrega sobre las filas de su tabla con la dimensión
+     * llevada por el camino de relaciones del modelo, y los resultados se alinean por etiqueta (orden de aparición).
+     * Una medida sin valor para una etiqueta vale 0. {@code null} si alguna medida no llega a la dimensión.
+     */
+    private static QueryResult perMeasure(Map<String, DataFrame> tables, QuerySpec spec, List<MeasureSpec> measures,
+                                          List<DataModel.PairLink> pairs,
+                                          Map<String, Map<String, String>> effectiveTypes,
+                                          Map<String, Map<String, String>> displays) {
+        LinkedHashMap<Object, Double[]> byLabel = new LinkedHashMap<>();
+        List<String> names = new ArrayList<>();
+        for (int mi = 0; mi < measures.size(); mi++) {
+            MeasureSpec m = measures.get(mi);
+            DataFrame mt = tables.get(m.table());
+            if (mt == null) return null;
+            DataFrame mapped = withDim(tables, mt, m.table(), spec.dimension(), spec.selections(), pairs);
+            if (mapped == null) return null;
+            QueryResult r = aggregateDim(mapped, applySelections(mapped, spec.selections()), spec, List.of(m), effectiveTypes, displays);
+            if (r.series().isEmpty()) return null;
+            names.add(r.series().get(0).label());
+            for (int i = 0; i < r.labels().size(); i++) {
+                Double[] row = byLabel.computeIfAbsent(r.labels().get(i), k -> new Double[measures.size()]);
+                row[mi] = r.series().get(0).values().get(i);
+            }
+        }
+        List<Object> labels = new ArrayList<>(byLabel.keySet());
+        List<SeriesOut> series = new ArrayList<>();
+        for (int mi = 0; mi < measures.size(); mi++) {
+            List<Double> vals = new ArrayList<>(labels.size());
+            for (Double[] row : byLabel.values()) vals.add(row[mi] == null ? 0.0 : row[mi]);
+            series.add(new SeriesOut(names.get(mi), vals));
+        }
+        return new QueryResult(labels, series.get(0).values(), null, series);
+    }
+
+    /**
+     * Añade a {@code mt} (filas de la tabla {@code mtName}) la columna {@code d.field()} tomándola de la tabla de la
+     * dimensión por el camino de relaciones del modelo (clave compartida, relación explícita o tabla de enlace).
+     */
+    private static DataFrame withDim(Map<String, DataFrame> tables, DataFrame mt, String mtName, FieldRef d,
+                                     Map<String, List<Object>> selections, List<DataModel.PairLink> pairs) {
         if (mt.indexOf(d.field()) >= 0) return mt; // ya está (misma tabla o dimensión calculada)
         DataFrame dim = d.table() == null ? null : tables.get(d.table());
         if (dim == null || dim == mt) return null;
-        return withDimFromKey(dim, mt, d.field(), selections);
+        if (pairs == null || mtName == null) return withDimFromKey(dim, mt, d.field(), selections);
+        List<DataModel.Step> path = DataModel.path(pairs, mtName, d.table());
+        if (path == null || path.isEmpty()) return null;
+        return withDimByPath(tables, mt, path, d.field(), selections);
+    }
+
+    /**
+     * Lleva la etiqueta {@code dimField} desde la última tabla del camino hasta {@code mt}: en cada salto se construye
+     * clave → etiqueta con los campos de la relación (la primera pareja gana, como con la clave compartida). Las filas
+     * de {@code mt} sin pareja quedan fuera.
+     */
+    private static DataFrame withDimByPath(Map<String, DataFrame> tables, DataFrame mt, List<DataModel.Step> path,
+                                           String dimField, Map<String, List<Object>> selections) {
+        DataModel.Step last = path.get(path.size() - 1);
+        DataFrame dim = tables.get(last.to());
+        int dd = dim.indexOf(dimField);
+        int[] dk = DataModel.indexes(dim, last.toFields());
+        if (dd < 0 || dk == null) return null;
+        boolean[] dkeep = applySelections(dim, selections);
+        Map<String, String> label = new HashMap<>();
+        for (int r = 0; r < dim.rowCount(); r++) {
+            if (!dkeep[r]) continue;
+            List<String> row = dim.rows().get(r);
+            label.putIfAbsent(DataModel.key(row, dk), cell(row, dd));
+        }
+        for (int s = path.size() - 2; s >= 0; s--) {
+            DataModel.Step step = path.get(s), next = path.get(s + 1);
+            DataFrame t = tables.get(step.to());
+            int[] in = DataModel.indexes(t, next.fromFields()), outIdx = DataModel.indexes(t, step.toFields());
+            if (in == null || outIdx == null) return null;
+            boolean[] tkeep = applySelections(t, selections);
+            Map<String, String> nl = new HashMap<>();
+            for (int r = 0; r < t.rowCount(); r++) {
+                if (!tkeep[r]) continue;
+                List<String> row = t.rows().get(r);
+                String k = DataModel.key(row, in);
+                if (label.containsKey(k)) nl.putIfAbsent(DataModel.key(row, outIdx), label.get(k));
+            }
+            label = nl;
+        }
+        int[] mk = DataModel.indexes(mt, path.get(0).fromFields());
+        if (mk == null) return null;
+        List<String> cols = new ArrayList<>(mt.columns());
+        cols.add(dimField);
+        List<List<String>> rows = new ArrayList<>();
+        for (List<String> row : mt.rows()) {
+            String k = DataModel.key(row, mk);
+            if (!label.containsKey(k)) continue;
+            List<String> nr = new ArrayList<>(row);
+            while (nr.size() < mt.columns().size()) nr.add(null);
+            nr.add(label.get(k));
+            rows.add(nr);
+        }
+        return new DataFrame(cols, rows);
     }
 
     /**
@@ -560,9 +696,39 @@ public final class QueryEngine {
      * de sus propios campos y con los valores de clave que sobreviven en las tablas enlazadas,
      * hasta que ya no cambia nada. Sin selecciones, o con una sola tabla, devuelve el mismo mapa.
      */
+    /** Aviso de un gráfico que cruza tablas sin relación en el modelo. */
+    public static final String UNRELATED_MSG = "Estas tablas no están relacionadas: relaciónalas en Modelado de datos.";
+
+    /** ¿Hay un camino de relaciones entre las dos tablas? (la misma tabla siempre). */
+    static boolean connected(List<DataModel.PairLink> pairs, String a, String b) {
+        return java.util.Objects.equals(a, b) || DataModel.path(pairs, a, b) != null;
+    }
+
+    /**
+     * Resultado vacío con aviso si la dimensión (o la segunda) vive en una tabla sin camino de relaciones hasta la tabla
+     * de alguna medida; null si todo está relacionado.
+     */
+    static QueryResult unrelated(Map<String, DataFrame> tables, QuerySpec spec, List<MeasureSpec> measures, List<DataModel.PairLink> pairs) {
+        if (tables == null) return null;
+        List<String> dims = new ArrayList<>();
+        if (spec.dimension() != null && tables.containsKey(spec.dimension().table())) dims.add(spec.dimension().table());
+        if (spec.dimension2() != null && tables.containsKey(spec.dimension2().table())) dims.add(spec.dimension2().table());
+        Set<String> bad = new java.util.LinkedHashSet<>();
+        for (String d : dims) for (MeasureSpec m : measures)
+            if (tables.containsKey(m.table()) && !connected(pairs, m.table(), d)) { bad.add(m.table()); bad.add(d); }
+        if (bad.isEmpty()) return null;
+        return new QueryResult(List.of(), List.of(), null, List.of(), null, null, null,
+                Map.of("code", "unrelated_tables", "message", UNRELATED_MSG, "tables", new ArrayList<>(bad)));
+    }
+
     static Map<String, DataFrame> associate(Map<String, DataFrame> tables, Map<String, List<Object>> selections) {
+        return associate(tables, selections, tables == null ? List.of() : DataModel.pairs(DataModel.byName(tables)));
+    }
+
+    static Map<String, DataFrame> associate(Map<String, DataFrame> tables, Map<String, List<Object>> selections,
+                                            List<DataModel.PairLink> pairs) {
         if (tables == null || tables.size() < 2 || selections == null || selections.isEmpty()) return tables;
-        Map<String, boolean[]> keep = associateKeep(tables, selections);
+        Map<String, boolean[]> keep = associateKeep(tables, selections, pairs);
         Map<String, DataFrame> out = new LinkedHashMap<>();
         for (Map.Entry<String, DataFrame> e : tables.entrySet()) {
             DataFrame df = e.getValue();
@@ -576,33 +742,65 @@ public final class QueryEngine {
 
     /** Filas vivas de cada tabla tras las selecciones y su propagación por los campos comunes (punto fijo). */
     static Map<String, boolean[]> associateKeep(Map<String, DataFrame> tables, Map<String, List<Object>> selections) {
+        return associateKeep(tables, selections, DataModel.pairs(DataModel.byName(tables)));
+    }
+
+    /**
+     * Filas vivas de cada tabla tras las selecciones y su propagación por los enlaces del modelo (punto fijo). Cada par
+     * de tablas se enlaza por la combinación de TODOS sus campos de enlace (clave compuesta / sintética), aunque los
+     * campos se llamen distinto en cada lado.
+     */
+    static Map<String, boolean[]> associateKeep(Map<String, DataFrame> tables, Map<String, List<Object>> selections,
+                                                List<DataModel.PairLink> pairs) {
         List<String> names = new ArrayList<>(tables.keySet());
         Map<String, boolean[]> keep = new LinkedHashMap<>();
         for (String n : names) keep.put(n, applySelections(tables.get(n), selections));
         if (names.size() < 2 || selections == null || selections.isEmpty()) return keep;
-        // Enlaces (tabla a, columna ia) <-> (tabla b, columna ib), calculados una vez.
+        // Enlaces dirigidos (tabla a, columnas ia) -> (tabla b, columnas ib), en los dos sentidos.
         List<Object[]> links = new ArrayList<>();
-        for (String a : names) for (String b : names) {
-            if (a.equals(b)) continue;
-            DataFrame da = tables.get(a), db = tables.get(b);
-            for (String key : da.columns()) {
-                int ib = db.indexOf(key);
-                if (ib >= 0) links.add(new Object[]{a, da.indexOf(key), b, ib});
-            }
+        for (DataModel.PairLink p : pairs) {
+            DataFrame da = tables.get(p.a()), db = tables.get(p.b());
+            if (da == null || db == null) continue;
+            int[] ia = DataModel.indexes(da, p.af()), ib = DataModel.indexes(db, p.bf());
+            if (ia == null || ib == null) continue;
+            links.add(new Object[]{p.a(), ia, p.b(), ib});
+            links.add(new Object[]{p.b(), ib, p.a(), ia});
         }
-        boolean changed = true;
-        for (int pass = 0; changed && pass < 2 * names.size() + 2; pass++) {
-            changed = false;
-            for (Object[] l : links) {
-                String a = (String) l[0], b = (String) l[2];
-                int ia = (int) l[1], ib = (int) l[3];
-                DataFrame da = tables.get(a), db = tables.get(b);
-                boolean[] ka = keep.get(a), kb = keep.get(b);
-                Set<String> alive = new HashSet<>();
-                for (int r = 0; r < da.rowCount(); r++) if (ka[r]) alive.add(String.valueOf(cell(da.rows().get(r), ia)));
-                for (int r = 0; r < db.rowCount(); r++) {
-                    if (kb[r] && !alive.contains(String.valueOf(cell(db.rows().get(r), ib)))) { kb[r] = false; changed = true; }
+        // Propagación como en Qlik: cada tabla con selecciones propias empuja su restricción hacia fuera, por el grafo de
+        // enlaces y sin volver atrás (recorrido en anchura, cada tabla se alcanza una sola vez), y la restricción final de
+        // una tabla es la intersección de lo que le llega de cada origen. Así una tabla que queda vacía (p. ej. un producto
+        // sin ventas) no vacía a las demás: un presupuesto de ese producto sigue visible.
+        Map<String, boolean[]> own = new LinkedHashMap<>();
+        for (String n : names) own.put(n, keep.get(n).clone());
+        for (String origin : names) {
+            boolean restricted = false;
+            for (boolean k : own.get(origin)) if (!k) { restricted = true; break; }
+            if (!restricted) continue;
+            Map<String, boolean[]> mask = new HashMap<>();
+            mask.put(origin, own.get(origin));
+            java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>(List.of(origin));
+            while (!queue.isEmpty()) {
+                String a = queue.poll();
+                DataFrame da = tables.get(a);
+                boolean[] ka = mask.get(a);
+                for (Object[] l : links) {
+                    if (!a.equals(l[0])) continue;
+                    String b = (String) l[2];
+                    if (mask.containsKey(b)) continue;
+                    int[] ia = (int[]) l[1], ib = (int[]) l[3];
+                    DataFrame db = tables.get(b);
+                    Set<String> alive = new HashSet<>();
+                    for (int r = 0; r < da.rowCount(); r++) if (ka[r]) alive.add(DataModel.key(da.rows().get(r), ia));
+                    boolean[] kb = new boolean[db.rowCount()];
+                    for (int r = 0; r < kb.length; r++) kb[r] = alive.contains(DataModel.key(db.rows().get(r), ib));
+                    mask.put(b, kb);
+                    queue.add(b);
                 }
+            }
+            for (var e : mask.entrySet()) {
+                if (e.getKey().equals(origin)) continue;
+                boolean[] k = keep.get(e.getKey()), m = e.getValue();
+                for (int r = 0; r < k.length; r++) if (!m[r]) k[r] = false;
             }
         }
         return keep;

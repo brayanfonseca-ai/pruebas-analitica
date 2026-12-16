@@ -104,3 +104,49 @@
 /* El antiguo editor QDF de 3 paneles usaba estas clases; algunas vistas aún las
    referencian como botones. Se conservan mínimas. */
 .q-badge-soon { font-size: 10px; border: 1px solid #d5d9de; border-radius: 8px; padding: 0 6px; color: var(--q-muted); margin-left: 6px; }
+
+/* ---- Seleccionar datos de un libro de Excel (upload-file.js): hoja, fila de encabezados y vista previa ---- */
+/* Se abre encima de otras ventanas (p. ej. «Seleccionar archivo» del editor, z-index 4500). */
+.q-modal-backdrop.xl-pick-bd { z-index: 4600; }
+.q-modal.xl-pick { width: min(860px, 100%); }
+.xl-pick-file { margin: 0 0 12px; font-size: 13px; color: var(--q-text); }
+.xl-pick-controls { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
+.xl-pick-controls label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--q-muted); }
+.xl-pick-controls select, .xl-pick-controls input { height: 32px; min-width: 180px; border: 1px solid var(--q-border); border-radius: 6px; padding: 0 8px; font-size: 13px; background: var(--ds-surface, #fff); color: var(--q-text); }
+.xl-pick-controls input { min-width: 0; width: 120px; }
+.xl-pick-hint { font-size: 12px; color: var(--q-muted); margin: 10px 0; }
+.xl-pick-scroll { max-height: 320px; overflow: auto; border: 1px solid var(--q-border); border-radius: 6px; }
+.xl-pick-tbl { border-collapse: collapse; width: 100%; font-size: 12px; }
+.xl-pick-tbl th, .xl-pick-tbl td { padding: 5px 9px; border-bottom: 1px solid var(--q-border); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.xl-pick-tbl th { position: sticky; left: 0; background: var(--ds-surface-2, #f3f5f7); color: var(--q-muted); font-weight: 600; text-align: right; }
+.xl-pick-tbl tr { cursor: pointer; }
+.xl-pick-tbl tr:hover td { background: var(--q-active-bg); }
+.xl-pick-tbl tr.skip td { opacity: .4; }
+.xl-pick-tbl tr.head td { background: var(--q-active-bg); font-weight: 700; box-shadow: inset 0 -2px 0 var(--q-green); }
+.xl-pick-empty { padding: 22px; text-align: center; color: var(--q-muted); font-size: 13px; }
+.xl-pick-err { color: #b54848; font-size: 12.5px; min-height: 1em; margin: 8px 0 0; }
+/* Lista de hojas del libro (casilla, nombre de tabla y fila de encabezados por hoja). */
+.q-modal.xl-pick { width: min(980px, 100%); }
+.xl-sheets-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12.5px; color: var(--q-muted); margin: 0 0 8px; }
+.xl-sheets-all { display: flex; gap: 6px; flex: none; }
+.xl-sheets { max-height: 210px; overflow: auto; border: 1px solid var(--q-border); border-radius: 6px; }
+.xl-sheets-tbl { border-collapse: collapse; width: 100%; font-size: 13px; }
+.xl-sheets-tbl th { position: sticky; top: 0; background: var(--ds-surface-2, #f3f5f7); color: var(--q-muted); font-size: 11.5px; font-weight: 600; text-align: left; padding: 6px 9px; border-bottom: 1px solid var(--q-border); }
+.xl-sheets-tbl td { padding: 5px 9px; border-bottom: 1px solid var(--q-border); vertical-align: middle; }
+.xl-sheets-tbl td.num, .xl-sheets-tbl th:nth-child(3), .xl-sheets-tbl th:nth-child(4) { text-align: right; font-variant-numeric: tabular-nums; }
+.xl-sheets-tbl tbody tr { cursor: pointer; }
+.xl-sheets-tbl tbody tr:hover td { background: var(--q-active-bg); }
+.xl-sheets-tbl tbody tr.focus td { background: var(--q-active-bg); }
+.xl-sheets-tbl tbody tr:not(.on) .xl-sh-name { color: var(--q-muted); }
+.xl-sheets-tbl .xl-sh-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.xl-sheets-tbl .xl-sh-name em { font-weight: 400; color: var(--q-muted); }
+.xl-sheets-tbl input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; }
+.xl-sheets-tbl input.xl-name, .xl-sheets-tbl input.xl-hdr { height: 28px; border: 1px solid var(--q-border); border-radius: 6px; padding: 0 8px; font-size: 13px; background: var(--ds-surface, #fff); color: var(--q-text); }
+.xl-sheets-tbl input.xl-name { width: 100%; min-width: 180px; }
+.xl-sheets-tbl input.xl-hdr { width: 78px; }
+.xl-sheets-tbl input:disabled { opacity: .5; }
+.xl-sheets-tbl input.xl-name.dup { border-color: #b54848; background: #fdf3f3; }
+.xl-prev-head { margin: 14px 0 6px; font-size: 12.5px; color: var(--q-muted); }
+.xl-pick .q-modal-foot { align-items: center; }
+.xl-foot-note { margin-right: auto; font-size: 12.5px; color: var(--q-muted); }
+.xl-foot-note.bad { color: #b54848; }

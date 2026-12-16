@@ -5,22 +5,27 @@ import org.springframework.stereotype.Repository;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Notificaciones (campana). Dos fuentes:
+ * Notificaciones (campana). Una sola fuente: {@code automation_events}, donde cada fila pertenece a una persona
+ * ({@code user_id}) y la escribe {@link ActivityLog} en el momento de la acción o el aviso. La campana de cada
+ * usuario, administrador incluido, muestra únicamente:
  * <ul>
- *   <li><b>Actividad de la plataforma</b> (solo administradores): se DERIVA de lo que ya existe con
- *   {@code created_at} (apps, tablas cargadas, hojas, colecciones, maestros, conexiones, experimentos y ML), así
- *   cualquier creación —UI, API o MCP— aparece sola.</li>
- *   <li><b>Eventos de automatización</b> ({@code automation_events}): alertas disparadas, recargas programadas que
- *   fallan o terminan; cada evento es de un usuario (el dueño de la alerta o de la programación). Cada persona ve
- *   los suyos; el administrador ve todos.</li>
+ *   <li>lo que esa persona hizo (crear una app, hoja, maestro, conexión, colección, cargar datos, publicar, ML);</li>
+ *   <li>lo que le concierne: alertas, recargas, agentes, flujos y cápsulas de los que es dueña, y lo que otra
+ *   persona dirige a ella (espacio o conexión compartidos, cápsula compartida, comentario en su app).</li>
  * </ul>
- * El estado de lectura es por usuario: {@code notification_state} (claves {@code <userId>:read_all_at} /
+ * La actividad de otros nunca entra. No existe vista global de actividad de contenido; si se necesitara, iría
+ * fuera de la campana (módulo de auditoría con permiso {@code audit:view}).
+ *
+ * <p>El estado de lectura es por usuario: {@code notification_state} (claves {@code <userId>:read_all_at} /
  * {@code <userId>:cleared_at}) y {@code notification_reads} ({@code <userId>|<nid>}).
  */
 @Repository
@@ -34,40 +39,12 @@ public class NotificationRepository {
     /** Feed + contadores. */
     public record NotificationFeed(List<NotificationOut> items, int unread, int total) {}
 
-    private static final String FEED = """
-        SELECT 'app:' || id AS nid, 'app' AS kind, name AS title, NULL AS detail,
-               id AS app_id, id AS ref_id, NULL AS extra, created_at FROM apps
-        UNION ALL
-        SELECT 'table:' || t.id, 'table', t.name, a.name, t.app_id, t.id,
-               (SELECT s.connector FROM table_sources s WHERE s.table_id = t.id), t.created_at
-          FROM tables t JOIN apps a ON a.id = t.app_id
-        UNION ALL
-        SELECT 'sheet:' || s.id, 'sheet', s.title, a.name, s.app_id, s.id, NULL, s.created_at
-          FROM app_sheets s JOIN apps a ON a.id = s.app_id
-        UNION ALL
-        SELECT 'collection:' || id, 'collection', name, description, NULL, id, NULL, created_at FROM collections
-        UNION ALL
-        SELECT 'master:' || m.id, 'master', m.name, a.name, m.app_id, m.id, m.kind, m.created_at
-          FROM master_items m JOIN apps a ON a.id = m.app_id
-        UNION ALL
-        SELECT 'connection:' || c.id, 'connection', c.name, COALESCE(u.name, ''), NULL, c.id, c.connector, c.created_at
-          FROM data_connections c LEFT JOIN users u ON u.id = c.owner_id
-        UNION ALL
-        SELECT 'experiment:' || e.id, 'experiment', e.name, a.name, e.app_id, e.id, e.table_ref, e.created_at
-          FROM ml_experiments e JOIN apps a ON a.id = e.app_id
-        UNION ALL
-        SELECT 'run:' || r.id, 'run', COALESCE(NULLIF(r.label, ''), r.algorithm), e.name, e.app_id, e.id,
-               CASE WHEN r.metric_name IS NOT NULL AND r.metric_value IS NOT NULL
-                    THEN r.algorithm || '|' || r.metric_name || '|' || to_char(r.metric_value, 'FM9999999990.0000')
-                    ELSE r.algorithm END,
-               r.created_at
-          FROM ml_runs r JOIN ml_experiments e ON e.id = r.experiment_id
-        """;
-
-    private static final String EVENTS =
-            "SELECT 'evt:' || id AS nid, kind, title, detail, app_id, ref_id, extra, created_at FROM automation_events";
+    /** Días hacia atrás del histórico propio que se atribuye al estrenar el registro de actividad. */
+    private static final int BACKFILL_DAYS = 30;
 
     private final JdbcTemplate jdbc;
+    /** Usuarios cuyo histórico propio ya se atribuyó en este arranque. */
+    private final Set<String> backfilled = ConcurrentHashMap.newKeySet();
 
     public NotificationRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -75,18 +52,12 @@ public class NotificationRepository {
 
     /** Registra un evento de automatización para {@code userId} (aparece en su campana). */
     public void addEvent(String kind, String title, String detail, String appId, String refId, String extra, String userId) {
-        jdbc.update("INSERT INTO automation_events (id, kind, title, detail, app_id, ref_id, extra, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                Ids.newId(), kind, title, detail, appId, refId, extra, userId, Ids.now());
+        ActivityLog.record(jdbc, userId, kind, title, detail, appId, refId, extra);
     }
 
-    private String state(String userId, String key, boolean legacy) {
+    private String state(String userId, String key) {
         List<String> v = jdbc.queryForList("SELECT value FROM notification_state WHERE key = ?", String.class, userId + ":" + key);
-        if (!v.isEmpty()) return v.get(0);
-        if (legacy) {
-            v = jdbc.queryForList("SELECT value FROM notification_state WHERE key = ?", String.class, key);
-            if (!v.isEmpty()) return v.get(0);
-        }
-        return "";
+        return v.isEmpty() ? "" : v.get(0);
     }
 
     private void setState(String userId, String key, String value) {
@@ -95,29 +66,52 @@ public class NotificationRepository {
     }
 
     /**
-     * @param userId     quien consulta
-     * @param admin      ve también la actividad de la plataforma y los eventos de todos
+     * Histórico anterior al registro de actividad: solo donde hay un dueño fiable ({@code owner_id} de apps,
+     * colecciones y conexiones). Hojas, tablas, maestros y ML no guardan autor y no se atribuyen a nadie.
+     * Ids deterministas ({@code bf-...}): es idempotente.
+     */
+    private void backfill(String userId) {
+        if (!backfilled.add(userId)) return;
+        String since = OffsetDateTime.now(ZoneOffset.UTC).minusDays(BACKFILL_DAYS).toString();
+        try {
+            jdbc.update("INSERT INTO automation_events (id, kind, title, detail, app_id, ref_id, extra, user_id, created_at) "
+                    + "SELECT 'bf-app-' || id, 'app', name, NULL, id, id, NULL, owner_id, created_at FROM apps "
+                    + "WHERE owner_id = ? AND created_at > ? AND NOT EXISTS (SELECT 1 FROM automation_events e "
+                    + "WHERE e.user_id = apps.owner_id AND e.ref_id = apps.id AND e.kind IN ('app','publish')) ON CONFLICT DO NOTHING", userId, since);
+            jdbc.update("INSERT INTO automation_events (id, kind, title, detail, app_id, ref_id, extra, user_id, created_at) "
+                    + "SELECT 'bf-collection-' || id, 'collection', name, description, NULL, id, NULL, owner_id, created_at FROM collections "
+                    + "WHERE owner_id = ? AND created_at > ? AND NOT EXISTS (SELECT 1 FROM automation_events e "
+                    + "WHERE e.user_id = collections.owner_id AND e.ref_id = collections.id AND e.kind = 'collection') ON CONFLICT DO NOTHING", userId, since);
+            jdbc.update("INSERT INTO automation_events (id, kind, title, detail, app_id, ref_id, extra, user_id, created_at) "
+                    + "SELECT 'bf-connection-' || id, 'connection', name, NULL, NULL, id, connector, owner_id, created_at FROM data_connections "
+                    + "WHERE owner_id = ? AND created_at > ? AND NOT EXISTS (SELECT 1 FROM automation_events e "
+                    + "WHERE e.user_id = data_connections.owner_id AND e.ref_id = data_connections.id AND e.kind = 'connection') ON CONFLICT DO NOTHING", userId, since);
+        } catch (RuntimeException e) {
+            backfilled.remove(userId);
+        }
+    }
+
+    /**
+     * @param userId     quien consulta (solo ve sus eventos)
      * @param limit      máximo de notificaciones (1..200)
      * @param unreadOnly solo las no leídas
      */
-    public NotificationFeed feed(String userId, boolean admin, int limit, boolean unreadOnly) {
+    public NotificationFeed feed(String userId, int limit, boolean unreadOnly) {
         int lim = Math.max(1, Math.min(200, limit));
-        String cleared = state(userId, "cleared_at", admin);
-        String readAll = state(userId, "read_all_at", admin);
-        String source = admin ? FEED + " UNION ALL " + EVENTS : EVENTS + " WHERE user_id = ?";
-        List<Object> args = new ArrayList<>();
-        if (!admin) args.add(userId);
-        args.add(cleared);
-        List<NotificationOut> all = jdbc.query("SELECT u.* FROM (" + source + ") u WHERE u.created_at > ? ORDER BY u.created_at DESC LIMIT 1000",
+        backfill(userId);
+        String cleared = state(userId, "cleared_at");
+        String readAll = state(userId, "read_all_at");
+        List<NotificationOut> all = jdbc.query(
+                "SELECT 'evt:' || id AS nid, kind, title, detail, app_id, ref_id, extra, created_at FROM automation_events "
+                        + "WHERE user_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 1000",
                 (rs, i) -> new NotificationOut(rs.getString("nid"), rs.getString("kind"), rs.getString("title"), rs.getString("detail"),
                         rs.getString("app_id"), rs.getString("ref_id"), rs.getString("extra"), rs.getString("created_at"),
-                        false, link(rs.getString("kind"), rs.getString("app_id"), rs.getString("ref_id"))), args.toArray());
+                        false, link(rs.getString("kind"), rs.getString("app_id"), rs.getString("ref_id"))), userId, cleared);
 
         Set<String> reads = new HashSet<>();
         String prefix = userId + "|";
-        for (String id : jdbc.queryForList("SELECT id FROM notification_reads", String.class)) {
-            if (id.startsWith(prefix)) reads.add(id.substring(prefix.length()));
-            else if (admin && !id.contains("|")) reads.add(id);   // marcas anteriores al estado por usuario
+        for (String id : jdbc.queryForList("SELECT id FROM notification_reads WHERE id LIKE ?", String.class, prefix + "%")) {
+            reads.add(id.substring(prefix.length()));
         }
         List<NotificationOut> marked = new ArrayList<>();
         int unread = 0;
@@ -142,7 +136,7 @@ public class NotificationRepository {
         jdbc.update("INSERT INTO notification_reads (id, read_at) VALUES (?, ?) ON CONFLICT DO NOTHING", userId + "|" + id, Ids.now());
     }
 
-    /** Oculta del panel todo lo existente (no borra ningún dato de la plataforma). */
+    /** Oculta del panel todo lo existente de esa persona (no borra ningún dato de la plataforma). */
     public void clear(String userId) {
         String now = Ids.now();
         setState(userId, "cleared_at", now);
@@ -158,12 +152,13 @@ public class NotificationRepository {
     static String link(String kind, String appId, String refId) {
         String app = "/pages/app.html?app=" + enc(appId);
         return switch (kind) {
-            case "app" -> app;
+            case "app", "publish", "comment" -> app;
             case "table" -> app + "#datos";
             case "sheet" -> app + "&sheet=" + enc(refId) + "#hoja";
             case "collection" -> "/pages/hub.html?page=colecciones";
             case "master" -> app + "#logico";
-            case "connection" -> "/pages/conexiones.html";
+            case "connection", "share_connection" -> "/pages/conexiones.html";
+            case "share_space" -> "/pages/hub.html?page=espacios";
             case "experiment", "run" -> "/pages/experimento.html?id=" + enc(refId);
             case "alert", "alert_ok", "reload", "reload_fail", "health" -> app + "#automatizar";
             case "insight" -> app + "#insights";

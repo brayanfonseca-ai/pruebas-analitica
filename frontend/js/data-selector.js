@@ -14,6 +14,7 @@
 // recarga del script); aquí solo se edita el spec y se pinta.
 
 import { browseConnection, previewConnection, transformConnection, parseLoadScript } from "./api.js";
+import { connectorTile } from "./connections.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const SQL_CONNECTORS = ["athena", "postgres", "mysql", "mariadb", "sqlserver", "oracle", "redshift", "odbc", "rds"];
@@ -29,6 +30,12 @@ const FUNCS = ["If(cond, a, b)", "IsNull([x])", "Alt([x], 0)", "Round([x], 2)", 
  * @param {object} host {openModal(head, body, foot), closeModal(), insertScript(text, name), load(conn, params), canLoad, label(connector), icon(connector)}
  */
 export function openDataSelector(conn, host) {
+  // CARGA DE DATOS = solo elegir qué traer (base, tablas, cantidad/modo de extracción) y una vista previa mínima.
+  // Todo lo que transforma (tipos, renombrar, limpieza, columnas calculadas, filtro de filas, duplicados, «Pasos
+  // aplicados», Ver/Editar script y el nombre destino) sigue AQUÍ, intacto, pero escondido detrás de TRANSFORM_UI.
+  // El item «Preparar datos» debe MOVER esas funciones (colSpec, stepsList, drawTransform, la cabecera editable de
+  // drawPreview, drawScript/drawEdit/applyEditedScript y el estado st.tf) a su propia pantalla y borrar esta bandera.
+  const TRANSFORM_UI = false;
   const isSql = SQL_CONNECTORS.includes(conn.connector);
   const canBrowse = BROWSABLE.includes(conn.connector);
   const isS3 = conn.connector === "s3";
@@ -38,6 +45,7 @@ export function openDataSelector(conn, host) {
     raw: null, nulls: {}, out: null, warnings: [], tErr: null, script: "", sql: "",
     tf: { columns: [], computed: [], filter: "", distinct: false },
     view: "preview", busy: false, validatedKey: null, editText: null, editErr: null, transformSeq: 0, pending: false,
+    picked: new Set(),     // tablas/archivos marcados para cargar (cada una será una tabla y una sección del script)
   };
   // La última selección de esta conexión se recuerda: al reabrir el asistente la tabla, la extracción y el destino
   // vuelven elegidos y validados, sin tener que buscarlos de nuevo.
@@ -49,17 +57,18 @@ export function openDataSelector(conn, host) {
   try {
     const s = JSON.parse(localStorage.getItem(SEL_KEY) || "null");
     if (s && (s.object || s.useQuery)) {
-      const okMode = isSql && ["partial", "sample", "all", "big", "direct"].includes(s.mode) && (conn.connector === "athena" ? s.mode !== "all" : !["big", "direct"].includes(s.mode));
+      const okMode = isSql && ["partial", "sample", "all", "big", "direct"].includes(s.mode) && (conn.connector === "athena" ? s.mode !== "all" : conn.connector === "sqlserver" ? s.mode !== "direct" : !["big", "direct"].includes(s.mode));
       Object.assign(st, { database: s.database || st.database, object: s.object || "", target: s.target || "", query: s.query || "", useQuery: !!s.useQuery && !!s.query, limit: s.limit || st.limit });
       if (okMode) st.mode = s.mode;
       restored = true;
+      if (st.object) st.picked.add(st.object);       // lo último que se eligió vuelve marcado
     }
   } catch {}
 
   const body = `
     <div class="ed-ds">
       <aside class="ed-ds-nav">
-        <div class="ed-ds-conn"><span class="cn-ic cn-ic-${esc(host.icon(conn.connector))}"></span><div><strong>${esc(conn.name)}</strong>
+        <div class="ed-ds-conn">${connectorTile(conn.connector)}<div><strong>${esc(conn.name)}</strong>
           <em>${esc(host.label(conn.connector))}${conn.app_name ? " · " + esc(conn.app_name) : ""}</em></div></div>
         ${conn.connector === "athena" ? `<label class="ed-field"><span>Base de datos</span><select id="dsDb"><option>${esc(st.database || "Cargando…")}</option></select></label>` : ""}
         ${isS3 ? `<label class="ed-field"><span>Prefijo (carpeta)</span><input id="dsPrefix" placeholder="carpeta/" value="${esc(conn.config?.prefix || "")}" /></label>` : ""}
@@ -69,15 +78,16 @@ export function openDataSelector(conn, host) {
       </aside>
       <section class="ed-ds-main">
         <div class="ed-ds-form2">
-          <label class="ed-field ed-ds-f-obj"><span>${isS3 ? "Archivo" : "Tabla"}</span><input id="dsObject" placeholder="${isS3 ? "carpeta/archivo.csv" : "Selecciona en el explorador o escribe"}" /></label>
+          <label class="ed-field ed-ds-f-obj"><span>${canBrowse ? (isS3 ? "Archivo en vista previa" : "Tabla en vista previa") : (isS3 ? "Archivo" : "Tabla")}</span><input id="dsObject" placeholder="${isS3 ? "carpeta/archivo.csv" : canBrowse ? "Clic en un nombre de la lista" : "Escribe la tabla"}" /></label>
           ${isSql ? `<label class="ed-field"><span>Extracción</span><select id="dsMode">
               ${conn.connector === "athena" ? "" : `<option value="all">Todo (sin límite)</option>`}
               <option value="partial" selected>Parcial (primeras N filas)</option>
               <option value="sample">Muestra aleatoria (N filas)</option>
               ${conn.connector === "athena" ? `<option value="big">Big data: toda la tabla por segmentos (sin límite)</option>
-              <option value="direct">Consulta directa: sin descargar datos (Athena calcula cada gráfico)</option>` : ""}</select></label>
+              <option value="direct">Consulta directa: sin descargar datos (Athena calcula cada gráfico)</option>` : ""}
+              ${conn.connector === "sqlserver" ? `<option value="big">Big data: toda la tabla en segundo plano (sin límite${conn.config?.gatewayId ? ", vía gateway" : ""})</option>` : ""}</select></label>
             <label class="ed-field" id="dsLimitBox"><span>Cantidad de filas</span><input id="dsLimit" type="number" min="1" step="1" value="1000" /></label>` : ""}
-          <label class="ed-field"><span>Tabla destino en el modelo</span><input id="dsTarget" placeholder="(mismo nombre)" /></label>
+          <label class="ed-field" ${TRANSFORM_UI ? "" : "hidden"}><span>Tabla destino en el modelo</span><input id="dsTarget" placeholder="(mismo nombre)" /></label>
         </div>
         <div class="ed-ds-modehelp" id="dsModeHelp" hidden></div>
         ${isSql ? `<details class="ed-ds-sql" id="dsSqlBox"><summary>Consulta SQL propia <em>(opcional: reemplaza la tabla elegida)</em></summary>
@@ -86,7 +96,7 @@ export function openDataSelector(conn, host) {
           <button class="ho-btn" id="dsValidate">Validar extracción</button>
           <span class="ed-ds-status" id="dsStatus" aria-live="polite"></span>
           <span class="ed-ds-spacer"></span>
-          <div class="ed-ds-tabs" role="tablist">
+          <div class="ed-ds-tabs" role="tablist" ${TRANSFORM_UI ? "" : "hidden"}>
             <button class="ed-ds-tab active" data-view="preview" role="tab">Vista previa</button>
             <button class="ed-ds-tab" data-view="transform" role="tab">Transformar <span class="ed-ds-count" id="dsSteps"></span></button>
             <button class="ed-ds-tab" data-view="script" role="tab">Ver script</button>
@@ -98,8 +108,8 @@ export function openDataSelector(conn, host) {
     </div>`;
   const foot = `<span class="ed-ds-foot-info" id="dsFootInfo"></span>
     <button class="ho-btn" data-close>Cancelar</button>
-    <button class="ho-btn" id="dsInsert" disabled>Insertar script</button>
-    ${host.canLoad ? `<button class="ho-btn primary" id="dsLoad" disabled>Cargar datos</button>` : ""}`;
+    <button class="ho-btn" id="dsInsert" disabled ${TRANSFORM_UI ? "" : "hidden"}>Insertar script</button>
+    ${host.canLoad ? `<button class="ho-btn primary" id="dsLoad" disabled>Confirmar carga</button>` : ""}`;
   const m = host.openModal(`<h3>Seleccionar datos · ${esc(conn.name)}</h3>`, body, foot);
   m.querySelector(".ed-modal").classList.add("ed-ds-modal");
   const q = (s) => m.querySelector(s);
@@ -153,9 +163,14 @@ export function openDataSelector(conn, host) {
     const f = (q("#dsFilter")?.value || "").toLowerCase();
     const items = st.items.filter((it) => !f || it.name.toLowerCase().includes(f));
     if (!st.items.length) { box.innerHTML = `<p class="ed-muted">No hay objetos disponibles.</p>`; return; }
-    box.innerHTML = items.slice(0, 400).map((it) => `
-      <button type="button" class="ed-ds-item ${it.name === st.object ? "active" : ""}" data-obj="${esc(it.name)}" role="option" aria-selected="${it.name === st.object}">
-        <span class="ed-ds-item-n">${esc(it.name)}</span><span class="ed-ds-item-m">${it.columns ? `${it.columns.length} campos` : esc(it.type || "")}</span></button>`).join("")
+    // Cada fila: casilla (marca la tabla para cargarla) + nombre (clic = vista previa de esa tabla).
+    box.innerHTML = `<div class="ed-ds-pickbar"><span>${st.picked.size ? `${st.picked.size} marcada${st.picked.size === 1 ? "" : "s"}` : "Marca las que quieras cargar"}</span>
+        <span><button type="button" class="ed-ds-link" data-pick="all">Todas las visibles</button><button type="button" class="ed-ds-link" data-pick="none">Ninguna</button></span></div>`
+      + items.slice(0, 400).map((it) => `
+      <div class="ed-ds-item ${it.name === st.object ? "active" : ""} ${st.picked.has(it.name) ? "picked" : ""}" role="option" aria-selected="${it.name === st.object}">
+        <input type="checkbox" class="ed-ds-pick" data-pick-obj="${esc(it.name)}" ${st.picked.has(it.name) ? "checked" : ""} aria-label="Cargar ${esc(it.name)}">
+        <button type="button" class="ed-ds-item-btn" data-obj="${esc(it.name)}" title="Ver vista previa de ${esc(it.name)}">
+        <span class="ed-ds-item-n">${esc(it.name)}</span><span class="ed-ds-item-m">${it.columns ? `${it.columns.length} campos` : esc(it.type || "")}</span></button></div>`).join("")
       + (items.length > 400 ? `<p class="ed-muted">Mostrando 400 de ${items.length}; filtra para acotar.</p>` : "") + (!items.length ? `<p class="ed-muted">Sin coincidencias.</p>` : "");
     box.querySelectorAll("[data-obj]").forEach((b) => b.addEventListener("click", () => {
       st.object = b.dataset.obj; q("#dsObject").value = st.object;
@@ -163,6 +178,33 @@ export function openDataSelector(conn, host) {
       st.tf = { columns: [], computed: [], filter: "", distinct: false };
       drawList(); validate();
     }));
+    box.querySelectorAll("[data-pick-obj]").forEach((cb) => cb.addEventListener("change", () => {
+      if (cb.checked) st.picked.add(cb.dataset.pickObj); else st.picked.delete(cb.dataset.pickObj);
+      drawList(); updateButtons();
+      if (cb.checked && !st.object) box.querySelector(`[data-obj="${CSS.escape(cb.dataset.pickObj)}"]`)?.click();
+    }));
+    box.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", () => {
+      if (b.dataset.pick === "all") items.slice(0, 400).forEach((it) => st.picked.add(it.name)); else st.picked.clear();
+      drawList(); updateButtons();
+    }));
+  }
+  /** Tablas que se cargarán: una consulta SQL propia es una sola; si no, las marcadas (o la que se escribió a mano). */
+  function chosenObjects() {
+    if (st.useQuery && st.query.trim()) return [null];
+    if (canBrowse) return [...st.picked];            // con explorador: solo lo que se marcó
+    return st.object ? [st.object] : [];             // sin explorador: la tabla escrita a mano
+  }
+  /** Parámetros de extracción de cada tabla elegida: mismo modo y cantidad para todas, sin transformaciones. */
+  function paramsList() {
+    const base = params({ withTransform: TRANSFORM_UI });
+    return chosenObjects().map((obj) => {
+      if (obj === null) return base;
+      const p = { ...base };
+      delete p.query; delete p.key; delete p.table;
+      if (isS3) p.key = obj; else p.table = obj;
+      if (chosenObjects().length > 1) delete p.tableName;
+      return p;
+    });
   }
   async function browse(extra = {}) {
     const box = q("#dsList");
@@ -209,7 +251,19 @@ export function openDataSelector(conn, host) {
   function updateButtons() {
     const ok = !!st.validatedKey && st.validatedKey === sourceKey() && !st.tErr && !st.pending && !st.busy;
     q("#dsInsert").disabled = !ok;
-    if (q("#dsLoad")) q("#dsLoad").disabled = !ok;
+    // Confirmar carga: basta con tener tablas marcadas (o una consulta); la vista previa es opcional.
+    const nTables = chosenObjects().length;
+    if (q("#dsLoad")) {
+      q("#dsLoad").disabled = TRANSFORM_UI ? !ok : (!nTables || st.busy);
+      q("#dsLoad").textContent = nTables > 1 ? `Confirmar carga (${nTables} tablas)` : "Confirmar carga";
+    }
+    if (!TRANSFORM_UI) {
+      const info = q("#dsFootInfo");
+      const modeTxt = !isSql ? "" : st.mode === "direct" ? "consulta directa (solo el esquema)" : st.mode === "big" ? "big data (toda la tabla por segmentos)"
+        : st.mode === "all" ? "todas las filas" : `${st.mode === "sample" ? "muestra de " : "primeras "}${Number(st.limit).toLocaleString("es-CO")} filas`;
+      info.textContent = nTables ? `Se cargará${nTables > 1 ? `n ${nTables} tablas` : ": 1 tabla"}${modeTxt ? ` · ${modeTxt}` : ""} · una sección de script por tabla` : "Marca una o más tablas para cargarlas.";
+      return;
+    }
     const steps = stepsList().length;
     q("#dsSteps").textContent = steps ? String(steps) : "";
     const info = q("#dsFootInfo");
@@ -241,7 +295,8 @@ export function openDataSelector(conn, host) {
       // de la carga completa (sin LIMIT, marcado #bigdata); la tabla entera se carga después por segmentos.
       const r = await previewConnection(conn.id, p);
       if (!r.ok) {
-        setStatus("La extracción falló.", "err");
+        // El motivo va en el estado: draw() (en finally) vuelve a pintar el área de trabajo y lo borraría.
+        setStatus(`La extracción falló: ${r.message || "sin detalle"}`, "err");
         work.innerHTML = `<p class="ed-ds-err">${esc(r.message)}</p>`;
         st.raw = null; st.out = null;
         return;
@@ -260,7 +315,7 @@ export function openDataSelector(conn, host) {
       // Si había transformaciones, la respuesta ya las trae aplicadas.
       if (tfActive() && !p.transform) await retransform();
     } catch (e) {
-      setStatus("La extracción falló.", "err");
+      setStatus(`La extracción falló: ${e.message}`, "err");
       work.innerHTML = `<p class="ed-ds-err">${esc(e.message)}</p>`;
     } finally { st.busy = false; q("#dsValidate").disabled = false; updateButtons(); draw(); }
   }
@@ -290,7 +345,7 @@ export function openDataSelector(conn, host) {
       if (seq !== st.transformSeq) return;
       applyResult(r);
       if (st.tErr) setStatus(st.tErr, "err");
-      else if (st.validatedKey === sourceKey()) setStatus(st.warnings.length ? st.warnings.join(" · ") : "Transformaciones aplicadas a la muestra.", st.warnings.length ? "warn" : "ok");
+      else if (st.validatedKey === sourceKey()) setStatus(st.warnings.length ? st.warnings.join(" · ") : TRANSFORM_UI ? "Transformaciones aplicadas a la muestra." : "Muestra lista: así llegan los datos de la fuente.", st.warnings.length ? "warn" : "ok");
     } catch (e) { st.tErr = e.message; setStatus(e.message, "err"); }
     st.pending = false;
     draw(); updateButtons();
@@ -319,7 +374,9 @@ export function openDataSelector(conn, host) {
     m.querySelectorAll(".ed-ds-tab").forEach((b) => b.classList.toggle("active", b.dataset.view === st.view));
     if (st.busy) return;
     if (!st.raw && st.view !== "edit") {
-      work.innerHTML = `<p class="ed-muted ed-ds-hint">Elige una tabla y pulsa <strong>Validar extracción</strong>: se trae una muestra real (50 filas) sin cargarla. Luego podrás quitar columnas, renombrarlas, cambiar tipos, limpiar nulos y crear columnas calculadas.</p>`;
+      work.innerHTML = TRANSFORM_UI
+        ? `<p class="ed-muted ed-ds-hint">Elige una tabla y pulsa <strong>Validar extracción</strong>: se trae una muestra real (50 filas) sin cargarla. Luego podrás quitar columnas, renombrarlas, cambiar tipos, limpiar nulos y crear columnas calculadas.</p>`
+        : `<p class="ed-muted ed-ds-hint">Marca con la casilla las tablas que quieres cargar, elige cuántas filas traer y pulsa <strong>Confirmar carga</strong>. Haz clic en el nombre de una tabla (o en <strong>Validar extracción</strong>) para ver una muestra real de 50 filas sin cargarla. Cada tabla queda en su propia sección del script de carga.</p>`;
       return;
     }
     if (st.view === "preview") drawPreview();
@@ -334,7 +391,18 @@ export function openDataSelector(conn, host) {
     return st.out.columns.map((name, i) => (i < inc.length ? { kind: "src", spec: inc[i] } : { kind: "comp", comp: st.tf.computed[i - inc.length], index: i - inc.length }));
   }
 
+  /** Vista previa mínima de la carga: las filas tal como vienen de la fuente, sin editar nada. */
+  function drawPlainPreview() {
+    const cols = st.raw.columns, rows = st.raw.rows;
+    work.innerHTML = `
+      ${st.warnings.length ? `<div class="ed-ds-banner warn">${st.warnings.map(esc).join(" · ")}</div>` : ""}
+      <div class="ed-ds-grid2"><table class="ho-table ed-ds-table"><thead><tr>${cols.map((c) => `<th><div class="ed-ds-th"><span class="ed-ds-th-cname">${esc(c)}</span></div></th>`).join("")}</tr></thead>
+        <tbody>${rows.map((r) => `<tr>${r.map((v) => `<td class="${v == null || v === "" ? "nul" : ""}">${v == null ? "∅" : esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      <div class="ed-ds-gridfoot">Vista previa de «${esc(st.useQuery ? "consulta SQL" : st.object)}»: ${rows.length} filas de muestra · ${cols.length} columnas</div>`;
+  }
+
   function drawPreview() {
+    if (!TRANSFORM_UI) { drawPlainPreview(); return; }
     const map = outMap();
     const excluded = st.tf.columns.filter((c) => !c.include);
     work.innerHTML = `
@@ -466,7 +534,7 @@ export function openDataSelector(conn, host) {
 
   function drawScript() {
     work.innerHTML = `
-      <div class="ed-ds-scriptbar"><span class="ed-muted">Script que se añadirá a Script de datos. Lo genera el asistente; para modificarlo a mano usa <strong>Editar script</strong>.</span>
+      <div class="ed-ds-scriptbar"><span class="ed-muted">Script que se añadirá a Carga de datos. Lo genera el asistente; para modificarlo a mano usa <strong>Editar script</strong>.</span>
         <span class="ed-ds-spacer"></span><button class="ho-btn" id="dsCopy">Copiar</button><button class="ho-btn" id="dsToEdit">Editar script</button></div>
       <pre class="ed-ds-code big">${esc(st.script || "// Valida la extracción para generar el script.")}</pre>`;
     q("#dsCopy").addEventListener("click", async () => { try { await navigator.clipboard.writeText(st.script); setStatus("Script copiado.", "ok"); } catch { setStatus("No se pudo copiar.", "err"); } });
@@ -542,9 +610,18 @@ export function openDataSelector(conn, host) {
     host.insertScript(st.script, name);
   });
   q("#dsLoad")?.addEventListener("click", () => {
+    if (!TRANSFORM_UI) {
+      const list = paramsList();
+      if (!list.length) return;
+      saveSel();
+      host.closeModal();
+      if (host.loadMany) host.loadMany(conn, list); else list.forEach((p) => host.load(conn, p));
+      return;
+    }
     const p = params();
     host.closeModal();
     host.load(conn, p);
   });
+  updateButtons();
   draw();
 }

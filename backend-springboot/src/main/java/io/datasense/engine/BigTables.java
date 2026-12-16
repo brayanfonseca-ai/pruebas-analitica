@@ -131,6 +131,21 @@ public class BigTables {
         }
     }
 
+    /**
+     * Convierte un CSV grande (el que escribe {@link TableIngest} al leer un Excel) en un segmento Parquet dentro de
+     * {@code dir} y devuelve su resumen. DuckDB lee el CSV y escribe el Parquet en streaming (sin cargarlo en memoria)
+     * y detecta el tipo de cada columna revisando todas las filas.
+     */
+    public Summary ingestCsv(Path csv, Path dir) throws SQLException, IOException {
+        Files.createDirectories(dir);
+        String out = dir.resolve("segmento-00000.parquet").toString();
+        try (Connection c = connection(); Statement st = c.createStatement()) {
+            st.execute("COPY (SELECT * FROM read_csv('" + sqlStr(csv.toString()) + "', header=true, sample_size=-1)) TO '"
+                    + sqlStr(out) + "' (FORMAT PARQUET, COMPRESSION ZSTD)");
+        }
+        return summarize(dir);
+    }
+
     /** Tipo lógico del motor (number/date/text) a partir del tipo de DuckDB. */
     static String logicalType(String duck) {
         String t = duck == null ? "" : duck.toUpperCase();

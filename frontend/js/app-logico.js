@@ -7,6 +7,7 @@
 // datos reales + mezcla lo guardado; PUT/sub-recursos persisten). Azul #0f2a52.
 
 import * as api from "./api.js";
+import { openHierarchyEditor } from "./hierarchy-editor.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -25,6 +26,7 @@ const ICON = {
   trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg>`,
   close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
   plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  edit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z"/></svg>`,
 };
 
 const CLASS = {
@@ -198,62 +200,54 @@ export async function render(mount, ctx) {
   /* ---------------- Jerarquías ---------------- */
   function renderJerarquias() {
     const hs = doc.hierarchies || [];
-    const dimFields = (doc.fields || []).filter((f) => f.classification === "dimension");
+    const dimFields = (doc.fields || []).filter((f) => f.classification === "dimension" || f.classification === "date");
     wrap.innerHTML = `
       <div class="lm-section-head">
-        <h3>Jerarquías</h3>
+        <h3>Dimensiones jerárquicas</h3>
         <button class="lm-btn-primary" id="lmAddH" ${dimFields.length < 2 ? "disabled title='Requiere al menos 2 dimensiones'" : ""}><span class="lm-ic">${ICON.plus}</span>Crear jerarquía</button>
       </div>
       ${hs.length ? `<div class="lm-list">${hs.map((h) => `
-        <div class="lm-item">
+        <div class="lm-item" data-h="${esc(h.id)}">
           <div class="lm-item-main">
             <span class="lm-item-ico">${ICON.hierarchy}</span>
             <div>
-              <strong>${esc(h.name || "Jerarquía")}</strong>
-              <div class="lm-levels">${(h.levels||[]).map((l,idx)=>`${idx?'<span class="lm-arrow">›</span>':''}<span class="lm-level">${esc(l)}</span>`).join("")}</div>
+              <strong>${esc(h.name || "Jerarquía")}</strong>${h.legacy ? `<span class="lm-legacy" title="${esc(h.error || "")}">Sin migrar</span>` : ""}
+              <div class="lm-levels">${(h.levels||[]).map((l,idx)=>`${idx?'<span class="lm-arrow">›</span>':''}<span class="lm-level">${esc(display(l))}</span>`).join("")}</div>
             </div>
           </div>
-          <button class="lm-del" data-del="${esc(h.id)}" title="Eliminar">${ICON.trash}</button>
+          <div class="lm-item-actions">
+            ${h.legacy ? "" : `<button class="lm-ed" data-edit="${esc(h.id)}" title="Editar niveles">${ICON.edit}</button>`}
+            <button class="lm-del" data-del="${esc(h.id)}" title="Eliminar">${ICON.trash}</button>
+          </div>
         </div>`).join("")}</div>`
         : emptyState("hierarchy", "Sin jerarquías", dimFields.length < 2 ? "Necesitas al menos 2 dimensiones para crear una ruta de desglose." : "Crea una ruta para profundizar nivel a nivel (p. ej. Región › Categoría).")}`;
     const addBtn = wrap.querySelector("#lmAddH");
-    if (addBtn) addBtn.addEventListener("click", () => openHierarchyModal(dimFields));
+    if (addBtn) addBtn.addEventListener("click", () => openHierarchyModal(dimFields, null));
+    wrap.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () =>
+      openHierarchyModal(dimFields, hs.find((h) => h.id === b.dataset.edit))));
     wrap.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
       if (!confirm("¿Eliminar esta jerarquía?")) return;
       try { doc = await api.deleteHierarchy(appId, b.dataset.del); renderJerarquias(); } catch (e) { alert(e.message); }
     }));
   }
 
-  function openHierarchyModal(dimFields) {
-    const bd = document.createElement("div");
-    bd.className = "lm-modal-bd";
-    bd.innerHTML = `<div class="lm-modal">
-      <div class="lm-modal-head"><h3>Nueva jerarquía</h3><button class="lm-x">${ICON.close}</button></div>
-      <div class="lm-modal-body">
-        <p class="lm-modal-hint">Selecciona las dimensiones en orden, de lo general a lo específico.</p>
-        <label class="lm-field"><span>Nombre</span><input id="hName" placeholder="Ej: Geografía"></label>
-        <div class="lm-level-pick">${dimFields.map((f) => `<label class="lm-chk"><input type="checkbox" value="${esc(f.display||f.field)}"><span class="lm-pick-num"></span><span class="lm-pick-label">${esc(f.display||f.field)}</span></label>`).join("")}</div>
-      </div>
-      <div class="lm-modal-foot"><button class="lm-btn-ghost" data-c>Cancelar</button><button class="lm-btn-primary" id="hSave">Crear</button></div>
-    </div>`;
-    document.body.appendChild(bd);
-    const order = [];
-    bd.querySelectorAll('.lm-level-pick input').forEach((cb) => cb.addEventListener("change", () => {
-      if (cb.checked) order.push(cb.value); else { const i = order.indexOf(cb.value); if (i>=0) order.splice(i,1); }
-      bd.querySelectorAll('.lm-level-pick label').forEach((lb) => {
-        const v = lb.querySelector("input").value; const pos = order.indexOf(v);
-        lb.querySelector(".lm-pick-num").textContent = pos >= 0 ? `${pos+1}` : "";
-        lb.classList.toggle("picked", pos >= 0);
-      });
-    }));
-    const close = () => bd.remove();
-    bd.querySelector(".lm-x").addEventListener("click", close);
-    bd.querySelector("[data-c]").addEventListener("click", close);
-    bd.addEventListener("mousedown", (e) => { if (e.target === bd) close(); });
-    bd.querySelector("#hSave").addEventListener("click", async () => {
-      const name = bd.querySelector("#hName").value.trim() || "Jerarquía";
-      if (order.length < 2) { alert("Selecciona al menos 2 niveles, en orden."); return; }
-      try { doc = await api.addHierarchy(appId, { name, levels: [...order] }); close(); renderJerarquias(); } catch (e) { alert(e.message); }
+  /** Nombre para mostrar de un campo real (el de los ajustes de campo si lo renombraron). */
+  function display(field) {
+    const f = (doc.fields || []).find((x) => x.field === field);
+    return f ? (f.display || f.field) : field;
+  }
+
+  /** Crear/editar la jerarquía con el editor compartido con «Elementos maestros» (la misma dimensión maestra). */
+  function openHierarchyModal(dimFields, item) {
+    const seen = new Set();
+    const fields = dimFields.filter((f) => !seen.has(f.field) && seen.add(f.field)).map((f) => ({ field: f.field, label: f.display || f.field }));
+    openHierarchyEditor({
+      fields, item,
+      onSave: async ({ name, description, levels }) => {
+        doc = item ? await api.updateHierarchy(appId, item.id, { name, description, levels }) : await api.addHierarchy(appId, { name, description, levels });
+        renderJerarquias();
+      },
+      onDelete: item ? async () => { doc = await api.deleteHierarchy(appId, item.id); renderJerarquias(); } : null,
     });
   }
 

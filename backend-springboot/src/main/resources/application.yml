@@ -1,5 +1,9 @@
 server:
   port: 8080
+  tomcat:
+    # Si una subida supera el límite, Tomcat descarta el resto del cuerpo (hasta este tope) para poder responder 413 con un
+    # mensaje en lugar de cortar la conexión. Es solo lectura de red: no usa memoria ni disco.
+    max-swallow-size: 2000MB
   error:
     # Los 400/404 de los controladores llevan un mensaje legible para el usuario.
     include-message: always
@@ -9,8 +13,15 @@ spring:
     name: datasense-backend
   servlet:
     multipart:
-      max-file-size: 50MB
-      max-request-size: 50MB
+      # Límite de subida: 1 GB por archivo (el mismo valor se valida antes en el navegador y en TableIngest). La
+      # petición admite 16 MB más para los campos del formulario. Tomcat deja siempre la subida en disco (nunca en
+      # memoria: file-size-threshold 0), en {data-dir}/_uploads, y TableIngest la procesa en streaming.
+      max-file-size: 1GB
+      max-request-size: 1040MB
+      file-size-threshold: 0
+      # El cuerpo se lee solo cuando el controlador pide el archivo, es decir, después de comprobar la sesión y los permisos.
+      resolve-lazily: true
+      location: ${DATASENSE_DATA_DIR:./data}/_uploads
 
 datasense:
   # Base de datos PostgreSQL «protheo». El esquema lo crean las migraciones de Prisma (database/);
@@ -36,6 +47,11 @@ datasense:
   big:
     memory-limit: ${DATASENSE_BIG_MEMORY:1GB}
     threads: ${DATASENSE_BIG_THREADS:2}
+  # Carga de archivos (Excel/CSV): una tabla de más de big-cells celdas (filas × columnas) se convierte a Parquet y se
+  # trata como tabla grande; max-concurrent = archivos que se convierten a la vez (los demás esperan en cola).
+  upload:
+    big-cells: ${DATASENSE_UPLOAD_BIG_CELLS:6000000}
+    max-concurrent: ${DATASENSE_UPLOAD_CONCURRENT:1}
 
   # Consulta directa (Athena sin almacenar datos): cada objeto de la hoja ejecuta SQL de agregación en Athena.
   # Caché LRU en memoria, cola por conexión, tiempo máximo y tope de filas para acotar coste y carga del servidor.

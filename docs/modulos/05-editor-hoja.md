@@ -183,3 +183,9 @@ MCP: el formato está descrito en `list_chart_types` → `cuadro_de_mando_props`
 - **Barra de filtros**: el chip y su desplegable muestran la etiqueta de la dimensión maestra que usa el campo (o la etiqueta de la dimensión en la hoja o el nombre visible del campo) en vez del nombre técnico (`fieldLabel` en `app-hoja.js`).
 - **Gráficas personalizadas**: el hipercubo lleva el formato numérico efectivo de cada medida y dimensión (el propio o el de la maestra): `qText` sale formateado y `qNum` conserva el número (`measCell`/`dimCell` en `extension-runtime.js`).
 - **Contenedor de pestañas**: al arrastrar un gráfico del panel sobre el cuerpo de una pestaña se marca el destino («Suelta para añadir … como pestaña nueva») y al soltar se crea una pestaña nueva con ese gráfico.
+
+## Dimensiones jerárquicas y drill-down
+
+- **Crear/editar**: *Elementos maestros → Dimensiones → «+» → Jerárquica* (o el lápiz de una existente). Se eligen los niveles en orden (País › Departamento › Ciudad). La jerarquía aparece con su icono en la lista, en el catálogo de dimensiones de un gráfico y en la Capa de negocio ([06](./06-modelo-logico.md)).
+- **En un gráfico** (barras, líneas, tarta, tabla, combinado y el resto de objetos con dimensión; en el panel de filtrado se muestran todos los niveles): se ve el primer nivel; al hacer clic en un valor se selecciona y el objeto baja al siguiente nivel. Sobre el objeto hay una **ruta de navegación** («Geografía › Colombia › Antioquia › Ciudad»): un clic en el nombre vuelve al primer nivel y un clic en un valor sube a ese punto.
+- **Sin estado propio**: el nivel visible es el primero que no tiene exactamente un valor seleccionado, así que las selecciones aparecen en la barra de filtros, afectan a todos los objetos (modelo asociativo) y quitarlas desde la barra también sube. Implementación: `drillProps`/`drillCrumbs`/`drillUp` en `app-hoja.js`; cada nivel se consulta como un campo normal, con el formato de la maestra.

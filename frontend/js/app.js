@@ -35,9 +35,10 @@ const VIEW_GROUPS = [
   {
     label: "Datos",
     views: [
-      { key: "editor", label: "Script de datos", icon: "script", shortcut: "E", module: "./app-editor.js", perm: "data:import" },
+      { key: "editor", label: "Carga de datos", icon: "script", shortcut: "E", module: "./app-editor.js", perm: "data:import" },
+      { key: "preparar", label: "Preparar datos", icon: "prepare", shortcut: "P", module: "./app-preparar.js", perm: "data:import" },
+      { key: "modelo", label: "Modelado de datos", icon: "model", shortcut: "M", module: "./app-modelo.js", perm: "data:import" },
       { key: "datos", label: "Tablas y campos", icon: "database", shortcut: "D", module: "./app-datos.js", perm: "data:import" },
-      { key: "modelo", label: "Mapa de relaciones", icon: "model", shortcut: "M", module: "./app-modelo.js", perm: "data:import" },
       { key: "logico", label: "Capa de negocio", icon: "box", shortcut: "G", module: "./app-logico.js", perm: "charts:edit" },
     ],
   },

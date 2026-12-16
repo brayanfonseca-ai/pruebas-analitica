@@ -43,7 +43,7 @@ Conectar a fuentes externas y traer datos de verdad. Catálogo amplio de conecto
   - `ConnectionRepository` — enmascara secretos (claves, tokens, contraseñas) en las respuestas.
 - Frontend: `frontend/js/connections.js` (catálogo + `openConnectionWizard`), `frontend/js/conn-hub.js` (desde el hub), métodos en `frontend/js/api.js`.
 
-## Cómo se escribe el Script de datos (como en Qlik Sense)
+## Cómo se escribe la Carga de datos (como en Qlik Sense)
 
 Insertar script y todas las cargas desde el asistente (parcial, muestra, todo, big data, consulta directa) **solo añaden**, nunca reemplazan ni borran texto:
 
@@ -75,7 +75,7 @@ Para tablas de millones de filas que no caben en una carga normal (tope de 200.0
   **«Big data: toda la tabla por segmentos (sin límite)»**. En Athena **no existe la opción «Todo (sin límite)»**:
   Big data ya trae todo. Con Big data el campo *Cantidad de filas* se **oculta** (en Parcial y Muestra sigue visible).
   Al pie se lee «Se cargará: toda la tabla, por segmentos y en segundo plano».
-- **Script de datos**: la sentencia de una carga big data no lleva `LIMIT`. Va precedida de la marca
+- **Carga de datos**: la sentencia de una carga big data no lleva `LIMIT`. Va precedida de la marca
   `-- #bigdata Carga completa por segmentos (sin LIMIT)…`, que es lo que distingue una sentencia big data de un `SELECT`
   normal. Se inserta/actualiza **antes** de mostrar «Tus datos están listos» (sin esperar a reabrir el editor):
   si el script es el auto-generado se refresca entero; si es propio, el bloque de la tabla se añade (o sustituye al
@@ -118,7 +118,7 @@ Para tablas de millones de filas que no caben en una carga normal (tope de 200.0
 - Causas raíz corregidas (script big data): (1) `LoadScripts.mode()` no conocía `big` y lo trataba como `partial` con
   `limit` 1000 (el asistente lo manda siempre), por eso el script auto-generado y «Ver script/Insertar script» traían
   `LIMIT 1000`; ahora `big` es un modo sin límite y `BigLoadService.start` guarda `mode: big` sin `limit`. (2)
-  `doBigLoad` (`app-editor.js`) nunca tocaba el Script de datos (la carga normal sí lo hace con `getScript`), así que
+  `doBigLoad` (`app-editor.js`) nunca tocaba la Carga de datos (la carga normal sí lo hace con `getScript`), así que
   solo aparecía al reabrir el editor; ahora `syncBigScript` lo actualiza al terminar, con o sin la ventana abierta, y
   el trabajo devuelve `script` (la sentencia real). (3) `Extraction.limited` y `POST …/load` rechazan `mode: big` (no
   se puede bajar a memoria por error).
@@ -146,7 +146,8 @@ Uso del disco y de la memoria en producción: [despliegue-produccion.md](../desp
 
 ## Estado honesto de los conectores
 - **Verificados en vivo** (con credenciales del usuario, `us-east-2`): **S3** (carga real de tablas) y **Athena** (consulta real). Conexión de trabajo: **Athena Vigia Analytics PRD** (app *Athena (AWS)*) — catálogo `AwsDataCatalog`, base `vigia_datalake_database_analytics_prd`, workgroup `vigia-data-lake-dl-datalake-workgroup-prd` (su ubicación de resultados en S3 la impone el workgroup; el workgroup `primary` no tiene ubicación configurada). Probado: exploración de 13 bases y 79 tablas, vista previa, carga de `analytics_vehiculos`, recarga desde el script y uso de la conexión desde otra app.
-- **Reales, pendientes de un servidor accesible**: bases de datos JDBC (el intento de conexión es real).
+- **SQL Server**: verificado contra un SQL Server 2022 real en Docker, directo y vía gateway (ver «SQL Server» más abajo).
+- **Reales, pendientes de un servidor accesible**: el resto de bases JDBC (Postgres, MySQL, Oracle…; el intento de conexión es real).
 - **Implementados, pendientes de credenciales/registro de app**: OneDrive, BigQuery, Snowflake, etc. (devuelven error claro, no éxito fingido).
 
 ## Seguridad
@@ -189,3 +190,25 @@ El catálogo (`js/connections.js`) se organiza por proveedor: **AWS**, **Microso
 ### MCP
 `create_connection`, `test_connection`, `update_connection`, `delete_connection`, `get_connection_share_targets`, `share_connection`, `list_all_connections`,
 y para big data `start_big_load`, `get_big_load`, `list_big_loads`, `cancel_big_load`.
+
+
+---
+
+## SQL Server: conexión directa y vía gateway
+
+### Causa del «no conecta» y qué se corrigió
+- PROTHEO en la nube no ve la red interna del cliente: ninguna URL JDBC lo arregla. Para eso existe el **gateway** (abajo).
+- El campo servidor no entendía `SERVIDOR\INSTANCIA`, `SERVIDOR,PUERTO`, `tcp:SERVIDOR` ni `SERVIDOR:PUERTO` (`JdbcExecutor.sqlServerTarget`). Ahora los separa en host, puerto e instancia; lo escrito en los campos Puerto o Instancia manda. Con instancia sin puerto el driver consulta SQL Browser (UDP 1434).
+- La URL JDBC fija `encrypt` (por defecto `true`) y `trustServerCertificate` (por defecto `true`, porque casi todo SQL Server local usa certificado propio), `loginTimeout=8` y `applicationName=PROTHEO`. Ambos se pueden cambiar en el formulario.
+- Autenticación de Windows (`authType: windows`, con `domain`): NTLM en Java con usuario y contraseña. No usa el inicio de sesión del equipo (no hay SSO).
+- Los errores del driver (inglés y crípticos) se traducen en `JdbcExecutor` a mensajes en español con la causa probable: servidor o puerto inalcanzable, inicio de sesión rechazado, base inexistente, TLS o certificado, falla NTLM.
+- Errores no mostrados: en **Seleccionar datos** la vista previa fallida decía solo «La extracción falló.» porque el área de trabajo se repintaba y borraba el motivo. Ahora el estado muestra la causa (`frontend/js/data-selector.js`, `validate()`).
+- Fechas: `Timestamp.toString()` añadía «.0» a las horas exactas (`2024-02-29 08:00:00.0`); `JdbcExecutor.text()` lo quita para que la conexión directa y la del gateway den el mismo texto.
+- Cargas parcial, muestra y todo usan `SELECT TOP n` / `ORDER BY NEWID()`; **Todo** cuenta antes las filas y avisa si pasa de 200.000. **Big data** de SQL Server lee con un cursor a Parquet (`BigLoadService`).
+
+### Vía gateway
+Al elegir **Conectar vía gateway** en el formulario de SQL Server, la conexión guarda `config.gatewayId` y todas las operaciones (probar, explorar, vista previa, cargar, big data) las ejecuta el agente en la red del cliente. La contraseña viaja cifrada con la clave pública del gateway. Guía completa, instalación y seguridad: [27-gateway-datos.md](./27-gateway-datos.md).
+
+### Archivos
+`backend: engine/connect/JdbcExecutor.java`, `web/GlobalConnectionController.java` (valida `gatewayId`), `web/BigLoadService.java`, `gateway/*`; `frontend/js/connections.js` (selector de gateway), `frontend/js/conexiones.js` (pestaña Gateways), `gateway/` (agente).
+MCP: `list_gateways`, `create_gateway`, `rename_gateway`, `test_gateway`, `regenerate_gateway_token`, `revoke_gateway`, `delete_gateway`, `create_gateway_connection`.

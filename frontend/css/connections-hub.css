@@ -58,6 +58,8 @@
 .cn-form-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-size: 0.95rem; }
 .cn-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
 .cn-fields .ed-field { margin: 0; }
+.cn-fields .cn-wide { grid-column: 1 / -1; }
+.cn-code-wrap pre { white-space: pre-wrap; word-break: break-all; padding-right: 96px; }
 .cn-check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; grid-column: 1 / -1; }
 .cn-req { color: #b54848; margin-left: 2px; }
 .cn-help { display: block; font-size: 0.72rem; color: var(--q-muted); margin-top: 3px; }
@@ -65,3 +67,16 @@
 .cn-back:hover { text-decoration: underline; }
 .cn-status { min-height: 1.2em; margin-top: 10px; font-size: 0.85rem; }
 .cn-status.ok { color: var(--ds-accent, #0f2a52); } .cn-status.err { color: #b54848; }
+.cn-fields [aria-invalid="true"] { border-color: #b54848 !important; box-shadow: 0 0 0 2px rgba(181, 72, 72, .15); }
+
+/* Gateways de datos (Conexiones → Gateways) y su selector en el formulario de SQL Server */
+.cn-badge.off { color: #5b6577; background: rgba(120, 130, 150, .14); border-color: rgba(120, 130, 150, .38); }
+html[data-theme="dark"] .cn-badge.off { color: #aab3c5; }
+.gw-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: #8a94a6; }
+.gw-dot.online { background: #1f9d6b; box-shadow: 0 0 0 3px rgba(31, 157, 107, .22); }
+.gw-dot.pending { background: #b8902a; }
+.gw-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin: 0; }
+.gw-meta div { min-width: 0; }
+.gw-meta dt { font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; color: var(--q-muted, #64748b); }
+.gw-meta dd { margin: 2px 0 0; font-size: .84rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gw-card.revoked { opacity: .78; }

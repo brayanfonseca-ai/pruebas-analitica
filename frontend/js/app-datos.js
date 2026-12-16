@@ -8,10 +8,15 @@
 // tablas; compartir más de uno crea una clave sintética que conviene resolver.
 
 import {
-  listTables, uploadTable, deleteTable,
+  listTables, deleteTable,
   recommendAssociations, listAssociations, acceptAssociation, createAssociation, deleteAssociation,
   getModel, getFieldOverrides, putFieldOverrides,
+  listCalculatedFields, previewCalculatedField, createCalculatedField, updateCalculatedField, deleteCalculatedField,
 } from "./api.js";
+import { listOrphanTables, retireOrphanTables } from "./api.js";
+import { openExprStudio } from "./expr-studio.js";
+import { loadDataFile, fmtBytes, DATA_ACCEPT, DATA_FORMATS } from "./upload-file.js";
+import { appStorage } from "./api.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -26,6 +31,7 @@ const ICON = {
   trash: SV(`<path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/>`),
   close: SV(`<path d="M6 6l12 12M18 6 6 18"/>`),
   edit: SV(`<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>`),
+  fx: SV(`<path d="M9 4.5c-2.2 0-2.6 1.6-2.9 3.5L5.2 16c-.3 1.9-.7 3.5-2.9 3.5"/><path d="M3.5 10h6"/><path d="m13 11 7 8M20 11l-7 8"/>`),
   warn: SV(`<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>`),
   link: SV(`<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>`),
   eye: SV(`<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>`),
@@ -58,6 +64,7 @@ export async function render(mount, ctx) {
 
     <div class="dm-wrap">
       <section id="dmTablas">
+        <div id="dmOrphans"></div>
         <div id="dmSummary"></div>
         <div id="tablesBox"><p class="dm-muted">Cargando…</p></div>
       </section>
@@ -83,8 +90,8 @@ export async function render(mount, ctx) {
           <div class="q-dropzone" id="dropzone">
             <svg viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
             <strong>Suelta un archivo aquí o haz clic para elegirlo</strong>
-            <span class="muted">.xlsx, .xls, .csv</span>
-            <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden />
+            <span class="muted">${DATA_FORMATS}</span>
+            <input type="file" id="fileInput" accept="${DATA_ACCEPT}" hidden />
           </div>
           <p class="q-upload-status" id="uploadStatus"></p>
         </div>
@@ -92,15 +99,25 @@ export async function render(mount, ctx) {
           <button class="q-ed-btn ghost" id="uploadCancel">Cerrar</button>
         </div>
       </div>
-    </div>`;
+    </div>
+    <div class="ho-modal-backdrop dm-studio-back" id="dmStudio" hidden></div>`;
 
   let tables = [];
   let model = null;
-  const ui = { view: {} }; // vista por tabla: campos | preview | prep
+  let storage = null; // espacio en disco de la app (GET /storage)
+  let orphans = [];   // tablas del modelo que el script de carga ya no produce
+  const calc = {};   // tableId -> {supported, reason, fields, load_computed, columns} (campos calculados por fila)
+  const ui = { view: {}, open: {} }; // vista por tabla: campos | preview | prep; open: campos calculados desplegados
 
   async function refresh() {
     try { tables = await listTables(ctx.appId); } catch (e) { console.error("listTables", e); tables = tables || []; }
+    await Promise.all(tables.map(async (t) => {
+      try { calc[t.id] = await listCalculatedFields(ctx.appId, t.id); } catch (e) { console.error("listCalculatedFields", e); calc[t.id] = null; }
+    }));
     try { model = await getModel(ctx.appId); } catch (e) { console.error("getModel", e); model = model || { nodes: [], edges: [], warnings: [] }; }
+    try { storage = await appStorage(ctx.appId); } catch (e) { console.error("appStorage", e); storage = null; }
+    try { orphans = (await listOrphanTables(ctx.appId)).orphans || []; } catch (e) { console.error("listOrphanTables", e); orphans = []; }
+    try { renderOrphans(); } catch (e) { console.error("renderOrphans", e); }
     try { renderSummary(); } catch (e) { console.error("renderSummary", e); }
     try { renderTables(); } catch (e) { console.error("renderTables", e); }
     try { renderSynthBanner(); } catch (e) { console.error("renderSynthBanner", e); }
@@ -116,6 +133,57 @@ export async function render(mount, ctx) {
       mount.querySelector("#dmTablas").hidden = isAsoc;
       mount.querySelector("#dmAsoc").hidden = !isAsoc;
     }));
+
+  /* ---------------- Tablas huérfanas: ya no están en la Carga de datos ---------------- */
+  function renderOrphans() {
+    const box = mount.querySelector("#dmOrphans");
+    if (!orphans.length) { box.innerHTML = ""; return; }
+    const names = orphans.map((o) => `«${esc(o.name)}»`).join(", ");
+    box.innerHTML = `<div class="dm-orphans" role="status">
+      <span class="dm-ic">${ICON.warn}</span>
+      <div class="dm-orphans-txt"><strong>${orphans.length === 1 ? "Una tabla ya no está" : `${orphans.length} tablas ya no están`} en la Carga de datos</strong>
+        <span>${names}. ${orphans.length === 1 ? "Se retirará" : "Se retirarán"} del modelo la próxima vez que ejecutes el script de carga.</span></div>
+      ${canImport ? `<button class="dm-btn-ghost danger" id="dmRetire" type="button">Retirar del modelo</button>` : ""}
+      <a class="dm-btn-ghost" href="app.html?app=${encodeURIComponent(ctx.appId)}#editor">Ver la Carga de datos</a>
+    </div>`;
+    box.querySelector("#dmRetire")?.addEventListener("click", async (ev) => {
+      const b = ev.currentTarget;
+      const list = orphans.map((o) => `«${esc(o.name)}»`).join(", ");
+      const ok = await askRetire(`<p>¿Retirar del modelo ${orphans.length === 1 ? "la tabla" : "las tablas"} <strong>${list}</strong>?</p>
+        <p class="dm-muted">Se quitan sus asociaciones, relaciones del Modelado, campos calculados y preparación de campos. Sus archivos de datos
+        se mueven a un respaldo en el servidor (backups/tablas-retiradas), no se borran. El script de carga no cambia.</p>`);
+      if (!ok) return;
+      b.disabled = true; b.textContent = "Retirando…";
+      try {
+        const r = await retireOrphanTables(ctx.appId, orphans.map((o) => o.name));
+        await refresh();
+        const note = mount.querySelector("#dmOrphans");
+        if (note && r.retired?.length) note.insertAdjacentHTML("afterbegin", `<p class="dm-orphans-done" role="status">${esc(r.message)}</p>`);
+      } catch (err) {
+        b.disabled = false; b.textContent = "Retirar del modelo";
+        box.insertAdjacentHTML("beforeend", `<p class="dm-orphans-err" role="alert">${esc(err.message)}</p>`);
+      }
+    });
+  }
+
+  /** Confirmación con la ventana del hub (q-modal). Resuelve true/false. */
+  function askRetire(html) {
+    return new Promise((resolve) => {
+      const bd = document.createElement("div");
+      bd.className = "q-modal-backdrop";
+      bd.innerHTML = `<div class="q-modal" role="dialog" aria-modal="true" aria-label="Retirar tablas del modelo">
+        <div class="q-modal-head"><h2>Retirar tablas del modelo</h2><button class="q-modal-x" data-v="0" aria-label="Cerrar">${ICON.close}</button></div>
+        <div class="q-modal-body">${html}</div>
+        <div class="q-modal-foot"><button class="q-ed-btn ghost" data-v="0">Cancelar</button><button class="q-ed-btn primary danger" data-v="1" id="dmRetireOk">Retirar del modelo</button></div></div>`;
+      document.body.appendChild(bd);
+      const done = (v) => { document.removeEventListener("keydown", onKey, true); bd.remove(); resolve(v); };
+      const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); done(false); } };
+      document.addEventListener("keydown", onKey, true);
+      bd.addEventListener("click", (e) => { if (e.target === bd) done(false); });
+      bd.querySelectorAll("[data-v]").forEach((x) => x.addEventListener("click", () => done(x.dataset.v === "1")));
+      bd.querySelector("#dmRetireOk").focus();
+    });
+  }
 
   /* ---------------- Resumen global ---------------- */
   const completeness = (t) => {
@@ -138,6 +206,7 @@ export async function render(mount, ctx) {
       ${stat(ICON.list, NF.format(rows), "Filas")}
       ${stat(ICON.number, NF.format(cols), "Columnas")}
       ${stat(ICON.eye, pct(comp), "Completitud")}
+      ${storage ? stat(ICON.upload, esc(fmtBytes(storage.bytes)), "Espacio en disco") : ""}
     </div>`;
   }
 
@@ -168,6 +237,7 @@ export async function render(mount, ctx) {
             <span class="dm-badge ${comp >= 98 ? "ok" : comp >= 90 ? "warn" : "bad"}">${pct(comp)} completo</span>
           </div>
           <div class="dm-card-actions">
+            ${canPrepare ? calcButton(t) : ""}
             ${canPrepare ? `<button class="dm-btn-ghost" data-prep-table="${esc(t.id)}"><span class="dm-ic">${ICON.edit}</span>Preparar campos</button>` : ""}
             ${canImport ? `<button class="dm-icon-btn danger" title="Eliminar tabla" data-del-table="${esc(t.id)}">${ICON.trash}</button>` : ""}
           </div>
@@ -199,6 +269,12 @@ export async function render(mount, ctx) {
         catch (err) { alert("No se pudo eliminar: " + err.message); }
       }));
 
+    box.querySelectorAll("[data-calc-add]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const t = tables.find((x) => x.id === btn.getAttribute("data-calc-add"));
+        if (t) openCalcStudio(t, null);
+      }));
+
     box.querySelectorAll("[data-prep-table]").forEach((btn) =>
       btn.addEventListener("click", () => {
         const id = btn.getAttribute("data-prep-table");
@@ -225,7 +301,13 @@ export async function render(mount, ctx) {
   /* ---- Perfilado de columnas ---- */
   function drawProfile(t, el) {
     const total = t.rows || 0;
-    el.innerHTML = `
+    const ci = calc[t.id];
+    const mine = new Map((ci?.fields || []).map((f) => [f.name, f]));        // campos calculados de la tabla
+    const fromLoad = new Map((ci?.load_computed || []).map((f) => [f.name, f])); // columnas calculadas de la carga
+    const open = (ui.open[t.id] ||= new Set());
+    const note = ci && !ci.supported
+      ? `<div class="dm-fx-note"><span class="dm-ic">${ICON.warn}</span><span><strong>Campos calculados no disponibles en esta tabla.</strong> ${esc(ci.reason || "")}</span></div>` : "";
+    el.innerHTML = `${note}
       <table class="dm-table">
         <thead><tr><th>Campo</th><th>Tipo</th><th class="dm-w-comp">Completitud</th><th class="dm-num">Distintos</th><th>Muestra</th></tr></thead>
         <tbody>
@@ -233,16 +315,150 @@ export async function render(mount, ctx) {
             const tc = c.total_count || total;
             const comp = tc ? (1 - (c.null_count || 0) / tc) * 100 : 100;
             const sample = (c.sample || []).slice(0, 3);
-            return `<tr>
-              <td><span class="dm-field"><span class="dm-tico ${esc(c.type)}">${typeIcon(c.type)}</span>${esc(c.name)}</span></td>
+            const f = mine.get(c.name), lc = fromLoad.get(c.name);
+            const isFx = !!(f || lc);
+            const shown = isFx && open.has(c.name);
+            const row = `<tr class="${isFx ? "dm-fx-row" : ""}${shown ? " open" : ""}" ${isFx ? `data-fx="${esc(c.name)}" tabindex="0" title="Ver la fórmula de ${esc(c.name)}"` : ""}>
+              <td><span class="dm-field">${isFx
+                ? `<span class="dm-tico fx" title="Campo calculado">${ICON.fx}</span>`
+                : `<span class="dm-tico ${esc(c.type)}">${typeIcon(c.type)}</span>`}${esc(c.name)}${isFx ? `<span class="dm-fx-tag">${f ? "calculado" : "de la carga"}</span>` : ""}</span></td>
               <td><span class="dm-chip ${esc(c.type)}">${TYPE_LABEL[c.type] || esc(c.type)}</span></td>
               <td><div class="dm-meter" title="${(c.null_count || 0)} nulos"><span class="dm-meter-bar ${comp >= 98 ? "ok" : comp >= 90 ? "warn" : "bad"}" style="width:${comp.toFixed(1)}%"></span></div><span class="dm-meter-val">${comp.toFixed(0)}%</span></td>
               <td class="dm-num">${NF.format(c.distinct_count ?? 0)}</td>
               <td class="dm-sample">${sample.map((s) => `<span class="dm-sample-chip">${esc(s)}</span>`).join("")}</td>
             </tr>`;
+            return row + (shown ? fxDetail(t, c.name, f, lc) : "");
           }).join("")}
         </tbody>
       </table>`;
+    el.querySelectorAll("[data-fx]").forEach((tr) => {
+      const toggle = () => {
+        const n = tr.getAttribute("data-fx");
+        if (open.has(n)) open.delete(n); else open.add(n);
+        drawProfile(t, el);
+      };
+      tr.addEventListener("click", toggle);
+      tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+    });
+    el.querySelectorAll("[data-fx-edit]").forEach((b) => b.addEventListener("click", () => {
+      const f = mine.get(b.getAttribute("data-fx-edit"));
+      if (f) openCalcStudio(t, f);
+    }));
+    el.querySelectorAll("[data-fx-del]").forEach((b) => b.addEventListener("click", () => {
+      const f = mine.get(b.getAttribute("data-fx-del"));
+      if (f) removeCalc(t, f);
+    }));
+    el.querySelectorAll("[data-fx-rename]").forEach((b) => b.addEventListener("click", async () => {
+      const f = mine.get(b.getAttribute("data-fx-rename"));
+      const input = el.querySelector(`[data-fx-name="${CSS.escape(f.name)}"]`);
+      const status = el.querySelector(`[data-fx-status="${CSS.escape(f.name)}"]`);
+      const name = input.value.trim();
+      if (!name || name === f.name) { status.textContent = "Escribe un nombre distinto."; status.className = "dm-status err"; return; }
+      b.disabled = true; status.className = "dm-status"; status.textContent = "Renombrando…";
+      try {
+        await updateCalculatedField(ctx.appId, t.id, f.id, { name });
+        open.delete(f.name); open.add(name);
+        await refresh();
+      } catch (err) { status.className = "dm-status err"; status.textContent = err.message; b.disabled = false; }
+    }));
+    el.querySelectorAll("[data-fx-stop]").forEach((x) => x.addEventListener("click", (e) => e.stopPropagation()));
+  }
+
+  /** Detalle desplegable de un campo calculado: fórmula, campos que usa y acciones. */
+  function fxDetail(t, name, f, lc) {
+    if (f) {
+      const used = (f.fields || []).map((u) => `<span class="dm-sample-chip">${esc(u)}</span>`).join("");
+      return `<tr class="dm-fx-detail" data-fx-stop><td colspan="5">
+        <div class="dm-fx-box">
+          <div class="dm-fx-line"><span class="dm-fx-lab">Fórmula</span><pre class="dm-fx-code">${esc(f.expr)}</pre></div>
+          ${f.native && f.native !== f.expr ? `<div class="dm-fx-line"><span class="dm-fx-lab">Interna</span><pre class="dm-fx-code muted">${esc(f.native)}</pre></div>` : ""}
+          <div class="dm-fx-line"><span class="dm-fx-lab">Usa</span><span>${used || '<span class="dm-muted">—</span>'}</span></div>
+          ${f.description ? `<div class="dm-fx-line"><span class="dm-fx-lab">Nota</span><span>${esc(f.description)}</span></div>` : ""}
+          ${f.error ? `<div class="dm-fx-line"><span class="dm-fx-lab">Aviso</span><span class="dm-status err">${esc(f.error)}</span></div>` : ""}
+          ${canPrepare ? `<div class="dm-fx-actions">
+            <button class="dm-btn-primary" data-fx-edit="${esc(name)}"><span class="dm-ic">${ICON.edit}</span>Editar fórmula</button>
+            <input class="dm-input dm-fx-name" data-fx-name="${esc(name)}" value="${esc(name)}" maxlength="100" aria-label="Nuevo nombre del campo" />
+            <button class="dm-btn-ghost" data-fx-rename="${esc(name)}">Renombrar</button>
+            <button class="dm-btn-ghost danger" data-fx-del="${esc(name)}"><span class="dm-ic">${ICON.trash}</span>Eliminar</button>
+            <span class="dm-status" data-fx-status="${esc(name)}"></span>
+          </div>` : ""}
+        </div></td></tr>`;
+    }
+    return `<tr class="dm-fx-detail" data-fx-stop><td colspan="5">
+      <div class="dm-fx-box">
+        <div class="dm-fx-line"><span class="dm-fx-lab">Fórmula</span><pre class="dm-fx-code">${esc(lc.expr)}</pre></div>
+        <div class="dm-fx-line"><span class="dm-fx-lab">Origen</span><span>Columna calculada al cargar desde la conexión «${esc(lc.connection)}» (asistente «Seleccionar datos» o script). Se evalúa en cada recarga.</span></div>
+        <div class="dm-fx-actions">
+          <a class="dm-btn-ghost" href="app.html?app=${encodeURIComponent(ctx.appId)}#editor"><span class="dm-ic">${ICON.edit}</span>Editarla en la Carga de datos</a>
+          <span class="dm-muted">Ahí se cambia con «Seleccionar datos → Transformar → Columnas calculadas» o editando el bloque de la tabla.</span>
+        </div>
+      </div></td></tr>`;
+  }
+
+  function calcButton(t) {
+    const ci = calc[t.id];
+    const off = ci ? !ci.supported : t.direct;
+    const why = ci && !ci.supported ? ci.reason : "";
+    return `<button class="dm-btn-ghost" data-calc-add="${esc(t.id)}" ${off ? `disabled title="${esc(why || "No disponible en esta tabla")}"` : `title="Una fórmula por fila que se guarda como un campo más de la tabla"`}><span class="dm-ic">${ICON.fx}</span>Añadir campo calculado</button>`;
+  }
+
+  /* ---- Campos calculados: editor de expresiones en modo fila ---- */
+  const studioEl = mount.querySelector("#dmStudio");
+  function closeStudio() { studioEl.hidden = true; studioEl.innerHTML = ""; }
+  const studioHost = {
+    open(html, cls) {
+      studioEl.innerHTML = `<div class="ho-modal ${cls || ""}">${html}</div>`;
+      studioEl.hidden = false;
+      studioEl.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeStudio));
+      studioEl.addEventListener("pointerdown", (e) => { if (e.target === studioEl) closeStudio(); }, { once: true });
+      return studioEl;
+    },
+    close: closeStudio,
+  };
+
+  function openCalcStudio(t, field) {
+    const ci = calc[t.id];
+    if (ci && !ci.supported) return;
+    const fields = (ci?.columns || t.columns.map((c) => ({ name: c.name, type: c.type })))
+      .filter((c) => !field || c.name !== field.name)
+      .map((c) => ({ field: c.name, display: c.name, type: c.type, tables: [t.name] }));
+    openExprStudio({
+      host: studioHost, appId: ctx.appId, kind: "dimension", mode: "master", noFormat: true, noGov: true,
+      title: field ? "Editar campo calculado" : "Nuevo campo calculado",
+      subtitle: `Una fórmula por fila sobre la tabla «${t.name}». El resultado se guarda como un campo más y se recalcula en cada recarga.`,
+      footNote: "Al guardar se recalcula la columna de toda la tabla y se actualiza el bloque #calculados del script.",
+      deleteConfirm: field ? `¿Eliminar el campo calculado "${field.name}"? Los gráficos y filtros que lo usan dejarán de encontrarlo.` : undefined,
+      item: field ? { id: field.id, name: field.name, expression: field.expr, description: field.description } : null,
+      fields,
+      validate: async (expr, name) => {
+        const r = await previewCalculatedField(ctx.appId, t.id, { expr, name, field_id: field?.id });
+        return { table: t.name, field: r.name || name, calculated: true, fields: r.fields, preview: r };
+      },
+      onSave: async ({ name, expression, description }) => {
+        const body = { name, expr: expression, description };
+        const r = field ? await updateCalculatedField(ctx.appId, t.id, field.id, body) : await createCalculatedField(ctx.appId, t.id, body);
+        closeStudio();
+        ui.view[t.id] = "campos";
+        (ui.open[t.id] ||= new Set()).add(name);
+        await refresh();
+        if (r.script_warning) alert(r.script_warning);
+      },
+      onDelete: async () => {
+        await deleteCalculatedField(ctx.appId, t.id, field.id);
+        closeStudio();
+        ui.open[t.id]?.delete(field.name);
+        await refresh();
+      },
+    });
+  }
+
+  async function removeCalc(t, f) {
+    if (!confirm(`¿Eliminar el campo calculado "${f.name}" de la tabla "${t.name}"?\nLos gráficos y filtros que lo usan dejarán de encontrarlo.`)) return;
+    try {
+      await deleteCalculatedField(ctx.appId, t.id, f.id);
+      ui.open[t.id]?.delete(f.name);
+      await refresh();
+    } catch (err) { alert("No se pudo eliminar: " + err.message); }
   }
 
   /* ---- Vista previa de filas ---- */
@@ -510,8 +726,14 @@ export async function render(mount, ctx) {
       status.style.color = "";
       status.textContent = `Subiendo "${file.name}"…`;
       try {
-        const uploaded = await uploadTable(ctx.appId, file);
-        status.textContent = `Cargada: ${uploaded.name} (${uploaded.rows} filas, ${uploaded.columns.length} columnas). Pulsa “Cerrar”.`;
+        const res = await loadDataFile(ctx.appId, file, { onStatus: (t) => { status.textContent = t; } });
+        if (!res) { status.textContent = "Carga cancelada."; return; }
+        const tabs = res.items.map((i) => i.table);
+        status.textContent = (tabs.length === 1
+          ? `Cargada: ${tabs[0].name} (${tabs[0].rows} filas, ${tabs[0].columns.length} columnas).`
+          : `Cargadas ${tabs.length} tablas: ${tabs.map((t) => t.name).join(", ")}.`)
+          + (res.errors.length ? ` No se cargó: ${res.errors.map((e) => `${e.sheet} (${e.message})`).join("; ")}.` : "") + " Pulsa “Cerrar”.";
+        if (res.errors.length) status.style.color = "#b54848";
       } catch (err) {
         status.textContent = "Error: " + err.message;
         status.style.color = "#b54848";

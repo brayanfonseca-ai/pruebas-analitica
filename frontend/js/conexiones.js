@@ -11,29 +11,34 @@ import { renderNav, wireAppsButton, renderProfileMenu, svg } from "./hub-nav.js"
 import { authService } from "./auth-service.js";
 import * as api from "./api.js";
 import { makeModalHost } from "./conn-hub.js";
-import { openConnectionWizard, PROVIDERS, connectorById, connectorTile, providerOf, isReady } from "./connections.js";
+import { openConnectionWizard, PROVIDERS, GATEWAY_STATUS, connectorById, connectorTile, providerOf, isReady } from "./connections.js";
 import { esc, norm, initials, fmtDate, toast, modal, confirmBox, copyText } from "./ui-kit.js";
 
 if (!authService.isAuthenticated()) location.replace("index.html");
 if (!authService.can("connections:manage")) location.replace("inicio.html");
 
 const main = document.getElementById("main");
-const st = { tab: "mias", conns: [], q: "", prov: "", loading: true, error: "" };
+const st = { tab: "mias", conns: [], gws: [], gwError: "", q: "", prov: "", loading: true, error: "" };
 
 async function load() {
   try { st.conns = await api.listAllConnections(); st.error = ""; } catch (e) { st.error = e.message; }
+  await loadGateways();
   st.loading = false;
+}
+
+async function loadGateways() {
+  try { st.gws = await api.listGateways(); st.gwError = ""; } catch (e) { st.gwError = e.message; }
 }
 
 /* ----------------------- Estructura ----------------------- */
 function tabs() {
-  const list = [["mias", "Mis conexiones", "plug"], ["catalogo", "Catálogo de conectores", "catalog"], ["agente", "Conectar un agente", "assist"]];
+  const list = [["mias", "Mis conexiones", "plug"], ["gateways", "Gateways", "link"], ["catalogo", "Catálogo de conectores", "catalog"], ["agente", "Conectar un agente", "assist"]];
   return `<div class="cfg-tabs" role="tablist">${list.map(([id, label, ic]) =>
     `<button type="button" class="cfg-tab ${st.tab === id ? "on" : ""}" role="tab" aria-selected="${st.tab === id}" data-tab="${id}">${svg(ic)}<span>${label}</span></button>`).join("")}</div>`;
 }
 
 function render() {
-  const body = { mias: miasView, catalogo: catalogView, agente: agenteView }[st.tab]();
+  const body = { mias: miasView, gateways: gatewaysView, catalogo: catalogView, agente: agenteView }[st.tab]();
   main.innerHTML = `
     <div class="q-greeting"><h1>Conexiones</h1></div>
     <p class="cfg-sub">Conéctate una vez y úsalo en todos tus proyectos. Cada conexión es tuya: solo la ves tú y las personas con las que decidas compartirla.</p>
@@ -47,6 +52,13 @@ function visibleConns() {
   const q = norm(st.q);
   return st.conns.filter((c) => (!st.prov || providerOf(c.connector)?.id === st.prov)
     && (!q || norm(`${c.name} ${c.connector} ${c.space} ${c.owner_name}`).includes(q)));
+}
+
+/** Distintivo «vía gateway» de una conexión SQL Server que se ejecuta en la red del cliente. */
+function gwChip(id) {
+  const g = st.gws.find((x) => x.id === id);
+  const s = g ? GATEWAY_STATUS[g.status] : null;
+  return `<span class="cn-space" title="Se ejecuta en la red del cliente a través de este gateway"><span class="gw-dot ${g ? g.status : ""}"></span>vía ${esc(g ? g.name : "gateway eliminado")}${s ? " · " + esc(s.label) : ""}</span>`;
 }
 
 function connCard(c) {
@@ -64,6 +76,7 @@ function connCard(c) {
     <div class="cn-card-meta">
       <span class="cn-owner ${mine ? "mine" : ""}">${mine ? svg("lock") + "Tuya" : svg("share") + "Compartida por " + esc(c.owner_name || "otro usuario")}</span>
       ${c.space ? `<span class="cn-space" title="Espacio">${esc(c.space)}</span>` : ""}
+      ${c.config?.gatewayId ? gwChip(c.config.gatewayId) : ""}
     </div>
     ${mine ? `<div class="cn-shared">${shared.length
       ? `<div class="cn-avs">${shared.slice(0, 4).map((u) => `<span class="cfg-avatar sm" title="${esc(u.name)}">${esc(initials(u.name))}</span>`).join("")}</div>
@@ -112,6 +125,158 @@ function miasView() {
       <h2 class="cn-group-h"><span class="cn-prov-dot"></span>${esc(g.p.label)}<em>${g.items.length}</em></h2>
       <div class="cn-cards">${g.items.map(connCard).join("")}</div>
     </section>`).join("");
+}
+
+/* =======================  GATEWAYS  ======================= */
+function ago(iso) {
+  if (!iso) return "nunca";
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 60) return `hace ${s} s`;
+  if (s < 3600) return `hace ${Math.round(s / 60)} min`;
+  if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
+  return fmtDate(iso, false);
+}
+
+function gwCard(g) {
+  const s = GATEWAY_STATUS[g.status] || { label: g.status, cls: "off" };
+  const revoked = g.status === "revoked";
+  return `<article class="cn-card gw-card ${g.status}" data-gw="${esc(g.id)}" style="--cn-c:${g.status === "online" ? "#1f9d6b" : "#8a94a6"}">
+    <div class="cn-card-top">
+      <span class="cn-tile lg" style="--cn-c:#1f5fbf">${svg("link")}</span>
+      <div class="cn-card-t"><h3 title="${esc(g.name)}">${esc(g.name)}</h3>
+        <small>${g.host ? esc(g.host) : "Aún no se ha conectado"}</small></div>
+      <i class="cn-badge ${s.cls}"><span class="gw-dot ${g.status}"></span>${esc(s.label)}</i>
+    </div>
+    <dl class="gw-meta">
+      <div><dt>Última señal</dt><dd>${esc(ago(g.last_seen_at))}</dd></div>
+      <div><dt>Versión</dt><dd>${esc(g.version || "—")}</dd></div>
+      <div><dt>Token</dt><dd><code>${esc(g.token_hint)}</code></dd></div>
+      <div><dt>Conexiones</dt><dd>${g.connections}</dd></div>
+    </dl>
+    <div class="cn-card-foot">
+      <small>${esc(fmtDate(g.created_at, false))}</small>
+      <div class="cfg-actions">
+        <button type="button" class="cfg-icon" data-gact="test" title="Probar el gateway" aria-label="Probar ${esc(g.name)}" ${revoked ? "disabled" : ""}>${svg("refresh")}</button>
+        <button type="button" class="cfg-icon" data-gact="rename" title="Renombrar" aria-label="Renombrar ${esc(g.name)}">${svg("settings")}</button>
+        <button type="button" class="cfg-icon" data-gact="token" title="Generar un token nuevo (el anterior deja de valer)" aria-label="Nuevo token de ${esc(g.name)}">${svg("key")}</button>
+        <button type="button" class="cfg-icon" data-gact="revoke" title="Revocar: el gateway deja de poder conectarse" aria-label="Revocar ${esc(g.name)}" ${revoked ? "disabled" : ""}>${svg("lock")}</button>
+        <button type="button" class="cfg-icon danger" data-gact="del" title="Eliminar" aria-label="Eliminar ${esc(g.name)}">${svg("trash")}</button>
+      </div>
+    </div>
+  </article>`;
+}
+
+function gatewaysView() {
+  if (st.loading) return `<p class="cfg-muted">Cargando gateways…</p>`;
+  if (st.gwError) return `<div class="cfg-card cfg-pad"><p class="cn-status err">${esc(st.gwError)}</p></div>`;
+  const bar = `<div class="cfg-bar">
+      <span class="cfg-count">${st.gws.length} ${st.gws.length === 1 ? "gateway" : "gateways"} · ${st.gws.filter((g) => g.status === "online").length} en línea</span>
+      <span style="flex:1"></span>
+      <button type="button" class="q-btn primary" id="gwNew">+ Nuevo gateway</button></div>`;
+  const how = `<p class="cfg-hint cn-cat-hint">Un <strong>gateway</strong> es un agente que instalas en un equipo de la red de tu cliente que ya llega al servidor de base de datos.
+    Se conecta <strong>hacia PROTHEO</strong> (HTTPS saliente), así que no hay que abrir puertos ni crear VPN. PROTHEO le envía las consultas y él devuelve los datos.
+    Después, al crear una conexión de <em>Microsoft SQL Server</em>, elige «Conectar vía gateway».</p>`;
+  if (!st.gws.length) {
+    return how + bar + `<div class="cfg-card cn-empty">
+      <div class="cn-empty-ic">${svg("link")}</div>
+      <h3>Aún no tienes gateways</h3>
+      <p>Crea uno, copia su token y sigue los pasos de instalación en el equipo del cliente.</p>
+      <button type="button" class="q-btn primary" id="gwNew2">+ Crear mi primer gateway</button></div>`;
+  }
+  return how + bar + `<div class="cn-cards">${st.gws.map(gwCard).join("")}</div>`;
+}
+
+/** Instrucciones de instalación con el token recién emitido (se muestra una sola vez). */
+function tokenModal(name, token, regenerated) {
+  const cmd = `powershell -ExecutionPolicy Bypass -File .\\install-service.ps1 -Url ${location.origin} -Token ${token}`;
+  const m = modal({
+    title: regenerated ? `Token nuevo para «${name}»` : `Gateway «${name}» creado`,
+    body: `<p class="cn-status err" style="margin-top:0">Copia el token ahora: <strong>no se vuelve a mostrar</strong>. Si lo pierdes, genera uno nuevo.</p>
+      <div class="cn-code"><button type="button" class="cn-code-copy" data-copy="tok">${svg("copy")} Copiar</button><pre><code id="gwTok">${esc(token)}</code></pre></div>
+      <ol class="cn-steps">
+        <li>En un equipo del cliente con acceso al SQL Server, instala <strong>Node.js 18 o superior</strong> y copia la carpeta <code>gateway/</code> de PROTHEO.</li>
+        <li>Abre PowerShell <strong>como administrador</strong> dentro de esa carpeta y ejecuta:</li>
+      </ol>
+      <div class="cn-code cn-code-wrap"><button type="button" class="cn-code-copy" data-copy="cmd">${svg("copy")} Copiar</button><pre><code id="gwCmd">${esc(cmd)}</code></pre></div>
+      <p class="cfg-hint">En unos segundos el gateway aparece «En línea». Para probar sin instalarlo como servicio: crea <code>gateway.config.json</code> con <code>url</code> y <code>token</code> y ejecuta <code>start-gateway.bat</code>.</p>`,
+    actions: `<button type="button" class="q-btn primary" data-x>Listo</button>`,
+  });
+  m.el.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () =>
+    copyText(m.el.querySelector(b.dataset.copy === "tok" ? "#gwTok" : "#gwCmd").textContent, "Copiado.")));
+}
+
+async function newGateway() {
+  const m = modal({
+    title: "Nuevo gateway",
+    body: `<label class="ed-field"><span>Nombre del gateway <span class="cn-req">*</span></span>
+      <input id="gwName" maxlength="80" placeholder="Oficina Bogotá – servidor SQL" /></label>
+      <p class="cfg-hint">Usa un nombre que identifique la red o el cliente donde lo instalarás.</p><p class="cn-status" id="gwErr"></p>`,
+    actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn primary" id="gwCreate">Crear gateway</button>`,
+  });
+  const input = m.el.querySelector("#gwName");
+  setTimeout(() => input.focus(), 30);
+  const go = async () => {
+    const name = input.value.trim();
+    const err = m.el.querySelector("#gwErr");
+    if (!name) { err.textContent = "El nombre es obligatorio."; err.className = "cn-status err"; return; }
+    try {
+      const r = await api.createGateway(name);
+      m.close();
+      await loadGateways(); render();
+      tokenModal(r.gateway.name, r.token, false);
+    } catch (e) { err.textContent = e.message; err.className = "cn-status err"; }
+  };
+  m.el.querySelector("#gwCreate").addEventListener("click", go);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+}
+
+async function gatewayAction(g, act, btn) {
+  if (act === "test") {
+    btn.disabled = true;
+    try {
+      const r = await api.testGateway(g.id);
+      toast(r.ok ? r.message : `«${g.name}»: ${r.message}`, r.ok ? undefined : "err");
+    } catch (e) { toast(e.message, "err"); }
+    btn.disabled = false;
+    return;
+  }
+  if (act === "rename") {
+    const m = modal({
+      title: "Renombrar gateway",
+      body: `<label class="ed-field"><span>Nombre del gateway <span class="cn-req">*</span></span>
+        <input id="gwRename" maxlength="80" value="${esc(g.name)}" /></label><p class="cn-status" id="gwRenErr"></p>`,
+      actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn primary" id="gwRenOk">Guardar</button>`,
+    });
+    const input = m.el.querySelector("#gwRename");
+    setTimeout(() => input.select(), 30);
+    const go = async () => {
+      const name = input.value.trim();
+      const err = m.el.querySelector("#gwRenErr");
+      if (!name) { err.textContent = "El nombre es obligatorio."; err.className = "cn-status err"; return; }
+      try { await api.renameGateway(g.id, name); m.close(); toast("Gateway renombrado."); await loadGateways(); render(); }
+      catch (e) { err.textContent = e.message; err.className = "cn-status err"; }
+    };
+    m.el.querySelector("#gwRenOk").addEventListener("click", go);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    return;
+  }
+  if (act === "token") {
+    const ok = await confirmBox({ title: "Generar token nuevo", message: `El token actual de <strong>${esc(g.name)}</strong> dejará de valer y habrá que actualizarlo en el equipo donde está instalado.`, okLabel: "Generar token", danger: true });
+    if (!ok) return;
+    try { const r = await api.regenerateGatewayToken(g.id); await loadGateways(); render(); tokenModal(g.name, r.token, true); } catch (e) { toast(e.message, "err"); }
+    return;
+  }
+  if (act === "revoke") {
+    const ok = await confirmBox({ title: "Revocar gateway", message: `<strong>${esc(g.name)}</strong> dejará de poder conectarse a PROTHEO de inmediato. Las conexiones que lo usan fallarán hasta que generes un token nuevo o elijas otro gateway.`, okLabel: "Revocar", danger: true });
+    if (!ok) return;
+    try { await api.revokeGateway(g.id); toast("Gateway revocado."); await loadGateways(); render(); } catch (e) { toast(e.message, "err"); }
+    return;
+  }
+  if (act === "del") {
+    const ok = await confirmBox({ title: "Eliminar gateway", message: `¿Eliminar <strong>${esc(g.name)}</strong>?${g.connections ? ` Hay ${g.connections} ${g.connections === 1 ? "conexión que lo usa y dejará" : "conexiones que lo usan y dejarán"} de poder conectarse.` : ""}`, okLabel: "Eliminar", danger: true });
+    if (!ok) return;
+    try { await api.deleteGateway(g.id); toast("Gateway eliminado."); await loadGateways(); render(); } catch (e) { toast(e.message, "err"); }
+  }
 }
 
 /* =======================  CATÁLOGO  ======================= */
@@ -230,7 +395,11 @@ async function delConn(c) {
 }
 
 function wire() {
-  main.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { st.tab = b.dataset.tab; render(); }));
+  main.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", async () => {
+    st.tab = b.dataset.tab; render();
+    // El estado de un gateway cambia solo (en línea / desconectado): al entrar a la pestaña se pide de nuevo.
+    if (st.tab === "gateways" && !st.loading) { await loadGateways(); if (st.tab === "gateways") render(); }
+  }));
   main.querySelectorAll("[data-new]").forEach((b) => b.addEventListener("click", () => newConn(b.dataset.new)));
   const q = main.querySelector("#cnQ");
   if (q) q.addEventListener("input", () => {
@@ -245,6 +414,11 @@ function wire() {
     if (!c) return;
     ({ test: () => testConn(c, b), share: () => shareConn(c), edit: () => editConn(c), del: () => delConn(c) })[b.dataset.act]();
   }));
+  main.querySelectorAll("#gwNew, #gwNew2").forEach((b) => b.addEventListener("click", newGateway));
+  main.querySelectorAll(".gw-card [data-gact]").forEach((b) => b.addEventListener("click", () => {
+    const g = st.gws.find((x) => x.id === b.closest(".gw-card").dataset.gw);
+    if (g) gatewayAction(g, b.dataset.gact, b);
+  }));
   const cp = main.querySelector("#cnCopyCfg");
   if (cp) cp.addEventListener("click", () => copyText(main.querySelector(".cn-code code").textContent, "Configuración copiada."));
 }
@@ -255,3 +429,9 @@ wireAppsButton();
 renderProfileMenu(authService);
 render();
 load().then(render);
+// El estado de los gateways cambia solo (en línea / desconectado): se refresca cada 10 s mientras se mira esa pestaña
+// y no hay ningún cuadro abierto.
+setInterval(async () => {
+  if (st.tab !== "gateways" || document.hidden || document.querySelector(".q-modal, .ui-modal, [role=dialog]")) return;
+  await loadGateways(); render();
+}, 10000);

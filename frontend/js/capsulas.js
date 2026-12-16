@@ -7,6 +7,10 @@ import { renderNav, wireAppsButton, renderProfileMenu, svg } from "./hub-nav.js"
 import { authService } from "./auth-service.js";
 import * as api from "./api.js";
 import { esc, norm, initials, fmtDate, toast, modal, confirmBox, copyText } from "./ui-kit.js";
+import { checkDataFile, DATA_ACCEPT } from "./upload-file.js";
+
+/** Las cápsulas guardan la tabla entera en memoria: tope de 50 MB (las apps admiten 1 GB). */
+const CAPSULE_MAX_BYTES = 50 * 1024 * 1024;
 
 if (!authService.isAuthenticated()) location.replace("index.html");
 if (!authService.can("capsules:view")) location.replace("inicio.html");
@@ -766,7 +770,7 @@ function newCapsule() {
         <label>Aplicación<select name="app_id" disabled><option value="">Buscando apps con tablas…</option></select></label>
         <label>Tabla<select name="table" disabled><option value="">—</option></select></label>
       </div>
-      <div data-when="file" hidden><label class="cap-drop" id="ncDrop"><input type="file" name="file" accept=".csv,.xlsx,.xls,.txt"/>${svg("notes")}<span>Arrastra el archivo aquí o <u>elígelo</u></span><small id="ncFileName"></small></label></div>
+      <div data-when="file" hidden><label class="cap-drop" id="ncDrop"><input type="file" name="file" accept="${DATA_ACCEPT}"/>${svg("notes")}<span>Arrastra el archivo aquí o <u>elígelo</u> (Excel o CSV, hasta 50 MB; de un libro se usa la primera hoja)</span><small id="ncFileName"></small></label></div>
       ${canConn ? `<div data-when="connection" hidden><div class="cap-conn" id="ncConn"></div></div>` : ""}
       <label>Nombre<input name="name" required maxlength="80" placeholder="Ej.: Ventas consolidadas 2026"/></label>
       <label>Descripción<textarea name="description" rows="2" maxlength="400" placeholder="Qué contiene, de dónde sale y para qué sirve"></textarea></label>
@@ -841,7 +845,7 @@ function newCapsule() {
       const meta = { name: v.name.trim(), description: v.description, tags: v.tags, color: v.color, visibility: v.visibility };
       const tagList = (v.tags || "").split(",").map((t) => t.trim()).filter(Boolean);
       const c = v.src === "file"
-        ? (fileIn.files[0] ? await api.uploadCapsule(fileIn.files[0], meta) : (() => { throw new Error("Elige un archivo."); })())
+        ? (fileIn.files[0] ? await (() => { const bad = checkDataFile(fileIn.files[0], { max: CAPSULE_MAX_BYTES }); if (bad) throw new Error(bad); return api.uploadCapsule(fileIn.files[0], meta); })() : (() => { throw new Error("Elige un archivo."); })())
         : v.src === "connection"
           ? await api.createCapsuleFromConnection({ ...meta, tags: tagList, connection_id: conn.connectionId(), params: conn.params() })
           : await api.createCapsule({ ...meta, app_id: v.app_id, table: v.table, tags: (v.tags || "").split(",").map((t) => t.trim()).filter(Boolean) });
@@ -887,7 +891,7 @@ function uploadVersion(c) {
   const m = modal({
     title: `Nueva versión de «${c.name}» desde un archivo`,
     body: `<form class="cap-form" id="uvForm">
-      <label class="cap-drop"><input type="file" name="file" accept=".csv,.xlsx,.xls,.txt"/>${svg("notes")}<span>Elige el archivo CSV o Excel</span><small id="uvName"></small></label>
+      <label class="cap-drop"><input type="file" name="file" accept="${DATA_ACCEPT}"/>${svg("notes")}<span>Elige el archivo Excel o CSV (hasta 50 MB; de un libro se usa la primera hoja)</span><small id="uvName"></small></label>
       <label class="fe-chk"><input type="checkbox" name="propagate" checked/> Llevar los datos nuevos a las apps que la usan</label>
       <label>Nota de la versión<input name="message" maxlength="200"/></label>
       <p class="fl-err" id="uvErr"></p></form>`,
@@ -898,6 +902,8 @@ function uploadVersion(c) {
   m.el.querySelector("#uvOk").addEventListener("click", async () => {
     const file = f.elements.file.files[0];
     if (!file) { m.el.querySelector("#uvErr").textContent = "Elige un archivo."; return; }
+    const bad = checkDataFile(file, { max: CAPSULE_MAX_BYTES });
+    if (bad) { m.el.querySelector("#uvErr").textContent = bad; return; }
     try {
       const r = await api.uploadCapsuleVersion(c.id, file, { propagate: f.elements.propagate.checked, message: f.elements.message.value });
       m.close(); toast(`«${r.name}» v${r.refreshed_version}: ${n0(r.rows)} filas.`); await reloadAll(st.open ? c.id : null);

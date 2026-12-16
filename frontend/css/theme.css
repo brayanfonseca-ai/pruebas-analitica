@@ -2200,7 +2200,7 @@ html[data-theme="dark"] .au-pill.ok { color: #6b9ad8; } html[data-theme="dark"] 
 /* Mapa de relaciones: el icono de clave conserva su tamaño (hub.css fuerza svg{width:100%}). */
 .q-model-key-ico { width: 12px !important; height: 12px !important; flex: none; color: var(--ds-a); margin-right: 5px; vertical-align: -1px; }
 
-/* ======================= Identidad fase 2 · Script de datos ======================= */
+/* ======================= Identidad fase 2 · Carga de datos ======================= */
 /* Editor a todo el ancho; pestañas horizontales encima; Fuentes como cajón lateral. */
 .ed-main { grid-template-columns: minmax(0, 1fr) 0 !important; transition: grid-template-columns .25s cubic-bezier(.2, .8, .2, 1); }
 .ed.src-open .ed-main { grid-template-columns: minmax(0, 1fr) 330px !important; }

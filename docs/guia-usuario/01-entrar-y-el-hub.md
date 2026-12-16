@@ -11,7 +11,7 @@
 
 - **Logo de PROTHEO** (centro): te lleva a Inicio desde cualquier página.
 - **? (Ayuda)** o la tecla `F1`: el centro de ayuda con buscador.
-- **Campana**: avisos de lo que pasa en la plataforma (alertas, cargas, etc.).
+- **Campana**: tu actividad (apps, hojas, datos, conexiones que creaste) y los avisos que te conciernen (tus alertas y cargas programadas, lo que compartan contigo, comentarios en tus apps). Nadie ve la campana de otro, tampoco el administrador.
 - **Sol/luna**: cambia entre modo claro y oscuro.
 - **Botón de 9 puntos** (junto a tu avatar): abre todas las secciones.
 - **Tu avatar**: Mi cuenta, rol y cerrar sesión.
@@ -61,7 +61,7 @@ el menú de la app, agrupado:
 - **Explorar**: Hojas, Explicar y actuar.
 - **Comunicar**: Informes.
 - **Inteligencia**: Modelos de ML.
-- **Datos**: Script de datos, Tablas y campos, Mapa de relaciones, Capa de negocio.
+- **Datos**: Carga de datos, Tablas y campos, Modelado de datos, Capa de negocio.
 - **Operar**: Automatizar.
 
 El botón **☰** pliega el menú a una columna de iconos y **‹ Aplicaciones** vuelve a la lista.

@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
    type: text | password | number | select | checkbox
    --------------------------------------------------------------------------- */
 const F = (name, label, opts = {}) => ({ name, label, type: opts.type || "text", required: !!opts.required,
-  placeholder: opts.placeholder || "", options: opts.options || null, value: opts.value, help: opts.help });
+  placeholder: opts.placeholder || "", options: opts.options || null, value: opts.value, help: opts.help, min: opts.min, max: opts.max });
 
 const AWS_AUTH = [
   F("authType", "Autenticación", { type: "select", options: [["default","Credenciales por defecto"],["iam","Credenciales IAM"]], value: "default" }),
@@ -76,7 +76,18 @@ export const CONNECTORS = {
       F("table", "Tabla"), ...AWS_AUTH ]},
     { id: "postgres", name: "PostgreSQL", icon: "db", fields: DB_FIELDS(5432) },
     { id: "mysql", name: "MySQL", icon: "db", fields: DB_FIELDS(3306) },
-    { id: "sqlserver", name: "Microsoft SQL Server", icon: "db", fields: DB_FIELDS(1433) },
+    { id: "sqlserver", name: "Microsoft SQL Server", icon: "db", fields: [
+      F("gatewayId", "Conectar vía gateway", { type: "gateway" }),
+      F("host", "Servidor (nombre o IP)", { required: true, placeholder: "10.0.0.5, servidor.empresa.com o SERVIDOR\\INSTANCIA", help: "Nombre o dirección IP. También se entiende SERVIDOR\\INSTANCIA o SERVIDOR,PUERTO." }),
+      F("port", "Puerto", { type: "number", min: 1, max: 65535, placeholder: "1433", help: "Opcional: vacío = 1433 (o el de la instancia nombrada)." }),
+      F("database", "Base de datos", { required: true }),
+      F("authType", "Autenticación", { type: "select", options: [["sql", "SQL Server (usuario y contraseña)"], ["windows", "Windows (dominio, usuario y contraseña)"]], value: "sql" }),
+      F("domain", "Dominio", { placeholder: "MIEMPRESA", help: "Solo para autenticación de Windows." }),
+      F("username", "Usuario", { help: "Recomendado: un usuario de solo lectura (db_datareader)." }),
+      F("password", "Contraseña", { type: "password" }),
+      F("encrypt", "Cifrar la conexión (TLS)", { type: "checkbox", value: true }),
+      F("trustServerCertificate", "Confiar en el certificado del servidor", { type: "checkbox", value: true }),
+    ]},
     { id: "mariadb", name: "MariaDB", icon: "db", fields: DB_FIELDS(3306) },
     { id: "oracle", name: "Oracle", icon: "db", fields: DB_FIELDS(1521) },
     { id: "snowflake", name: "Snowflake", icon: "db", fields: [
@@ -190,6 +201,13 @@ const GLYPH = {
   onedrive: "cloud", sharepoint: "cloud", gdrive: "cloud", dropbox: "cloud",
   rest: "api", graphql: "api", odata: "api", webfile: "link", "mcp-stdio": "plug", "mcp-http": "plug",
 };
+/** Estados de un gateway de datos (clase = color del distintivo `cn-badge`). */
+export const GATEWAY_STATUS = {
+  online: { label: "En línea", cls: "ready" },
+  offline: { label: "Desconectado", cls: "off" },
+  pending: { label: "Esperando conexión", cls: "soon" },
+  revoked: { label: "Revocado", cls: "off" },
+};
 export const providerOf = (connectorId) => PROVIDERS.find((p) => p.items.includes(connectorId)) || null;
 
 /** Icono cuadrado de color con el glifo del conector (se tiñe con el color del proveedor). */
@@ -256,20 +274,94 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
         <select id="${id}" data-field="${f.name}">${f.options.map(([v, l]) => `<option value="${esc(v)}" ${String(val) === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
         ${f.help ? `<small class="cn-help">${esc(f.help)}</small>` : ""}</label>`;
     }
+    if (f.type === "gateway") {
+      // Las opciones se cargan al abrir el formulario (GET /gateways).
+      return `<label class="ed-field cn-wide"><span>${esc(f.label)}</span>
+        <select id="${id}" data-field="${f.name}" data-gateway="${esc(has && val ? val : "")}">
+          <option value="">Directo desde PROTHEO (el servidor debe ser visible desde PROTHEO)</option></select>
+        <small class="cn-help" id="cnGwHelp">Cargando gateways…</small></label>`;
+    }
     if (f.type === "checkbox") {
       return `<label class="cn-check"><input type="checkbox" id="${id}" data-field="${f.name}" ${val === true || val === "true" ? "checked" : ""}/> ${esc(f.label)}</label>`;
     }
     return `<label class="ed-field"><span>${esc(f.label)}${req}</span>
-      <input id="${id}" data-field="${f.name}" type="${f.type}" placeholder="${esc(f.placeholder)}" value="${val !== undefined && val !== null ? esc(val) : ""}" />
+      <input id="${id}" data-field="${f.name}" type="${f.type}" ${f.type === "number" ? `min="${f.min ?? ""}" max="${f.max ?? ""}" step="1" inputmode="numeric"` : ""} ${f.type === "password" ? 'autocomplete="new-password"' : ""} placeholder="${esc(f.placeholder)}" value="${val !== undefined && val !== null ? esc(val) : ""}" />
       ${f.help ? `<small class="cn-help">${esc(f.help)}</small>` : ""}</label>`;
+  }
+
+  /** Rellena el selector «Conectar vía gateway» con los gateways del usuario y su estado. */
+  async function loadGatewayOptions(m) {
+    const sel = m.querySelector("select[data-gateway]");
+    if (!sel) return;
+    const help = m.querySelector("#cnGwHelp");
+    const wanted = sel.dataset.gateway;
+    try {
+      const list = await api.listGateways();
+      list.filter((g) => g.status !== "revoked" || g.id === wanted).forEach((g) => {
+        const o = document.createElement("option");
+        o.value = g.id;
+        o.textContent = `${g.name} · ${GATEWAY_STATUS[g.status]?.label || g.status}`;
+        sel.appendChild(o);
+      });
+      sel.value = wanted && list.some((g) => g.id === wanted) ? wanted : "";
+      help.textContent = list.length
+        ? "Con un gateway, PROTHEO no se conecta al servidor: lo hace el agente instalado en la red del cliente."
+        : "Aún no tienes gateways. Créalo en Conexiones → Gateways e instálalo en un equipo de la red del cliente.";
+    } catch (e) {
+      help.textContent = "No se pudieron cargar los gateways: " + e.message;
+    }
   }
 
   function collect(m) {
     const config = {};
     m.querySelectorAll("[data-field]").forEach((el) => {
-      config[el.dataset.field] = el.type === "checkbox" ? el.checked : el.value;
+      config[el.dataset.field] = el.type === "checkbox" ? el.checked : (el.type === "password" ? el.value : el.value.trim());
     });
     return config;
+  }
+
+  /**
+   * Comprueba el formulario ANTES de llamar al servidor. Devuelve el mensaje de error (y marca el campo) o null.
+   * SQL Server: servidor sin esquema ni barras, puerto entero entre 1 y 65535 y usuario/contraseña si la autenticación los pide.
+   */
+  function validate(m, config) {
+    m.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
+    const bad = (name, msg) => {
+      const el = m.querySelector(`[data-field="${name}"]`);
+      if (el) { el.setAttribute("aria-invalid", "true"); el.focus(); }
+      return msg;
+    };
+    const empty = (v) => String(v ?? "").trim() === "";
+    const missing = current.fields.find((f) => f.required && f.type !== "checkbox" && empty(config[f.name]));
+    if (missing) return bad(missing.name, `Falta «${missing.label}».`);
+    if (current.id === "sqlserver") {
+      const host = String(config.host);
+      if (/\s/.test(host) || /[/]|:\/\//.test(host)) return bad("host", "El servidor debe ser un nombre o una IP, sin espacios, «http://» ni barras. Ejemplos: 10.0.0.5, SERVIDOR\\INSTANCIA, servidor,1435.");
+      if (!empty(config.port)) {
+        const p = Number(config.port);
+        if (!Number.isInteger(p) || p < 1 || p > 65535) return bad("port", "El puerto debe ser un número entero entre 1 y 65535 (SQL Server usa 1433 por defecto).");
+      }
+      if (empty(config.username)) return bad("username", config.authType === "windows" ? "Con autenticación de Windows indica el usuario." : "Indica el usuario de SQL Server.");
+      // En edición la contraseña guardada llega enmascarada y se conserva; al crear es obligatoria.
+      if (empty(config.password) && !editing) return bad("password", "Indica la contraseña del usuario.");
+      if (config.authType === "windows" && empty(config.domain)) return bad("domain", "Con autenticación de Windows indica el dominio (por ejemplo MIEMPRESA).");
+    }
+    return null;
+  }
+
+  /** Muestra u oculta lo que depende de otra opción y ajusta la ayuda del servidor según haya gateway o no. */
+  function syncSqlServer(m) {
+    if (current.id !== "sqlserver") return;
+    const auth = m.querySelector('[data-field="authType"]');
+    const dom = m.querySelector('[data-field="domain"]');
+    if (auth && dom) dom.closest("label").style.display = auth.value === "windows" ? "" : "none";
+    const gw = m.querySelector('[data-field="gatewayId"]');
+    const help = m.querySelector('[data-field="host"]')?.closest("label")?.querySelector(".cn-help");
+    if (help) {
+      help.textContent = gw && gw.value
+        ? "Escríbelo tal como lo ve el equipo del gateway (IP o nombre de la red del cliente; «localhost» si el SQL Server está en ese mismo equipo)."
+        : "Nombre o dirección IP visible desde PROTHEO. También se entiende SERVIDOR\\INSTANCIA o SERVIDOR,PUERTO.";
+    }
   }
 
   function renderForm() {
@@ -292,29 +384,44 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
     const m = host.openModal((editing ? "Editar conexión · " : "Crear conexión · ") + current.name, body, foot);
     const back = m.querySelector("#cnBack");
     if (back) back.addEventListener("click", () => renderPick());
+    loadGatewayOptions(m).then(() => syncSqlServer(m));
+    syncSqlServer(m);
+    m.querySelectorAll('[data-field="authType"], [data-field="gatewayId"]').forEach((el) => el.addEventListener("change", () => syncSqlServer(m)));
+    m.querySelectorAll("[data-field]").forEach((el) => el.addEventListener("input", () => el.removeAttribute("aria-invalid")));
 
     const statusEl = m.querySelector("#cnStatus");
     const setStatus = (msg, ok) => { statusEl.textContent = msg; statusEl.className = "cn-status " + (ok ? "ok" : "err"); };
+    const testBtn = m.querySelector("#cnTest");
+    const createBtn = m.querySelector("#cnCreate");
 
-    m.querySelector("#cnTest").addEventListener("click", async () => {
-      setStatus("Probando…", true);
+    testBtn.addEventListener("click", async () => {
+      const config = collect(m);
+      const problem = validate(m, config);
+      if (problem) { setStatus(problem, false); return; }
+      const viaGw = current.id === "sqlserver" && config.gatewayId;
+      testBtn.disabled = createBtn.disabled = true;
+      setStatus(viaGw ? "Probando a través del gateway… (puede tardar hasta 30 s)" : "Probando… (puede tardar hasta 15 s)", true);
       try {
         // r.message refleja el resultado REAL de /test (ok real o error real de AWS/JDBC).
-        const r = await testFn({ connector: current.id, config: collect(m) });
+        const r = await testFn({ connector: current.id, config });
         let msg = r.message || (r.ok ? "Conexión correcta." : "No se pudo conectar.");
         if (r.details && typeof r.details === "object") {
           const extra = Object.entries(r.details)
-            .filter(([, v]) => v !== null && v !== undefined && v !== "")
+            .filter(([, v]) => v !== null && v !== undefined && v !== "" && !msg.includes(String(v)))
             .map(([k, v]) => `${k}: ${v}`).join(" · ");
           if (extra) msg += "  (" + extra + ")";
         }
         setStatus(msg, r.ok);
       } catch (e) { setStatus("Error: " + e.message, false); }
+      testBtn.disabled = createBtn.disabled = false;
     });
 
-    m.querySelector("#cnCreate").addEventListener("click", async () => {
+    createBtn.addEventListener("click", async () => {
       const name = m.querySelector("#cnName").value.trim();
-      if (!name) { setStatus("El nombre es obligatorio.", false); return; }
+      if (!name) { setStatus("El nombre es obligatorio.", false); m.querySelector("#cnName").focus(); return; }
+      const problem = validate(m, collect(m));
+      if (problem) { setStatus(problem, false); return; }
+      createBtn.disabled = testBtn.disabled = true;
       try {
         let saved2;
         if (editing) {
@@ -326,7 +433,7 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
         }
         host.closeModal();
         onCreated && onCreated(saved2);
-      } catch (e) { setStatus("Error: " + e.message, false); }
+      } catch (e) { setStatus("Error: " + e.message, false); createBtn.disabled = testBtn.disabled = false; }
     });
   }
 

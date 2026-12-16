@@ -86,7 +86,10 @@ public class ScriptController {
         for (Map<String, Object> row : tables.listTables(appId)) {
             String name = (String) row.get("name");
             String tableId = (String) row.get("id");
-            DataFrame df = store.load(appId, (String) row.get("id"));
+            // Los campos calculados no vienen de la fuente: se reflejan aparte en el bloque #calculados.
+            java.util.Set<String> calcNames = new java.util.HashSet<>();
+            calcFields.list(tableId).forEach(d -> calcNames.add(d.name()));
+            DataFrame df = io.datasense.engine.CalculatedFields.without(store.load(appId, (String) row.get("id")), calcNames);
             Map<String, Object> src = sources.get(tableId);
             if (src != null && "capsule".equals(src.get("connector"))) {
                 // Tabla alimentada por una cápsula: cada recarga trae su versión más reciente.
@@ -173,6 +176,11 @@ public class ScriptController {
         io.datasense.auth.UserRecord user = io.datasense.auth.AccessService.current(request);
         List<Map<String, Object>> cur = jdbc.queryForList("SELECT text FROM scripts WHERE app_id = ?", appId);
         String previous = cur.isEmpty() ? null : String.valueOf(cur.get(0).get("text"));
+        // Primer guardado: el script que mostraba el editor era el generado desde las tablas. Queda como v1 para que se sepa
+        // qué tablas gestionaba el script (si luego se borran de él, se retiran del modelo al ejecutar).
+        if (cur.isEmpty()) {
+            try { previous = io.datasense.engine.connect.ScriptSql.toSql(generated(appId)); } catch (RuntimeException ignored) { previous = null; }
+        }
         writeScript(appId, text);
         ScriptVersionRepository.Saved v = versions.record(appId, text, body.get("message"),
                 user == null ? null : user.id(), user == null ? null : user.name(), previous);
@@ -337,7 +345,7 @@ public class ScriptController {
             return;
         }
         try {
-            DataFrame fresh = capsules.data(cap.get(), 0, 0);
+            DataFrame fresh = withCalculated(capsules.data(cap.get(), 0, 0), tableId, name, log);
             store.save(appId, tableId, fresh);
             List<ColumnProfile> profiles = new ArrayList<>();
             for (int c = 0; c < fresh.columns().size(); c++) profiles.add(Profiler.profile(fresh.columns().get(c), fresh.columnValues(c)));
@@ -349,7 +357,56 @@ public class ScriptController {
     }
 
     @org.springframework.beans.factory.annotation.Autowired
+    private OrphanTables orphanTables;
+
+    /** Tablas del modelo que el script guardado ya no produce (se retiran al ejecutar, o con el botón «Retirar del modelo»). */
+    @GetMapping("/script/orphans")
+    public Map<String, Object> orphans(@PathVariable String appId) {
+        requireApp(appId);
+        List<Map<String, Object>> list = orphanTables.orphans(appId);
+        return Map.of("app_id", appId, "orphans", list, "count", list.size());
+    }
+
+    /** Retira del modelo las tablas huérfanas: body {tables?: [nombres]} (sin body, todas). Nunca toca tablas que el script produce. */
+    @PostMapping("/script/orphans/retire")
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> retireOrphans(@PathVariable String appId, @RequestBody(required = false) Map<String, Object> body) {
+        requireApp(appId);
+        List<String> names = null;
+        if (body != null && body.get("tables") instanceof List<?> l) {
+            names = new ArrayList<>();
+            for (Object o : l) names.add(String.valueOf(o));
+        }
+        List<String> done = orphanTables.retire(appId, names);
+        List<String> errors = orphanTables.lastErrors(appId);
+        String msg = done.isEmpty() ? "No había tablas huérfanas que retirar."
+                : "Tablas retiradas del modelo: " + String.join(", ", done) + ". Respaldo en " + orphanTables.backupDir(appId) + ".";
+        if (!errors.isEmpty()) msg += " " + String.join(" ", errors);
+        return Map.of("app_id", appId, "retired", done, "errors", errors, "backup_dir", orphanTables.backupDir(appId), "message", msg);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     private io.datasense.capsule.CapsuleRepository capsules;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.repo.CalculatedFieldRepository calcFields;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.engine.prepare.PrepareService prepareSvc;
+
+    /** Reaplica los campos calculados de la tabla sobre los datos recién traídos (la recarga sobrescribe el CSV). */
+    private DataFrame withCalculated(DataFrame df, String tableId, String name, List<String> log) {
+        String appId = jdbc.query("SELECT app_id FROM tables WHERE id = ?", (rs, i) -> rs.getString(1), tableId).stream().findFirst().orElse(null);
+        // Preparar datos va antes que los campos calculados: estos se escriben sobre las columnas ya preparadas.
+        if (appId != null) df = prepareSvc.reapply(appId, tableId, name, df, log);
+        List<io.datasense.repo.CalculatedFieldRepository.Def> defs = calcFields.list(tableId);
+        if (df == null || defs.isEmpty()) return df;
+        List<String> warnings = new ArrayList<>();
+        DataFrame out = io.datasense.engine.CalculatedFields.apply(df, defs, false, warnings);
+        warnings.forEach(w -> log.add("ADVERTENCIA: " + name + ": " + w));
+        log.add("  · " + name + ": " + (defs.size() - warnings.size()) + " campo(s) calculado(s) aplicado(s).");
+        return out;
+    }
 
     /** Recarga terminada (manual o programada): {@code result} = {ok, log, tables}. */
     public record ReloadDone(String appId, String trigger, String userId, Map<String, Object> result, long durationMs) {}
@@ -379,9 +436,14 @@ public class ScriptController {
             }
         }
         int total = 0;
+        // Tablas del modelo que ningún bloque del script produce: no se recargan; al final se retiran si la carga salió limpia.
+        List<Map<String, Object>> orphanList = orphanTables.orphans(appId);
+        java.util.Set<String> orphanNames = new java.util.HashSet<>();
+        for (Map<String, Object> o : orphanList) orphanNames.add(String.valueOf(o.get("name")).strip().toLowerCase(java.util.Locale.ROOT));
         for (Map<String, Object> row : tables.listTables(appId)) {
             String name = (String) row.get("name");
             String tableId = (String) row.get("id");
+            if (orphanNames.contains(name.strip().toLowerCase(java.util.Locale.ROOT))) continue;
             Map<String, Object> src = sources.get(tableId);
             if (src != null && "capsule".equals(src.get("connector"))) {
                 reloadFromCapsule(appId, tableId, name, src, user, log);
@@ -441,6 +503,7 @@ public class ScriptController {
                         DataFrame fresh = res == null ? null : res.df();
                         if (res != null) res.warnings().forEach(w -> log.add("  · " + name + ": " + w));
                         if (fresh != null && !fresh.columns().isEmpty()) {
+                            fresh = withCalculated(fresh, tableId, name, log);
                             store.save(appId, tableId, fresh);
                             List<ColumnProfile> profiles = new ArrayList<>();
                             for (int c = 0; c < fresh.columns().size(); c++)
@@ -480,8 +543,26 @@ public class ScriptController {
             summary.add(s);
         }
         log.add(String.format("Carga completa: %d tabla(s) y %,d filas.", summary.size(), total).replace(',', '.'));
+        List<String> retired = new ArrayList<>();
+        if (!orphanList.isEmpty()) {
+            List<String> names = new ArrayList<>();
+            for (Map<String, Object> o : orphanList) names.add(String.valueOf(o.get("name")));
+            boolean warned = log.stream().anyMatch(l -> l.startsWith("ADVERTENCIA"));
+            boolean busy = bigLoads.list(appId).stream().anyMatch(j -> "queued".equals(j.get("state")) || "running".equals(j.get("state")));
+            if (!warned && !busy) {
+                retired = orphanTables.retire(appId, names);
+                if (!retired.isEmpty())
+                    log.add("Tablas retiradas porque ya no están en el script: " + String.join(", ", retired)
+                            + " (respaldo en " + orphanTables.backupDir(appId) + ")");
+                for (String e : orphanTables.lastErrors(appId)) log.add("ADVERTENCIA: " + e);
+            } else {
+                log.add("ADVERTENCIA: " + (names.size() == 1 ? "la tabla " : "las tablas ") + String.join(", ", names)
+                        + " ya no " + (names.size() == 1 ? "está" : "están") + " en el script, pero no se retiraron porque la carga no terminó limpia ("
+                        + (warned ? "hubo advertencias" : "hay una carga big data en curso") + "). Vuelve a ejecutar el script.");
+            }
+        }
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("ok", true); out.put("log", log); out.put("tables", summary);
+        out.put("ok", true); out.put("log", log); out.put("tables", summary); out.put("retired", retired);
         out.put("rows", total); out.put("duration_ms", System.currentTimeMillis() - t0);
         return out;
     }

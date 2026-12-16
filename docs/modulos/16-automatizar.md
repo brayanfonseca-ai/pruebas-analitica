@@ -26,8 +26,38 @@ Puntaje 0–100 (Buena ≥ 85, Regular ≥ 60, Mala) con los problemas ordenados
 - Son personales: cualquiera que vea la app (también un visualizador en Producción) crea las suyas; editar o borrar una ajena exige ser administrador o tener `apps:publish`.
 
 ## Campana
-- Ahora la tiene **todo usuario**: cada uno ve sus eventos de automatización (alerta disparada / resuelta, recarga completada / con problemas, salud de datos) con filtro **Alertas**.
-- El administrador ve además la actividad de la plataforma, como antes. El estado de lectura («marcar leído», «vaciar») es por usuario.
+La tiene **todo usuario** y cada campana es **solo de esa persona**, administrador incluido: nunca muestra la actividad de otros.
+
+**Qué entra en la campana de una persona**
+
+| Grupo | `kind` | Cuándo | Para quién (`user_id`) |
+|---|---|---|---|
+| Su actividad | `app`, `publish`, `sheet`, `table`, `master`, `connection`, `collection`, `experiment`, `run` | Al crear el objeto (UI, API REST o MCP) | Quien hizo la petición |
+| Alertas y recargas | `alert`, `alert_ok`, `reload`, `reload_fail`, `health` | Al dispararse/resolverse la alerta o terminar la carga programada | Dueño de la alerta / de la programación |
+| Agente de guardia | `insight` | Al revisar tras una carga o a diario | Dueño del agente |
+| Flujos | `flow` | Nodo «Aviso en la campana» | Dueño del flujo |
+| Cápsulas | `capsule`, `capsule_fail` | Al compartirla / al fallar su actualización | Destinatario / dueño |
+| Dirigido a ella | `share_space`, `share_connection`, `comment` | Al añadirla a un espacio (directo o por grupo), compartirle una conexión o comentar en su app | El destinatario, nunca quien actúa |
+
+**Cómo se registra.** Un único punto, `repo/ActivityLog.java`, escribe en `automation_events` con el `user_id` de la persona a quien pertenece el evento:
+`record(userId, …)` (dueño explícito), `recordAsActor(…)` (usuario autenticado de la petición en curso; en hilos de fondo
+no hay actor y no se escribe nada) y `notifyOthers(recipients, actorId, …)` (avisos dirigidos, excluye a quien actúa).
+Lo llaman los repositorios que crean los objetos (`AppRepository`, `AppCopier`, `SheetRepository`, `TableRepository`,
+`MasterItemRepository`, `ConnectionRepository`, `CollectionRepository`, `ExperimentRepository`, `SpaceRepository`,
+`CommentRepository`), así UI, API y MCP pasan por el mismo camino. Los servicios de fondo (`AutomationService`,
+`WatchdogService`, `FlowEngine`, `CapsuleService`) usan `NotificationRepository.addEvent(…, ownerId)`, que delega en `ActivityLog.record`.
+
+**Histórico.** Antes la campana se derivaba de `created_at` de las tablas, sin autor, y el administrador veía todo. Eso se
+retiró. Al abrir la campana por primera vez tras el arranque se atribuyen los últimos 30 días solo donde hay dueño fiable
+(`apps.owner_id`, `collections.owner_id`, `data_connections.owner_id`, ids `bf-*`, idempotente y sin duplicar lo que ya
+registró `ActivityLog`). Hojas, tablas, maestros y ML anteriores no tienen autor y no se atribuyen a nadie.
+
+**Lectura por usuario.** `notification_state` guarda `<userId>:read_all_at` y `<userId>:cleared_at`; `notification_reads`,
+`<userId>|<nid>`. «Marcar todo como leído» y «Vaciar» (que no borra datos) solo afectan a quien los pulsa, y el contador `unread` es propio.
+Al borrar una cuenta (`UserRepository.delete`) se borran sus eventos y su estado de lectura.
+Los avisos emergentes de `topbar.js` salen del mismo feed y omiten lo que la persona acaba de hacer ella misma.
+
+No hay vista global de actividad en la campana. Para cambios de seguridad (roles, permisos, cuentas) está la auditoría (`GET /users/audit`, permiso `audit:view`).
 
 ## API
 | Método | Ruta | Descripción |
@@ -40,12 +70,13 @@ Puntaje 0–100 (Buena ≥ 85, Regular ≥ 60, Mala) con los problemas ordenados
 | PUT/DELETE | `/apps/{id}/alerts/{alertId}` | Edita / borra (dueño o `apps:publish`) |
 | POST | `/apps/{id}/alerts/{alertId}/check` | Revisa ahora |
 | GET | `/apps/{id}/health` | Salud de datos |
-| GET | `/notifications` | Ahora para todo usuario (`dashboard:view`) |
+| GET | `/notifications?limit=&unread=` | Campana propia `{items, unread, total}` (todo usuario, `dashboard:view`) |
+| POST | `/notifications/read-all`, `/notifications/{id}/read`, `/notifications/clear` | Estado de lectura de quien llama |
 
 Tablas: `schedules`, `reload_runs`, `table_loads`, `alerts`, `automation_events`.
 
 ## MCP
-`get_schedule`, `set_schedule`, `delete_schedule`, `run_reload_now`, `list_reload_runs`, `list_alerts`, `save_alert`, `check_alert`, `delete_alert`, `get_data_health`; `list_notifications` devuelve también los eventos `evt:*`.
+`get_schedule`, `set_schedule`, `delete_schedule`, `run_reload_now`, `list_reload_runs`, `list_alerts`, `save_alert`, `check_alert`, `delete_alert`, `get_data_health`; `list_notifications` devuelve la campana del usuario del MCP (ids `evt:*`).
 
 ## Archivos
 `backend-springboot/.../automation/AutomationService.java`, `HealthService.java`, `AutomationController.java`; `repo/NotificationRepository.java`, `web/NotificationController.java`, `web/ScriptController.java` (`runAs` + evento `ReloadDone`); `frontend/js/app-automatizar.js`, `topbar.js`, `css/theme.css` (sección 36).

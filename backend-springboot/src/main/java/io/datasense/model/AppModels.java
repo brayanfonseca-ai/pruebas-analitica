@@ -88,17 +88,21 @@ public final class AppModels {
     public record QueryResult(List<Object> labels, List<Double> values,
                               Double value, List<SeriesOut> series,
                               List<Object> labels2, List<List<List<Double>>> matrix,
-                              Map<String, Object> direct) {
+                              Map<String, Object> direct, Map<String, Object> warning) {
         public QueryResult(List<Object> labels, List<Double> values, Double value, List<SeriesOut> series) {
-            this(labels, values, value, series, null, null, null);
+            this(labels, values, value, series, null, null, null, null);
         }
         public QueryResult(List<Object> labels, List<Double> values, Double value, List<SeriesOut> series,
                            List<Object> labels2, List<List<List<Double>>> matrix) {
-            this(labels, values, value, series, labels2, matrix, null);
+            this(labels, values, value, series, labels2, matrix, null, null);
+        }
+        public QueryResult(List<Object> labels, List<Double> values, Double value, List<SeriesOut> series,
+                           List<Object> labels2, List<List<List<Double>>> matrix, Map<String, Object> direct) {
+            this(labels, values, value, series, labels2, matrix, direct, null);
         }
         /** Detalle de una consulta directa (motor, caché, tiempo, bytes, avisos); null en el resto de motores. */
         public QueryResult withDirect(Map<String, Object> info) {
-            return new QueryResult(labels, values, value, series, labels2, matrix, info);
+            return new QueryResult(labels, values, value, series, labels2, matrix, info, warning);
         }
     }
 

@@ -2,7 +2,7 @@
 //   · Menú hamburguesa: pliega el menú lateral a una columna de iconos (se recuerda).
 //   · Centro de ayuda (botón «?», F1 o «?»): guía, manual técnico, preguntas frecuentes
 //     y atajos, con buscador. Contenido en /help/ayuda.json (también lo lee el MCP).
-//   · Notificaciones (campana): actividad de la plataforma para el administrador
+//   · Notificaciones (campana): solo lo que hizo cada persona y lo que le concierne
 //     (GET /api/v1/notifications), con contador real, filtros, agrupado por día,
 //     marcar leídas / vaciar y avisos emergentes cuando llega algo nuevo.
 // Es un módulo ES; se carga en <head> con type="module" (se ejecuta antes de
@@ -412,6 +412,13 @@ const KIND = {
   connection: { label: "Nueva conexión", group: "datos", color: "#1f5fbf", icon: `<rect ${DUO} x="4" y="3.5" width="6" height="7" rx="1.6" transform="rotate(45 7 7)"/><rect ${DUO} x="14" y="13.5" width="6" height="7" rx="1.6" transform="rotate(45 17 17)"/><path d="m9.5 14.5 5-5"/>` },
   experiment: { label: "Nuevo experimento de ML", group: "ml", color: "#1f5fbf", icon: BRAIN },
   run: { label: "Modelo entrenado", group: "ml", color: "#1f5fbf", icon: `<path ${DUO} stroke="none" d="M3 17c3-6 6-6 8-3s6 3 10-4v11H3z"/><path d="M3 17c3-6 6-6 8-3s6 3 10-4"/><circle cx="21" cy="10" r="1.4" fill="currentColor"/>` },
+  publish: { label: "App publicada", group: "apps", color: "#6b9ad8", icon: ICON.analyze },
+  // Lo que otra persona dirige a quien lo ve
+  comment: { label: "Comentario en tu app", group: "compartido", color: "#6b9ad8", icon: `<path ${DUO} d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>` },
+  share_connection: { label: "Conexión compartida contigo", group: "compartido", color: "#1f5fbf", icon: ICON.database },
+  share_space: { label: "Te añadieron a un espacio", group: "compartido", color: "#b8902a", icon: ICON.book },
+  capsule: { label: "Cápsula compartida contigo", group: "compartido", color: "#1f5fbf", icon: ICON.box },
+  capsule_fail: { label: "Cápsula con problemas", group: "alertas", color: "#b8902a", icon: '<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5M12 9v4"/><circle cx="12" cy="16" r=".9" fill="currentColor"/>' },
   // Automatización (eventos personales: alertas y recargas programadas)
   alert: { label: "Alerta disparada", group: "alertas", color: "#b54848", icon: `<path ${DUO} d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.6a2 2 0 0 0 4 0M12 8v4"/><circle cx="12" cy="14.6" r=".9" fill="currentColor"/>` },
   alert_ok: { label: "Alerta resuelta", group: "alertas", color: "#1f5fbf", icon: `<circle ${DUO} cx="12" cy="12" r="9"/><path d="m8 12.3 2.6 2.6L16.2 9"/>` },
@@ -422,13 +429,14 @@ const KIND = {
   health: { label: "Salud de datos", group: "alertas", color: "#c46a2b", icon: `<path ${DUO} d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/><path d="M8 12h2l1-2 2 4 1-2h2"/>` },
 };
 const FILTERS = [
-  { id: "all", label: "Todas" }, { id: "unread", label: "No leídas" }, { id: "alertas", label: "Alertas" }, { id: "apps", label: "Apps" },
+  { id: "all", label: "Todas" }, { id: "unread", label: "No leídas" }, { id: "alertas", label: "Alertas" }, { id: "compartido", label: "Compartido" }, { id: "apps", label: "Apps" },
   { id: "datos", label: "Datos" }, { id: "hojas", label: "Hojas" }, { id: "ml", label: "ML" },
 ];
-const SEEN_KEY = "ds.notif.seen";
+// Última notificación vista, por persona: en un mismo navegador cada una tiene la suya.
+const seenKey = () => { try { return "ds.notif.seen:" + (authService.current()?.id || ""); } catch { return "ds.notif.seen:"; } };
+// Lo que la persona acaba de hacer ella misma no se anuncia con aviso emergente (sí queda en la campana).
+const OWN_ACTION = new Set(["app", "publish", "table", "sheet", "collection", "master", "connection", "experiment", "run"]);
 let notifEl = null, notifBell = null, feed = { items: [], unread: 0, total: 0 }, filter = "all", limit = 40, polling = null;
-
-const isAdmin = () => { try { return authService.current()?.role === "admin"; } catch { return false; } };
 
 function algoName(a) {
   const k = ALGO_BY_BACKEND(a);
@@ -449,7 +457,7 @@ function describe(n) {
   else if (n.kind === "master" && n.extra) sub = (n.extra === "measure" ? "Medida" : "Dimensión") + (sub ? " · " + sub : "");
   else if (n.kind === "table" && n.extra) sub = "desde " + n.extra + (sub ? " · " + sub : "");
   else if (n.kind === "experiment" && n.extra) sub = "tabla " + n.extra + (sub ? " · " + sub : "");
-  else if (KIND[n.kind]?.group === "alertas") sub = n.detail || "";
+  else if (["alertas", "compartido"].includes(KIND[n.kind]?.group)) sub = n.detail || "";
   return { k, title, sub, metric };
 }
 function rel(iso) {
@@ -491,13 +499,13 @@ function renderNotif() {
   const list = notifEl.querySelector(".ds-notif-list");
   notifEl.querySelector(".ds-notif-count").textContent = feed.unread ? `${feed.unread} sin leer` : "Al día";
   notifEl.querySelector(".ds-notif-count").classList.toggle("zero", !feed.unread);
-  notifEl.querySelector(".ds-notif-filters").innerHTML = FILTERS.filter((f) => isAdmin() || ["all", "unread", "alertas"].includes(f.id)).map((f) => {
+  notifEl.querySelector(".ds-notif-filters").innerHTML = FILTERS.map((f) => {
     const c = f.id === "all" ? feed.items.length : f.id === "unread" ? feed.items.filter((n) => !n.read).length : feed.items.filter((n) => KIND[n.kind]?.group === f.id).length;
     return `<button type="button" class="ds-notif-chip ${filter === f.id ? "on" : ""}" data-f="${f.id}">${esc(f.label)}<b>${c}</b></button>`;
   }).join("");
   const items = feed.items.filter((n) => filter === "all" || (filter === "unread" ? !n.read : KIND[n.kind]?.group === filter));
   if (!items.length) {
-    list.innerHTML = `<div class="ds-notif-empty"><div class="ds-notif-empty-ico">${SVG.bell}</div><strong>${filter === "unread" ? "Todo al día" : "Sin actividad"}</strong><small>${filter === "unread" ? "No tienes notificaciones sin leer." : isAdmin() ? "Las nuevas apps, cargas, hojas, modelos y tus alertas aparecerán aquí." : "Tus alertas y cargas programadas aparecerán aquí. Créalas en la vista «Automatizar» de una app."}</small></div>`;
+    list.innerHTML = `<div class="ds-notif-empty"><div class="ds-notif-empty-ico">${SVG.bell}</div><strong>${filter === "unread" ? "Todo al día" : "Sin actividad"}</strong><small>${filter === "unread" ? "No tienes notificaciones sin leer." : "Lo que hagas (apps, cargas, hojas, modelos) y lo que te concierna (tus alertas, recargas y lo que compartan contigo) aparecerá aquí."}</small></div>`;
     return;
   }
   let prev = "", html = "";
@@ -529,11 +537,11 @@ async function refresh(showToasts) {
     renderNotif();
     // Avisos emergentes: lo nuevo desde la última vez que se vio la página.
     let seen = "";
-    try { seen = localStorage.getItem(SEEN_KEY) || ""; } catch { /* noop */ }
-    const fresh = feed.items.filter((n) => !n.read && n.created_at > seen && (!prevIds.size || !prevIds.has(n.id)));
+    try { seen = localStorage.getItem(seenKey()) || ""; } catch { /* noop */ }
+    const fresh = feed.items.filter((n) => !n.read && !OWN_ACTION.has(n.kind) && n.created_at > seen && (!prevIds.size || !prevIds.has(n.id)));
     if (showToasts && seen && fresh.length) toast(fresh);
     const newest = feed.items[0]?.created_at;
-    if (newest && newest > seen) { try { localStorage.setItem(SEEN_KEY, newest); } catch { /* noop */ } }
+    if (newest && newest > seen) { try { localStorage.setItem(seenKey(), newest); } catch { /* noop */ } }
   } catch (err) {
     if (notifEl) notifEl.querySelector(".ds-notif-list").innerHTML = `<div class="ds-notif-empty"><strong>Sin conexión</strong><small>${esc(err.message)}</small></div>`;
   }
@@ -587,7 +595,7 @@ async function openNotif() {
         </header>
         <div class="ds-notif-filters"></div>
         <div class="ds-notif-list"><div class="ds-help-loading"><i></i><i></i><i></i></div></div>
-        <footer class="ds-notif-foot">Actividad de toda la plataforma · se actualiza sola</footer>
+        <footer class="ds-notif-foot">Tu actividad y lo que te concierne · se actualiza sola</footer>
       </section>`;
     document.body.appendChild(notifEl);
     notifEl.addEventListener("mousedown", (e) => closeAndPass(notifEl, e, closeNotif, notifBell));
@@ -617,9 +625,7 @@ async function openNotif() {
   placeNotif();
   requestAnimationFrame(() => notifEl.classList.add("open"));
   notifBell?.setAttribute("aria-expanded", "true");
-  notifEl.querySelector(".ds-notif-foot").textContent = isAdmin()
-    ? "Actividad de toda la plataforma y tus alertas · se actualiza sola"
-    : "Tus alertas y cargas programadas · se actualiza sola";
+  notifEl.querySelector(".ds-notif-foot").textContent = "Tu actividad y lo que te concierne · se actualiza sola";
   renderNotif();
   await refresh(false);
 }

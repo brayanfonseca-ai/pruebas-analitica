@@ -94,7 +94,7 @@ export async function render(mount, ctx) {
     </div>
     <div class="rp-wrap">
       ${!ready ? `<div class="rp-empty"><p>Esta aplicación aún no tiene datos cargados.</p>
-        <p class="rp-muted">Carga datos desde Script de datos para poder generar informes.</p></div>`
+        <p class="rp-muted">Carga datos desde Carga de datos para poder generar informes.</p></div>`
       : `<div id="rpPane"></div>`}
     </div>
     <div class="rp-progress-backdrop" id="rpProg" hidden>

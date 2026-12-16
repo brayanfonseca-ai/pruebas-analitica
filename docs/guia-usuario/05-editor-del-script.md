@@ -1,13 +1,13 @@
-# 5. El script de datos
+# 5. La carga de datos
 
-El **script de datos** es el texto que le dice a PROTHEO **qué tablas cargar y cómo prepararlas**. Si usas el selector de datos o
+La **carga de datos** es el script que le dice a PROTHEO **qué tablas cargar**. Si usas el selector de datos o
 subes archivos, PROTHEO lo escribe por ti. No tienes que programar, pero conviene saber dónde está y qué hace cada botón.
 
-Ábrelo en **Datos → Script de datos**.
+Ábrela en **Datos → Carga de datos**.
 
 ## La pantalla
 
-- **Arriba**: el nombre «Script de datos · *pestaña activa*» y los botones **Historial**, **Ver una vista previa de los datos**,
+- **Arriba**: el nombre «Carga de datos · *pestaña activa*» y los botones **Historial**, **Ver una vista previa de los datos**,
   **Guardar script**, **⛁ Fuentes** y **▶ Ejecutar script**.
 - **Centro**: las **pestañas** y el editor con el código (con números de línea). Una etiqueta te dice si el script está
   **auto-generado**, **editado** o **editado (sin guardar)**.
@@ -21,17 +21,25 @@ Un script largo se ordena en pestañas, por ejemplo una para traer los datos, ot
 - **+** (al lado de las pestañas): **agrega una pestaña**. Te pide un nombre y la crea al final.
 - **×** (en cada pestaña, cuando hay más de una): **elimina la pestaña**. Antes aparece una ventana que dice «¿Está seguro de que
   quiere eliminar la pestaña «…»?» y cuántas líneas de código se borrarán. Confirma con **Eliminar** o desiste con **Cancelar**.
-- Un clic en el nombre de una pestaña te lleva a su código.
-- La primera pestaña se llama **Main** y no desaparece al agregar otras.
+- Cada pestaña es una **sección** con su propio texto, como en Qlik: al elegir una, el editor muestra **solo** el código de esa
+  pestaña. Lo que escribes se une al resto del script al guardar o ejecutar; las otras pestañas no cambian.
+- Cada tabla o cada hoja de Excel que cargas crea **una pestaña nueva** con su propio bloque `CREATE TABLE … read_file(…)`,
+  sin tocar las que ya existen.
+- La primera pestaña se llama **Main** (o la que traiga el script) y no desaparece al agregar otras.
 
 > Eliminar o agregar una pestaña **no se guarda solo**: pulsa **Guardar script** para conservar el cambio.
+
+Si eliminas la pestaña de una tabla (o vacías el script), esa tabla **sale del modelo la próxima vez que ejecutes el
+script**, como en Qlik: el modelo tiene solo lo que el script carga. PROTHEO te avisa al eliminar la pestaña, al guardar y
+antes de ejecutar, y en **Tablas y campos** muestra las tablas pendientes con el botón **Retirar del modelo**. Sus datos
+quedan en un respaldo del servidor y la sección se puede recuperar desde el historial de versiones.
 
 ## Guardar y ejecutar
 
 - **Guardar script**: guarda el texto. Cada cambio queda en el historial de versiones, así que puedes volver atrás.
 - **▶ Ejecutar script**: ejecuta el script y reconstruye el modelo: trae las tablas, aplica las transformaciones y calcula las
   relaciones. Aparece la ventana **Cargando tus datos** con el avance, y al terminar un resumen de tablas, filas y campos con
-  accesos a **Ver tablas y campos** y **Mapa de relaciones**.
+  accesos a **Ver tablas y campos** y **Modelado de datos**.
 - Si una tabla vino de una conexión, la ejecución **la vuelve a traer de la fuente**. Si es una tabla **Big data**, la recarga
   corre en segundo plano.
 - **Ver una vista previa de los datos**: muestra las tablas resultantes sin volver a ejecutar.

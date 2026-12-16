@@ -288,7 +288,7 @@ public final class Permissions {
         if (path.startsWith("/users/roles")) return read ? USERS : ROLES_MANAGE;
         if (path.startsWith("/users/audit")) return AUDIT;
         if (path.startsWith("/users")) return USERS;
-        // La campana es de todos: cada uno ve sus alertas y recargas; el administrador, además, la actividad global.
+        // La campana es de todos y de cada uno: solo lo que esa persona hizo y lo que le concierne (también el administrador).
         if (path.startsWith("/notifications")) return APPS_VIEW;
         // Uso de los tableros (Inicio): ver el tablero y contar una visita es leer; el controlador comprueba que la
         // persona pueda ver la app que registra.
@@ -296,6 +296,8 @@ public final class Permissions {
         // Extensiones (gráficas personalizadas): todos las usan en las hojas; instalarlas o quitarlas es de administración.
         if (path.startsWith("/extensions")) return read ? APPS_VIEW : USERS;
         if (path.startsWith("/connections")) return path.matches("/connections/[^/]+/shares") || path.equals("/connections/share-targets") ? CONN_SHARE : CONN_USE;
+        // Gateways de datos: verlos o probarlos exige poder usar conexiones; crearlos, revocarlos o regenerar su token, poder administrarlas.
+        if (path.startsWith("/gateways")) return read || path.matches("/gateways/[^/]+/test") ? CONN_USE : CONN_SHARE;
         if (path.startsWith("/embeds")) return EMBED;
         if (path.startsWith("/capsules")) {
             if (path.matches("/capsules/[^/]+/(shares|share-targets)")) return CAPSULES_SHARE;
@@ -366,9 +368,10 @@ public final class Permissions {
                 if (del) return SHEETS_DELETE;
                 return post && tail.equals("/sheets") ? SHEETS_CREATE : SHEETS_EDIT;
             }
+            if (sub.equals("prepare")) return DATA_MODEL; // Preparar datos: incluso la lectura expone los datos crudos
             if (read) return APPS_VIEW;
-            if (sub.equals("tables")) return tail.contains("/field-overrides") ? DATA_MODEL : DATA_UPLOAD;
-            if (sub.equals("associations") || sub.equals("field-overrides")) return DATA_MODEL;
+            if (sub.equals("tables")) return tail.contains("/field-overrides") || tail.contains("/calculated-fields") ? DATA_MODEL : DATA_UPLOAD;
+            if (sub.equals("associations") || sub.equals("field-overrides") || sub.equals("data-model")) return DATA_MODEL;
             return SHEETS_EDIT;
         }
         return read ? APPS_VIEW : SHEETS_EDIT;

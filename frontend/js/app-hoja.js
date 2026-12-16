@@ -11,6 +11,7 @@
 // /master-items y /sheets. Este módulo no agrega ni calcula valores.
 
 import * as api from "./api.js";
+import { openHierarchyEditor, HIERARCHY_ICON, isHierarchy, levelNames } from "./hierarchy-editor.js";
 import { svg } from "./hub-nav.js";
 import {
   CHART_TYPES as BASE_TYPES, GROUPS as BASE_GROUPS, getType as baseGetType, typeIcon, roleLabel, defaultProps, isComplete, PALETTE, PALETTES, themeColor,
@@ -939,12 +940,12 @@ export async function render(mount, ctx) {
    * etiqueta de la dimensión en algún objeto de la hoja (incluidos los de contenedores); si no hay, el nombre del campo.
    */
   function fieldLabel(field) {
-    const m = st.masters.find((x) => x.kind === "dimension" && x.resolved?.field === field);
+    const m = st.masters.find((x) => x.kind === "dimension" && !isHierarchy(x) && x.resolved?.field === field);
     if (m?.name) return m.name;
     const walk = (objs) => {
       for (const o of objs || []) {
         for (const d of o.props?.dims || []) {
-          const r = d && resolveItem(d);
+          const r = d && !hierarchyOf(d) && resolveItem(d);
           if (r && r.field === field) { const l = d.label || r.label; if (l && l !== field) return l; }
         }
         const inner = walk(o.props?.children);
@@ -974,6 +975,76 @@ export async function render(mount, ctx) {
       return m?.format ? { ...it, fmt: m.format } : it;
     };
     return { ...props, measures: (props.measures || []).map(eff), dims: (props.dims || []).map(eff) };
+  }
+
+  /* ---------------- Drill-down (dimensiones jerárquicas) ----------------
+     Una dimensión maestra jerárquica es una lista ordenada de niveles. El nivel visible lo fija la selección asociativa:
+     es el primero que aún no tiene exactamente un valor seleccionado. Hacer clic en un valor lo selecciona (el gráfico baja
+     al siguiente nivel y la selección aparece en la barra de filtros); la ruta de navegación quita las selecciones de los
+     niveles inferiores para subir. Sin estado propio: borrar la selección en la barra de filtros también sube. */
+  const hierarchyOf = (item) => {
+    const m = item && item.source === "master" ? st.masters.find((x) => x.id === item.masterId) : null;
+    return isHierarchy(m) ? m : null;
+  };
+
+  /** Posición actual en la jerarquía: nº de niveles ya fijados por la selección (0 = primer nivel; tope = último nivel). */
+  function drillDepth(m) {
+    const lv = m.resolved.levels || [];
+    let d = 0;
+    while (d < lv.length - 1 && (st.selections[lv[d].field] || []).length === 1) d++;
+    return d;
+  }
+
+  const levelItem = (d, m, l, extra = {}) => ({
+    ...d, source: "field", masterId: undefined, table: l.table, field: l.field, calc: l.expr || undefined, label: undefined,
+    fmt: d.fmt && d.fmt !== "auto" ? d.fmt : (m.format || d.fmt), ...extra,
+  });
+
+  /**
+   * Props con cada dimensión jerárquica sustituida por el campo de su nivel actual (así todos los gráficos, tablas y
+   * extensiones funcionan sin saber de jerarquías). En un panel de filtrado se muestran todos los niveles.
+   * Devuelve las mismas props si no hay ninguna jerárquica.
+   */
+  function drillProps(props, def) {
+    if (!props?.dims?.some(hierarchyOf)) return props;
+    const dims = [];
+    for (const d of props.dims) {
+      const m = hierarchyOf(d);
+      if (!m) { dims.push(d); continue; }
+      const lv = m.resolved.levels || [];
+      if (def?.render === "filterpane") lv.forEach((l, i) => dims.push(levelItem(d, m, l, { id: `${d.id}~${i}` })));
+      else dims.push(levelItem(d, m, lv[drillDepth(m)], { drill: { masterId: m.id, depth: drillDepth(m) } }));
+    }
+    return { ...props, dims };
+  }
+
+  /** Ruta de navegación de un objeto con dimensiones jerárquicas: «Geografía › Colombia › Antioquia › Ciudad». */
+  function drillCrumbs(o, def) {
+    if (!def || def.render === "filterpane" || def.noData) return "";
+    const bars = [];
+    for (const d of o.props?.dims || []) {
+      const m = hierarchyOf(d);
+      if (!m) continue;
+      const lv = m.resolved.levels || [];
+      const depth = drillDepth(m);
+      const steps = [`<button type="button" class="ho-drill-step root" data-drill-m="${esc(m.id)}" data-drill-keep="0" title="Volver al primer nivel (${esc(displayOf(lv[0].field))})"><span class="ho-hier-ico">${HIERARCHY_ICON}</span>${esc(m.name)}</button>`];
+      for (let i = 0; i < depth; i++) {
+        const v = (st.selections[lv[i].field] || [])[0];
+        steps.push(`<button type="button" class="ho-drill-step" data-drill-m="${esc(m.id)}" data-drill-keep="${i + 1}" title="${esc(displayOf(lv[i].field))}: volver a este nivel">${esc(String(v))}</button>`);
+      }
+      steps.push(`<span class="ho-drill-step current" title="Nivel actual">${esc(displayOf(lv[depth].field))}</span>`);
+      bars.push(`<nav class="ho-drill" aria-label="Ruta de navegación de ${esc(m.name)}">${steps.join('<span class="ho-drill-sep">›</span>')}</nav>`);
+    }
+    return bars.join("");
+  }
+
+  /** Sube en la jerarquía: quita las selecciones de los niveles a partir de `keep` (0 = vuelve al primero). */
+  function drillUp(masterId, keep) {
+    const m = st.masters.find((x) => x.id === masterId);
+    if (!m) return;
+    const next = clone(st.selections);
+    (m.resolved.levels || []).slice(keep).forEach((l) => { delete next[l.field]; });
+    setSelections(next);
   }
 
   /** Evalúa un texto «=expresión» (título, subtítulo, nota) con el motor y las selecciones actuales; si falla muestra el texto original. */
@@ -1056,7 +1127,7 @@ export async function render(mount, ctx) {
     if (!el) return;
     const inner = el.querySelector(".ho-obj-inner");
     const def = getType(o.type);
-    const p = withFormats(o.props);
+    const p = withFormats(drillProps(o.props, def));
     const token = (tokens.get(o.id) || 0) + 1;
     tokens.set(o.id, token);
     destroyContent(o.id);
@@ -1086,6 +1157,7 @@ export async function render(mount, ctx) {
     inner.innerHTML = `
       ${titleOn ? `<div class="ho-obj-head">${p.title ? `<div class="ho-obj-title" style="${titleCss}"${dynAttr(p.title)}>${esc(p.title)}</div>` : ""}${p.subtitle ? `<div class="ho-obj-sub" style="${subCss}"${dynAttr(p.subtitle)}>${esc(p.subtitle)}</div>` : ""}</div>` : ""}
       ${!titleOn && st.edit && def && !def.noData && o.type !== "filterpane" ? `<div class="ho-obj-addtitle">⊕ Haz clic para añadir un título</div>` : ""}
+      ${drillCrumbs(o, def)}
       <div class="ho-obj-body"></div>
       ${footText ? `<div class="ho-obj-foot" style="${subCss}">${footText}</div>` : ""}`;
     // Título, subtítulo y nota que empiezan por «=» son expresiones: se evalúan con el motor.
@@ -1093,6 +1165,10 @@ export async function render(mount, ctx) {
       const raw = node.dataset.dyn;
       if (st.edit) node.title = `Expresión: ${raw}`;
       evalText(raw).then((txt) => { if (tokens.get(o.id) === token) node.textContent = txt; });
+    });
+    inner.querySelectorAll("[data-drill-m]").forEach((b) => {
+      b.disabled = st.edit;
+      b.addEventListener("click", (e) => { e.stopPropagation(); if (!st.edit) drillUp(b.dataset.drillM, Number(b.dataset.drillKeep)); });
     });
     const body = inner.querySelector(".ho-obj-body");
     const addTitle = inner.querySelector(".ho-obj-addtitle");
@@ -1966,7 +2042,7 @@ export async function render(mount, ctx) {
   async function applyPlan(action) {
     if (!action || typeof action !== "object") return "No había un plan que aplicar.";
     // El script de carga es cosa del editor, no de la hoja.
-    if (action.kind === "apply-script") return "Ese plan es para Script de datos, no para la hoja.";
+    if (action.kind === "apply-script") return "Ese plan es para Carga de datos, no para la hoja.";
 
     const prefix = [];
 
@@ -2273,13 +2349,14 @@ export async function render(mount, ctx) {
             <div class="ho-field" draggable="true" data-field="${esc(f.field)}" data-filter="${esc((f.display || f.field).toLowerCase())} ${esc(f.field.toLowerCase())}" title="${esc(f.display || f.field)} · ${esc(f.tables.join(", "))}">
               <span class="ho-ftype t-${f.type}">${f.type === "number" ? "#" : f.type === "date" ? "📅" : "Abc"}</span>
               <span class="ho-field-name">${esc(f.display || f.field)}</span>
-            </div>`).join("") : `<div class="ho-as-empty"><strong>No hay campos.</strong><span>Carga datos desde Script de datos.</span></div>`}
+            </div>`).join("") : `<div class="ho-as-empty"><strong>No hay campos.</strong><span>Carga datos desde Carga de datos.</span></div>`}
         </div>`;
     } else if (key === "maestros") {
       const dims = st.masters.filter((m) => m.kind === "dimension");
       const meas = st.masters.filter((m) => m.kind === "measure");
       const list = (items) => items.map((m) => `
-        <div class="ho-master" draggable="true" data-master="${m.id}" data-filter="${esc(m.name.toLowerCase())}" title="${esc(m.expression)}${m.description ? " · " + esc(m.description) : ""}">
+        <div class="ho-master${isHierarchy(m) ? " is-hier" : ""}" draggable="true" data-master="${m.id}" data-filter="${esc(m.name.toLowerCase())}" title="${isHierarchy(m) ? "Dimensión jerárquica: " : ""}${esc(m.expression)}${m.description ? " · " + esc(m.description) : ""}">
+          ${isHierarchy(m) ? `<span class="ho-hier-ico" aria-hidden="true">${HIERARCHY_ICON}</span>` : ""}
           <span class="ho-master-name">${esc(m.name)}</span>
           ${m.certified ? `<span class="ho-cert" title="Métrica certificada${m.certified_by ? " por " + esc(m.certified_by) : ""}${m.certified_note ? " · " + esc(m.certified_note) : ""}">✓ Certificada</span>` : ""}
           ${canEdit ? `<button class="ho-mini" data-master-edit="${m.id}" title="Editar">✎</button>` : ""}
@@ -2397,13 +2474,43 @@ export async function render(mount, ctx) {
     });
     a.querySelectorAll("[data-master-new]").forEach((b) => b.addEventListener("click", (e) => {
       e.preventDefault(); e.stopPropagation();
-      openMasterModal(b.dataset.masterNew, null);
+      if (b.dataset.masterNew === "dimension") openDimensionKindMenu(b);   // Única o Jerárquica (como en Qlik)
+      else openMasterModal(b.dataset.masterNew, null);
     }));
     a.querySelectorAll("[data-master-edit]").forEach((b) => b.addEventListener("click", (e) => {
       e.stopPropagation();
       const m = st.masters.find((x) => x.id === b.dataset.masterEdit);
-      openMasterModal(m.kind, m);
+      if (isHierarchy(m)) openHierarchyModal(m); else openMasterModal(m.kind, m);
     }));
+  }
+
+  /** «+» de Dimensiones: elegir entre dimensión única (campo o calculada) y jerárquica (drill-down). */
+  function openDimensionKindMenu(anchor) {
+    pop.innerHTML = `
+      <div class="ho-cat"><div class="ho-cat-list">
+        <button class="ho-cat-item" data-dim-kind="single"><strong>Única</strong><span class="ho-cat-sub">Un campo o una expresión</span></button>
+        <button class="ho-cat-item" data-dim-kind="hierarchy"><span class="ho-hier-ico" aria-hidden="true">${HIERARCHY_ICON}</span><strong>Jerárquica</strong><span class="ho-cat-sub">Varios niveles para bajar de uno en uno</span></button>
+      </div></div>`;
+    placePop(anchor);
+    pop.querySelectorAll("[data-dim-kind]").forEach((b) => b.addEventListener("click", () => {
+      closePop();
+      if (b.dataset.dimKind === "hierarchy") openHierarchyModal(null); else openMasterModal("dimension", null);
+    }));
+  }
+
+  /** Dimensión maestra jerárquica: crear o editar (la misma que se ve en la Capa de negocio). */
+  function openHierarchyModal(item) {
+    const refresh = async () => { await loadMasters(); renderAssets(); rerenderAllContent(); renderProps(); };
+    openHierarchyEditor({
+      fields: st.fields.map((f) => ({ field: f.field, label: f.display || f.field })),
+      item: item ? { name: item.name, description: item.description, levels: levelNames(item) } : null,
+      onSave: async ({ name, description, levels }) => {
+        if (item?.id) await api.updateMasterItem(ctx.appId, item.id, { kind: "dimension", name, description, levels });
+        else await api.createMasterItem(ctx.appId, { kind: "dimension", name, description, levels });
+        await refresh();
+      },
+      onDelete: item?.id ? async () => { await api.deleteMasterItem(ctx.appId, item.id); await refresh(); } : null,
+    });
   }
 
   /* ======================================================================
@@ -3190,12 +3297,12 @@ export async function render(mount, ctx) {
         </div>
         <div class="ho-cat-list">
           ${masters.length ? `<div class="ho-cat-group">${baseKind === "measure" ? "Medidas" : "Dimensiones"}</div>
-            ${[...masters].sort((a, b) => (b.certified ? 1 : 0) - (a.certified ? 1 : 0)).map((m) => `<button class="ho-cat-item" data-cat-master="${m.id}" data-filter="${esc(m.name.toLowerCase())}">${esc(m.name)}${m.certified ? ` <span class="ho-cert" title="Métrica certificada">✓</span>` : ""}</button>`).join("")}` : ""}
+            ${[...masters].sort((a, b) => (b.certified ? 1 : 0) - (a.certified ? 1 : 0)).map((m) => `<button class="ho-cat-item" data-cat-master="${m.id}" data-filter="${esc(m.name.toLowerCase())}">${isHierarchy(m) ? `<span class="ho-hier-ico" aria-hidden="true">${HIERARCHY_ICON}</span>` : ""}${esc(m.name)}${m.certified ? ` <span class="ho-cert" title="Métrica certificada">✓</span>` : ""}</button>`).join("")}` : ""}
           <div class="ho-cat-group">Campos</div>
           ${st.fields.length ? st.fields.map((f) => `
             <button class="ho-cat-item" data-cat-field="${esc(f.field)}" data-filter="${esc((f.display || f.field).toLowerCase())} ${esc(f.field.toLowerCase())}">
               <span class="ho-ftype t-${f.type}">${f.type === "number" ? "#" : f.type === "date" ? "📅" : "Abc"}</span>${esc(f.display || f.field)}
-            </button>`).join("") : `<div class="ho-cat-empty">No hay campos. Carga datos desde Script de datos.</div>`}
+            </button>`).join("") : `<div class="ho-cat-empty">No hay campos. Carga datos desde Carga de datos.</div>`}
         </div>
       </div>`;
     placePop(anchor);
@@ -3273,11 +3380,11 @@ export async function render(mount, ctx) {
     const hasData = !def.noData && def.render !== "filterpane" && !String(o.type).startsWith("ml-") && o.props.measures.length > 0;
     const noDataWhy = "Este objeto no tiene medidas que mostrar como tabla";
     const fetchData = async () => {
-      const spec = buildQuery(def, withFormats(o.props), resolveItem, st.selections);
+      const spec = buildQuery(def, withFormats(drillProps(o.props, def)), resolveItem, st.selections);
       if (!spec) throw new Error("Completa las dimensiones y medidas del objeto.");
       return { spec, res: await api.query(ctx.appId, spec) };
     };
-    const dimLabel = o.props.dims[0] ? itemLabel(o.props.dims[0]) : "";
+    const dimLabel = o.props.dims[0] ? itemLabel(drillProps(o.props, def).dims[0]) : "";
     const measureLabels = o.props.measures.map(itemLabel);
     const viewData = async () => {
       openModalHtml(`<div class="ho-modal-head"><h3>Datos · ${esc(o.props.title || def.label)}</h3><button class="ho-x" data-close>✕</button></div>

@@ -22,7 +22,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    F[Archivo .xlsx/.csv] -->|POST /apps/ID/tables| DC[DataController]
+    F[Archivo .xlsx/.xlsm/.xls/.csv] -->|POST /apps/ID/tables| DC[DataController]
     DC --> P[Profiler: infiere text/number/date]
     P --> T[(tables + columns en PostgreSQL)]
     P --> S[TableStore: materializa CSV]

@@ -126,7 +126,7 @@ esa contraseña, actualiza las variables en `mcp.json`.
 ## Limitaciones honestas
 - Es seguridad de aplicación para uso local/equipo: no hay HTTPS, recuperación por correo ni doble factor.
 - Los experimentos de ML se filtran por permiso (`ml:run`), no por el espacio de su app.
-- La Configuración es para administradores. La campana la tiene todo usuario: cada uno ve sus alertas y cargas programadas, y solo el administrador ve además la actividad de la plataforma (ver [16](./16-automatizar.md)).
+- La Configuración es para administradores. La campana la tiene todo usuario: cada uno ve solo lo que hizo y lo que le concierne (sus alertas, cargas programadas, cápsulas, flujos, lo que compartan con él). El administrador tampoco ve en su campana la actividad de otros (ver [16](./16-automatizar.md#campana)).
 - Alertas: las crea cualquiera que vea la app; editar o borrar una ajena exige `apps:publish`. Programar la carga exige `data:import` y corre con los permisos de quien la guardó.
 
 

@@ -58,7 +58,10 @@ model App {
   associations   Association[]
   table_sources  TableSource[]
   field_overrides FieldOverride[]
+  calculated_fields CalculatedField[]
+  table_prepare  TablePrepare[]
   logical_model  LogicalModel?
+  data_model     DataModel?
   experiments    MlExperiment[]
   note           AppNote?
   table_notes    TableNote[]
@@ -147,6 +150,8 @@ model DataTable {
 
   app     App           @relation(fields: [app_id], references: [id], onDelete: Cascade)
   columns TableColumn[]
+  calculated_fields CalculatedField[]
+  prepare        TablePrepare?
 
   @@index([app_id])
   @@map("tables")
@@ -358,6 +363,18 @@ model LogicalModel {
   @@map("logical_model")
 }
 
+/// Modelado de datos (entidad-relación): posiciones de las tarjetas, relaciones explícitas campo A ↔ campo B,
+/// estado de las asociaciones automáticas por nombre y tablas de enlace. Lo usa el motor asociativo.
+model DataModel {
+  app_id     String @id
+  doc_json   String
+  updated_at String
+
+  app App @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  @@map("data_model")
+}
+
 // ------------------------------------------------------------------ Machine Learning
 
 /// Fuente de datos: la tabla de una app (app_id + table_ref) o una cápsula (capsule_id).
@@ -511,6 +528,25 @@ model ConnectionShare {
 
   @@id([connection_id, user_id])
   @@map("connection_shares")
+}
+
+/// Gateways de datos: agentes que el cliente instala en su red y que se conectan de forma saliente a PROTHEO.
+/// Solo se guarda el hash SHA-256 del token; el token en claro se muestra una única vez al crearlo.
+model DataGateway {
+  id           String  @id
+  owner_id     String?
+  name         String
+  token_hash   String  @unique
+  token_hint   String
+  public_key   String?
+  version      String?
+  host_info    String?
+  last_seen_at String?
+  created_at   String
+  revoked_at   String?
+
+  @@index([owner_id])
+  @@map("data_gateways")
 }
 
 // ------------------------------------------------------------------ Notas para el agente
@@ -1031,4 +1067,44 @@ model Extension {
   updated_at  String
 
   @@map("extensions")
+}
+
+/// Campo calculado por fila de una tabla (como «Añadir campo → Campo calculado» del Gestor de datos de Qlik).
+/// `expr` va en la sintaxis nativa ([Campo], If, &, Year…). `position` es el orden de evaluación (un campo
+/// puede usar los calculados anteriores). Se materializa en el CSV de la tabla y se reaplica al recargar.
+model CalculatedField {
+  id          String  @id
+  app_id      String
+  table_id    String
+  name        String
+  expr        String
+  description String?
+  position    Int     @default(0)
+  created_at  String
+  updated_at  String
+
+  app   App       @relation(fields: [app_id], references: [id], onDelete: Cascade)
+  table DataTable @relation(fields: [table_id], references: [id], onDelete: Cascade)
+
+  @@unique([table_id, name])
+  @@index([app_id])
+  @@map("calculated_fields")
+}
+
+/// Preparar datos (estilo Power Query): «pasos aplicados» de una tabla. `steps_json` es la lista de pasos
+/// {id,type,enabled,params}; `raw_path` el dato crudo conservado (archivo .raw) y `state` draft|applied|error.
+model TablePrepare {
+  app_id     String
+  table_id   String  @id
+  steps_json String  @default("[]")
+  applied_at String?
+  raw_path   String?
+  state      String  @default("draft")
+  updated_at String
+
+  app   App       @relation(fields: [app_id], references: [id], onDelete: Cascade)
+  table DataTable @relation(fields: [table_id], references: [id], onDelete: Cascade)
+
+  @@index([app_id])
+  @@map("table_prepare")
 }

@@ -15,9 +15,9 @@ PROTHEO deja de imitar la interfaz de Qlik sin perder ninguna función. La fase 
 | Qué cambió · simular · actuar | **Explicar y actuar** | Explorar |
 | Informes | Informes | Comunicar |
 | Experimentos de ML (dentro de la app) | **Modelos de ML** | Inteligencia |
-| Editor de carga de datos | **Script de datos** | Datos |
+| Editor de carga de datos | **Carga de datos** (antes «Script de datos») | Datos |
 | Gestor de datos | **Tablas y campos** | Datos |
-| Visor del modelo de datos | **Mapa de relaciones** | Datos |
+| Visor del modelo de datos | **Modelado de datos** (antes «Mapa de relaciones», ver [03](./03-modelo-datos.md)) | Datos |
 | Modelo lógico | **Capa de negocio** | Datos |
 | Automatizar · alertas y salud | **Automatizar** | Operar |
 | Catálogo (hub) | **Aplicaciones** | — |
@@ -31,7 +31,7 @@ Las rutas y atajos no cambian (`#hoja`, `#editor`, `#datos`, `#modelo`, `#logico
 
 ## Otros ajustes
 - **Inicio:** se quitaron los elementos decorativos sin función («Agregar widgets» y la pestaña «Personal»). Las secciones se llaman «Abiertas hace poco» y «Más aplicaciones».
-- **Script de datos:** se quitaron los botones sin función «Depurar» y «Añadir desde el catálogo de datos».
+- **Carga de datos:** se quitaron los botones sin función «Depurar» y «Añadir desde el catálogo de datos».
 - **Hojas:** el rótulo automático de una medida pasa de `Sum(Ventas)` a «Suma de Ventas».
 - **Mapa de relaciones:** los iconos de clave tienen su tamaño real (antes `hub.css` los estiraba) y cada relación se rotula con los campos que comparte, en lugar de «association».
 
@@ -39,7 +39,7 @@ Las rutas y atajos no cambian (`#hoja`, `#editor`, `#datos`, `#modelo`, `#logico
 `pages/app.html`, `js/app.js`, `js/topbar.js`, `js/hub-nav.js`, `pages/inicio.html`, `pages/catalogo.html`, `js/app-editor.js`, `js/app-datos.js`, `js/app-modelo.js`, `js/app-logico.js`, `js/app-menu.js`, `js/app-hoja.js`, `help/ayuda.json`, `css/theme.css` (sección «Identidad PROTHEO»).
 
 ## Fase 2: pantallas por dentro
-### Script de datos
+### Carga de datos
 - El editor ocupa todo el ancho. Las **pestañas** del script son pestañas horizontales encima del editor (con **+** para añadir una).
 - **Fuentes** (plantillas y conexiones) es un cajón a la derecha que se abre con el botón **⛁ Fuentes** y se cierra con ✕. Se recuerda (`ds.ed.fuentes`); la primera vez se abre solo si la app no tiene script.
 - Los mensajes (comentar líneas, insertar bloques, cargas) salen en una **barra de estado** al pie, visible aunque Fuentes esté cerrado.
@@ -65,7 +65,7 @@ Archivos de la fase 2: `js/app-editor.js`, `js/app-hoja.js`, `js/app-modelo.js`,
 - **Crear**: solo acciones reales, en tres grupos (Análisis · Inteligencia y automatización · Datos y conexiones) y según los permisos de cada persona. Se retiraron las tarjetas de relleno copiadas de Qlik («Rodear a», «Guion», «Nota», «Receta de tabla», «Base de conocimientos», «Asistente», «Producto de datos», «Conjunto de datos», «Cargar») y las repetidas. Nuevas: **De archivo a tablero**, **Colección** (abre el formulario), **Tablero incrustado** y **Notas para agente**. Toda la tarjeta es el botón.
 - **Analizar**: ya no repite la lista de Aplicaciones; ahora es la galería de **cuadernos de análisis** de todas las apps, y cada app tiene la vista «Cuaderno de análisis» en Explorar (ver [21](./21-cuaderno-analisis.md)).
 - **Textos**: trato de *tú* en todas partes (se corrigieron «No tiene», «Puede», «Suelte», «Haga clic», «Seleccione», «Arrástrelos», «Recargue»…); nombres nuevos en los mensajes que aún decían «Gestor de datos», «Editor de carga», «Modelo lógico» o «Cargar datos»; plurales correctos («1 crítico», «2 tablas cargadas» en vez de «crítico(s)», «tabla(s)»); porcentajes en español («100 %» en vez de «100.0%»); plantillas de informe en minúscula de oración («Resumen ejecutivo», «Análisis por región»); modo «Con el asistente».
-- **Script de datos**: se ocultó el selector de «espacios» (nombres fijos de ejemplo que no filtraban nada).
+- **Carga de datos**: se ocultó el selector de «espacios» (nombres fijos de ejemplo que no filtraban nada).
 - **Tablas y campos**: el botón «Agregar datos» se veía blanco sobre blanco; ahora usa el color de la marca.
 - **Informes / Modelos de ML**: títulos alineados con el menú («Informes», «Modelos de ML»).
 

@@ -13,11 +13,11 @@
         },
         {
           "titulo": "Tu primera aplicación en 5 pasos",
-          "cuerpo": "- **Crear → Aplicación** y ponle un nombre.\n- Dentro de la app abre **Datos → Script de datos** (menú lateral) y sube un Excel o CSV desde *Fuentes* (o usa una conexión).\n- Pulsa **Ejecutar script**: el motor perfila los campos y arma el modelo.\n- Revisa el modelo en **Mapa de relaciones** (las tablas se asocian por nombres de campo iguales).\n- Ve a **Explorar → Hojas**, pulsa **Editar hoja** y arrastra gráficos, KPIs, tablas y filtros."
+          "cuerpo": "- **Crear → Aplicación** y ponle un nombre.\n- Dentro de la app abre **Datos → Carga de datos** (menú lateral) y sube un Excel (.xlsx, .xlsm, .xls) o CSV desde *Fuentes*, hasta 1 GB por archivo (o usa una conexión). En un libro eliges la hoja y la fila de encabezados; las macros de un .xlsm nunca se ejecutan, solo se leen los valores.\n- Pulsa **Ejecutar script**: el motor perfila los campos y arma el modelo.\n- Revisa el modelo en **Modelado de datos** (las tablas se asocian por nombres de campo iguales; arrastra un campo sobre otro para unir campos de nombre distinto).\n- Ve a **Explorar → Hojas**, pulsa **Editar hoja** y arrastra gráficos, KPIs, tablas y filtros."
         },
         {
           "titulo": "Navegación general",
-          "cuerpo": "- **Barra superior**: el logo de PROTHEO en el centro (vuelve a Inicio), Crear, **Ayuda (?)**, **Notificaciones**, modo claro/oscuro, el botón de **9 puntos** y tu perfil.\n- **Botón de 9 puntos** (junto al avatar): abre todas las secciones como una cuadrícula de iconos, al estilo de Google: Inicio, Crear, Colecciones, Aplicaciones, Espacios, Analizar, Experimentos de ML, Automatizaciones, Agentes, Cápsulas, Conexiones, Notas para agente, Embedding, Temas y Configuración. Solo ves las que tu permiso permite. Se recorre con las flechas y se cierra con `Esc`.\n- **Inicio** es el tablero de uso: visitas y personas de los últimos 7, 30 o 90 días con su tendencia, visitas por día, uso de cada tablero con sus hojas más vistas y los que nadie abrió. **Aplicaciones** reúne «Pregúntale a tus datos», lo que abriste hace poco y todas las apps.\n- Dentro de una app, el **menú lateral de la app** agrupa sus secciones: *Explorar* (Hojas, Explicar y actuar), *Comunicar* (Informes), *Inteligencia* (Modelos de ML), *Datos* (Script de datos, Tablas y campos, Mapa de relaciones, Capa de negocio) y *Operar* (Automatizar). Atajos `Alt + Shift + letra`; «‹ Aplicaciones» vuelve a la lista.\n- **Ctrl + K** abre la paleta de comandos en cualquier página."
+          "cuerpo": "- **Barra superior**: el logo de PROTHEO en el centro (vuelve a Inicio), Crear, **Ayuda (?)**, **Notificaciones**, modo claro/oscuro, el botón de **9 puntos** y tu perfil.\n- **Botón de 9 puntos** (junto al avatar): abre todas las secciones como una cuadrícula de iconos, al estilo de Google: Inicio, Crear, Colecciones, Aplicaciones, Espacios, Analizar, Experimentos de ML, Automatizaciones, Agentes, Cápsulas, Conexiones, Notas para agente, Embedding, Temas y Configuración. Solo ves las que tu permiso permite. Se recorre con las flechas y se cierra con `Esc`.\n- **Inicio** es el tablero de uso: visitas y personas de los últimos 7, 30 o 90 días con su tendencia, visitas por día, uso de cada tablero con sus hojas más vistas y los que nadie abrió. **Aplicaciones** reúne «Pregúntale a tus datos», lo que abriste hace poco y todas las apps.\n- Dentro de una app, el **menú lateral de la app** agrupa sus secciones: *Explorar* (Hojas, Explicar y actuar), *Comunicar* (Informes), *Inteligencia* (Modelos de ML), *Datos* (Carga de datos, Tablas y campos, Modelado de datos, Capa de negocio) y *Operar* (Automatizar). Atajos `Alt + Shift + letra`; «‹ Aplicaciones» vuelve a la lista.\n- **Ctrl + K** abre la paleta de comandos en cualquier página."
         },
         {
           "titulo": "Cuentas, roles y permisos",
@@ -56,7 +56,7 @@
         },
         {
           "titulo": "Carga de datos y script",
-          "cuerpo": "El **Script de datos** guarda un script por app (`GET/PUT /api/v1/apps/{id}/script`) y lo ejecuta con `POST /script/run`.\n\n- Archivos: `LOAD campo1, campo2 AS alias FROM [lib://DataFiles/archivo.csv];`\n- Conexiones: `LIB CONNECT TO 'nombre';` seguido de `SQL SELECT ...;`\n- **Pestañas**: el botón **+** añade una pestaña (`-- #pestaña Nombre`) sin quitar la primera (**Main**). La **×** de cada pestaña la elimina después de pedir confirmación; pulsa **Guardar script** para conservar el cambio.\n- Los cambios del Tablas y campos (renombrar, cambiar tipo, ocultar) se reflejan como `AS` y campos omitidos.\n- El **selector de datos** (estilo Power Query) permite elegir columnas, limpiar nulos, cambiar tipos, renombrar, filtrar y crear columnas calculadas, con modos de extracción **Todo**, **Parcial** o **Muestra**. Los pasos aplicados se ven y editan como script (*Ver script* / *Editar script*)."
+          "cuerpo": "La **Carga de datos** guarda un script por app (`GET/PUT /api/v1/apps/{id}/script`) y lo ejecuta con `POST /script/run`.\n\n- Archivos: `LOAD campo1, campo2 AS alias FROM [lib://DataFiles/archivo.csv];`\n- Conexiones: `LIB CONNECT TO 'nombre';` seguido de `SQL SELECT ...;`\n- **Pestañas**: el botón **+** añade una pestaña (`-- #pestaña Nombre`) sin quitar la primera (**Main**). La **×** de cada pestaña la elimina después de pedir confirmación; pulsa **Guardar script** para conservar el cambio. Cada pestaña muestra solo su sección; cada hoja o tabla cargada añade una pestaña nueva al final.\n- **Tablas que ya no están en el script**: al ejecutar, el modelo se reconstruye desde el script (como Qlik) y las tablas cuyo bloque se borró se retiran del modelo, con respaldo de sus datos en el servidor. **Tablas y campos** las avisa con el botón **Retirar del modelo**.\n- Los cambios del Tablas y campos (renombrar, cambiar tipo, ocultar) se reflejan como `AS` y campos omitidos.\n- **Libros de Excel** (.xlsx, .xlsm, .xlsb, .xls; hasta 1 GB): una ventana lista todas las hojas con filas, columnas y fila de encabezados; **Confirmar carga** crea una tabla y una pestaña por hoja. Las macros nunca se ejecutan.\n- El **selector de datos** de una conexión (Athena, bases de datos, S3) permite marcar varias tablas y elegir la extracción **Parcial**, **Muestra**, **Todo** (y en Athena **Big data** o **Consulta directa**); **Confirmar carga** deja una pestaña por tabla. Solo carga: las transformaciones serán de *Preparar datos*."
         },
         {
           "titulo": "Modelo asociativo",
@@ -72,7 +72,7 @@
         },
         {
           "titulo": "Conexiones de datos",
-          "cuerpo": "Conectores reales verificados: **Amazon S3** y **Amazon Athena**; además JDBC (PostgreSQL, MySQL, SQL Server…) y HTTP.\n\n- Se crean desde *Script de datos → Fuentes → Conexiones* o desde **Crear → Conexión de datos**.\n- **Probar conexión** valida credenciales antes de guardar.\n- **Conexiones realizadas** reúne las conexiones de todas las apps, permite explorar y previsualizar la extracción y genera el script de carga.\n- Las credenciales se guardan en la base local: no subas `data/` a un repositorio.\n- Una carga normal trae **hasta 200.000 filas** por extracción; para tablas más grandes de Athena usa **Big data** (ver el artículo siguiente)."
+          "cuerpo": "Conectores reales verificados: **Amazon S3** y **Amazon Athena**; además JDBC (PostgreSQL, MySQL, SQL Server…) y HTTP.\n\n- Se crean desde *Carga de datos → Fuentes → Conexiones* o desde **Crear → Conexión de datos**.\n- **Probar conexión** valida credenciales antes de guardar.\n- **Conexiones realizadas** reúne las conexiones de todas las apps, permite explorar y previsualizar la extracción y genera el script de carga.\n- Las credenciales se guardan en la base local: no subas `data/` a un repositorio.\n- Una carga normal trae **hasta 200.000 filas** por extracción; para tablas más grandes de Athena usa **Big data** (ver el artículo siguiente)."
         },
         {
           "titulo": "Consulta directa: Athena sin descargar datos",
@@ -100,7 +100,7 @@
         },
         {
           "titulo": "Notificaciones",
-          "cuerpo": "La campana muestra la **actividad de la plataforma** para el administrador: nuevas aplicaciones, datos cargados, hojas, colecciones, elementos maestros, conexiones, experimentos y ejecuciones de ML.\n\nNo hay una tabla de eventos aparte: el feed se deriva de lo que ya existe, así que cualquier creación (desde la interfaz, la API o el MCP) aparece sola. Se pueden marcar como leídas, filtrar por tipo y vaciar el panel sin borrar datos.\n\nAPI: `GET /api/v1/notifications`, `POST /read-all`, `POST /{id}/read`, `POST /clear`."
+          "cuerpo": "La campana es **solo tuya**: muestra lo que tú hiciste (apps, hojas, datos cargados, elementos maestros, conexiones, colecciones, experimentos de ML) y lo que te concierne: tus alertas y cargas programadas, tus flujos, agentes y cápsulas, los espacios o conexiones que compartan contigo y los comentarios en tus apps. Nadie ve la campana de otro, tampoco el administrador.\n\nCada evento se registra en el momento de la acción con su autor real, ya la hagas desde la interfaz, la API o el MCP. *Marcar como leídas* y *Vaciar* solo afectan a tu panel y no borran datos.\n\nAPI: `GET /api/v1/notifications`, `POST /read-all`, `POST /{id}/read`, `POST /clear`."
         },
         {
           "titulo": "Apariencia y temas",
@@ -109,6 +109,10 @@
         {
           "titulo": "Datos y archivos en disco",
           "cuerpo": "- **PostgreSQL** (base `protheo`, contenedor `protheo-postgres`, volumen `protheo-pgdata`): apps, hojas, modelo, usuarios, conexiones, experimentos, automatizaciones y agentes. El esquema lo gestiona Prisma (`database/prisma/schema.prisma`).\n- `backend-springboot/data/tables/`: los CSV materializados de las tablas cargadas.\n- Copia de seguridad: `docker exec protheo-postgres pg_dump -U protheo protheo > respaldo.sql` y copia de `data/tables/`.\n- Para empezar de cero: `docker compose down -v` (borra el volumen de la base) y mueve `data/tables/`."
+        },
+        {
+          "titulo": "Gateway de datos (SQL Server en la red del cliente)",
+          "cuerpo": "Si el SQL Server está en una red interna que PROTHEO no ve, instala un **gateway**: un pequeño servicio (carpeta `gateway/`, Node 18+) que corre en un equipo de esa red y se conecta **de salida** a PROTHEO por HTTPS; no hay que abrir puertos de entrada.\n\n1. **Conexiones → Gateways → Nuevo gateway**: ponle nombre y copia el token (se muestra **una sola vez**).\n2. En el equipo del cliente copia la carpeta `gateway/`, escribe la URL de PROTHEO, el token y los servidores permitidos (`allowedHosts`) en `gateway.config.json`, y arráncalo con `start-gateway.bat` o como servicio de Windows con `install-service.ps1`.\n3. Cuando la tarjeta diga **En línea** (con su última señal), crea la conexión SQL Server y elige **Conectar vía gateway**; el servidor se escribe tal como lo ve el equipo del gateway.\n\nEl gateway solo ejecuta consultas de lectura (rechaza `INSERT`, `UPDATE`, `DELETE`, `DROP`, `INTO`…), trae las tablas grandes por lotes (modo *Big data*) y no guarda ni registra contraseñas ni el token. **Regenerar token** invalida el anterior; **Revocar** corta el gateway y sus conexiones fallan con un mensaje claro hasta que uses otro gateway.\n\nAPI: `GET/POST /api/v1/gateways`. MCP: `list_gateways`, `create_gateway`, `revoke_gateway`, `create_gateway_connection`."
         }
       ]
     },
@@ -117,8 +121,8 @@
       "titulo": "Preguntas frecuentes",
       "tipo": "faq",
       "items": [
-        { "titulo": "Cargué un archivo pero no veo la tabla en la hoja", "cuerpo": "Después de subir el archivo pulsa **Ejecutar script** en el Script de datos: es lo que ejecuta el script y reconstruye el modelo. Luego recarga la hoja." },
-        { "titulo": "Me aparece una clave sintética, ¿qué hago?", "cuerpo": "Dos tablas comparten más de un campo con el mismo nombre. Renombra en el **Tablas y campos** los campos que no deben asociar (quedan como `AS` en el script) o crea una clave compuesta. Revisa el resultado en el **Mapa de relaciones**." },
+        { "titulo": "Cargué un archivo pero no veo la tabla en la hoja", "cuerpo": "Después de subir el archivo pulsa **Ejecutar script** en la Carga de datos: es lo que ejecuta el script y reconstruye el modelo. Luego recarga la hoja." },
+        { "titulo": "Me aparece una clave sintética, ¿qué hago?", "cuerpo": "Dos tablas comparten más de un campo con el mismo nombre. Renombra en el **Tablas y campos** los campos que no deben asociar (quedan como `AS` en el script) o crea una clave compuesta. Revisa el resultado en **Modelado de datos**, que también ofrece crear la clave compuesta o una tabla de enlace desde el aviso." },
         { "titulo": "¿Por qué un campo numérico sale como texto?", "cuerpo": "El perfilador infiere el tipo con los valores reales; si hay celdas con texto o separadores raros lo clasifica como texto. Cámbialo en el **Tablas y campos** (tipo forzado) o en el selector de datos (paso *Cambiar tipo*)." },
         { "titulo": "La conexión a Athena falla", "cuerpo": "Revisa región, base de datos y **workgroup**: el workgroup debe tener una *ubicación de salida* S3 configurada (el workgroup `primary` a veces no la tiene). Comprueba que tus credenciales IAM tengan permisos de Athena, Glue y S3." },
         { "titulo": "El asistente de IA no responde", "cuerpo": "Necesita credenciales válidas en `~/.aws` con acceso a Bedrock en `us-east-2`. Si tu sesión expiró, vuelve a autenticarte en AWS y repite la pregunta. Los informes tienen un respaldo determinista y no se bloquean." },
@@ -151,9 +155,9 @@
         { "titulo": "F1 o ?", "cuerpo": "Abrir este centro de ayuda (fuera de un campo de texto)." },
         { "titulo": "Esc", "cuerpo": "Cerrar paneles, menús y ventanas." },
         { "titulo": "Alt + Shift + A", "cuerpo": "Dentro de una app: vista Hoja." },
-        { "titulo": "Alt + Shift + E", "cuerpo": "Dentro de una app: Script de datos." },
+        { "titulo": "Alt + Shift + E", "cuerpo": "Dentro de una app: Carga de datos." },
         { "titulo": "Alt + Shift + D", "cuerpo": "Dentro de una app: Tablas y campos." },
-        { "titulo": "Alt + Shift + M", "cuerpo": "Dentro de una app: Mapa de relaciones." },
+        { "titulo": "Alt + Shift + M", "cuerpo": "Dentro de una app: Modelado de datos." },
         { "titulo": "Alt + Shift + G", "cuerpo": "Dentro de una app: Capa de negocio." },
         { "titulo": "Alt + Shift + R", "cuerpo": "Dentro de una app: Informes." },
         { "titulo": "Alt + Shift + L", "cuerpo": "Dentro de una app: Experimentos de ML." }

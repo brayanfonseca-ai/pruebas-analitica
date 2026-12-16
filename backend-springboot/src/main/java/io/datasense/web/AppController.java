@@ -42,8 +42,17 @@ public class AppController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public AppOut create(HttpServletRequest req, @Valid @RequestBody AppCreate body) {
-        return repo.createApp(body.name(), AccessService.current(req).id());
+        AppOut app = repo.createApp(body.name(), AccessService.current(req).id());
+        // App nueva: sus tablas no se asocian solas por el nombre de los campos (se relacionan en Modelado de datos).
+        if (dataModels != null) {
+            try { dataModels.setAutoAssociate(app.id(), new java.util.LinkedHashMap<>(), false); }
+            catch (RuntimeException ignored) { /* el modelo se crea igual al abrirlo */ }
+        }
+        return app;
     }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private io.datasense.engine.DataModelService dataModels;
 
     @GetMapping("/{appId}")
     public AppOut get(@PathVariable String appId) {

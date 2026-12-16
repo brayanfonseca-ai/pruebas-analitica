@@ -4,7 +4,8 @@
  *
  *  - Conexiones realizadas (stack global): listar, explorar, vista previa, cargar, borrar.
  *  - Datos: subir archivo (CSV/Excel), borrar tabla, preparacion de campos (overrides).
- *  - Modelo: asociaciones (recomendar, crear, aceptar, borrar).
+ *  - Modelo: asociaciones (recomendar, crear, aceptar, borrar) y Modelado de datos (relaciones campo A <-> campo B,
+ *    clave compuesta, tabla de enlace, posiciones del lienzo).
  *  - Elementos maestros y validador de expresiones.
  *  - Modelo logico (documento, activar/reset, grupos, paquetes, jerarquias, comportamientos, periodos).
  *  - Hojas: borrar, visibilidad, catalogo de tipos, anadir gráficos de ML.
@@ -16,7 +17,9 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, extname } from "node:path";
+import { openAsBlob } from "node:fs";
+import { stat } from "node:fs/promises";
 import { z } from "zod";
 import { get, post, put, del, postForm, toToolText } from "../http-client.js";
 import type { ContextTool } from "./context-tools.js";
@@ -26,6 +29,21 @@ const id = (d: string) => z.string().min(1).describe(d);
 const appId = { appId: id("Identificador de la aplicacion (appId).") };
 const A = (appIdValue: unknown) => `/api/v1/apps/${encodeURIComponent(String(appIdValue))}`;
 const E = (v: unknown) => encodeURIComponent(String(v));
+
+/** Formatos de tabla que acepta POST /apps/{appId}/tables y el límite de tamaño (1 GB; .xls 50 MB). */
+const DATA_EXT = [".xlsx", ".xlsm", ".xlsb", ".xls", ".csv", ".tsv", ".txt"];
+const MAX_UPLOAD = 1024 ** 3;
+const MAX_XLS = 50 * 1024 ** 2;
+
+/** Blob respaldado por el archivo en disco (no lo lee a memoria) tras validar formato y tamaño con el mismo mensaje que el servidor. */
+async function fileBlob(path: string): Promise<Blob> {
+  const ext = extname(path).toLowerCase();
+  if (!DATA_EXT.includes(ext)) throw new Error(`Formato no soportado: ${basename(path)}. Usa Excel (.xlsx, .xlsm, .xlsb, .xls) o texto (.csv, .tsv, .txt).`);
+  const size = (await stat(path)).size;
+  if (size > MAX_UPLOAD) throw new Error(`${basename(path)} pesa ${(size / 1024 ** 3).toFixed(2)} GB y el límite es 1 GB por archivo.`);
+  if (ext === ".xls" && size > MAX_XLS) throw new Error(`${basename(path)} pesa ${(size / 1024 ** 2).toFixed(1)} MB; los .xls se limitan a 50 MB (guárdalo como .xlsx).`);
+  return openAsBlob(path);
+}
 const free = (d: string) => z.record(z.string(), z.any()).describe(d);
 
 /** Quita claves undefined para no enviarlas al backend. */
@@ -164,7 +182,7 @@ const EXTRACTION = {
   database: z.string().optional().describe("Base (Athena)."),
   query: z.string().optional().describe("Consulta SQL propia (reemplaza 'table')."),
   key: z.string().optional().describe("Objeto S3 (CSV/xlsx)."),
-  mode: z.enum(["all", "partial", "sample", "big", "direct"]).optional().describe("all = todo sin limite (max 200.000 filas; en Athena usa big); partial = primeras 'limit' filas (default); sample = 'limit' filas aleatorias; big = (solo Athena) tabla completa por segmentos sin LIMIT: con preview_connection devuelve el script big data (marca #bigdata) y la carga se hace con start_big_load (load_connection lo rechaza); direct = (solo Athena) CONSULTA DIRECTA: no se descargan filas, load_connection registra solo el esquema (campos, tipos, particiones) y cada consulta (run_query, get_field_values, objetos de hoja) se ejecuta como SQL de agregacion en Athena; con preview_connection devuelve el script con la marca #directquery."),
+  mode: z.enum(["all", "partial", "sample", "big", "direct"]).optional().describe("all = todo sin limite (max 200.000 filas; en Athena usa big); partial = primeras 'limit' filas (default); sample = 'limit' filas aleatorias; big = (Athena y SQL Server, tambien via gateway) tabla completa por segmentos sin LIMIT: con preview_connection devuelve el script big data (marca #bigdata) y la carga se hace con start_big_load (load_connection lo rechaza); direct = (solo Athena) CONSULTA DIRECTA: no se descargan filas, load_connection registra solo el esquema (campos, tipos, particiones) y cada consulta (run_query, get_field_values, objetos de hoja) se ejecuta como SQL de agregacion en Athena; con preview_connection devuelve el script con la marca #directquery."),
   limit: z.number().optional().describe("Cantidad de filas para partial/sample (default 1000)."),
   tableName: z.string().optional().describe("Nombre de la tabla destino."),
   transform: z.object({
@@ -250,15 +268,15 @@ export const platformTools: ContextTool[] = [
   {
     name: "load_connection",
     title: "Cargar datos desde una conexion",
-    description: "Trae datos de una conexion (de cualquier app), aplica 'transform' (quitar/renombrar columnas, tipos, limpieza de nulos, calculadas, filtro, duplicados) y los materializa como tabla del modelo de 'appId'. mode: all (todo) | partial (primeras 'limit') | sample (aleatorias 'limit'). Maximo por extraccion: 200.000 filas (DATASENSE_CONN_MAX_ROWS); con mode=all se cuentan antes en el origen y, si se pasan, responde {ok:false,message} sin descargar (filtra un periodo con query, usa partial o, en Athena, start_big_load para la tabla completa sin limite). Reemplaza la tabla si existe; el script auto-generado queda con LIB CONNECT + LOAD + SQL y run_script re-extrae con las mismas transformaciones. Devuelve {ok, message, table, rowsExtracted, warnings?, replaced, script}. POST /api/v1/apps/{appId}/connections/{connId}/load.",
+    description: "Trae datos de una conexion (de cualquier app), aplica 'transform' (quitar/renombrar columnas, tipos, limpieza de nulos, calculadas, filtro, duplicados) y los materializa como tabla del modelo de 'appId'. mode: all (todo) | partial (primeras 'limit') | sample (aleatorias 'limit'). Maximo por extraccion: 200.000 filas (DATASENSE_CONN_MAX_ROWS); con mode=all se cuentan antes en el origen y, si se pasan, responde {ok:false,message} sin descargar (filtra un periodo con query, usa partial o, en Athena o SQL Server, start_big_load para la tabla completa sin limite). Reemplaza la tabla si existe; el script auto-generado queda con LIB CONNECT + LOAD + SQL y run_script re-extrae con las mismas transformaciones. Devuelve {ok, message, table, rowsExtracted, warnings?, replaced, script}. POST /api/v1/apps/{appId}/connections/{connId}/load.",
     inputShape: { ...appId, connId: id("Id de la conexion."), ...EXTRACTION },
     handler: async (a) => toToolText(await post(`${A(a.appId)}/connections/${E(a.connId)}/load`, pick(a, EXTRACTION_KEYS))),
   },
   {
     name: "start_big_load",
     title: "Carga big data (toda la tabla, por segmentos)",
-    description: "Big data para Amazon Athena: carga la tabla o consulta COMPLETA, sin tope de filas, en segundo plano. Athena la exporta en segmentos Parquet (UNLOAD), el servidor los descarga a disco y los graficos, KPI y filtros de esa tabla se calculan con un motor columnar sobre todas las filas (las vistas fila a fila usan una muestra de 20.000). Reemplaza la tabla si existe. Los pasos 'transform' no se aplican: filtra con 'query'. Responde al momento con el trabajo {id, state, step, ...}; sigue el avance con get_big_load. POST /api/v1/apps/{appId}/connections/{connId}/big-load.",
-    inputShape: { ...appId, connId: id("Id de la conexion Athena."), ...EXTRACTION },
+    description: "Big data para Amazon Athena y Microsoft SQL Server (directo o via gateway): carga la tabla o consulta COMPLETA, sin tope de filas, en segundo plano. Athena la exporta en segmentos Parquet (UNLOAD); SQL Server la lee con un cursor (o el gateway la envia por lotes) a disco y se convierte a Parquet. Los graficos, KPI y filtros de esa tabla se calculan con un motor columnar sobre todas las filas (las vistas fila a fila usan una muestra de 20.000). Via gateway aplica el tope maxRowsBigJob del agente (50 M por defecto) y falla con mensaje claro si se supera. Reemplaza la tabla si existe. Los pasos 'transform' no se aplican: filtra con 'query'. Responde al momento con el trabajo {id, state, step, rows, ...}; sigue el avance con get_big_load. POST /api/v1/apps/{appId}/connections/{connId}/big-load.",
+    inputShape: { ...appId, connId: id("Id de la conexion Athena o SQL Server."), ...EXTRACTION },
     handler: async (a) => toToolText(await post(`${A(a.appId)}/connections/${E(a.connId)}/big-load`, pick(a, EXTRACTION_KEYS.filter((k) => k !== "transform")))),
   },
   {
@@ -278,7 +296,7 @@ export const platformTools: ContextTool[] = [
   {
     name: "cancel_big_load",
     title: "Cancelar una carga big data",
-    description: "Cancela una carga big data en cola o en curso (detiene la exportacion de Athena o la descarga de segmentos; la tabla anterior, si existia, se conserva). Devuelve {ok:true}. DELETE /api/v1/apps/{appId}/connections/big-loads/{jobId}.",
+    description: "Cancela una carga big data en cola o en curso (detiene la exportacion de Athena, la descarga de segmentos o la lectura de SQL Server / del gateway; la tabla anterior, si existia, se conserva). Devuelve {ok:true}. DELETE /api/v1/apps/{appId}/connections/big-loads/{jobId}.",
     inputShape: { ...appId, jobId: id("Id del trabajo.") },
     handler: async (a) => toToolText(await del(`${A(a.appId)}/connections/big-loads/${E(a.jobId)}`)),
   },
@@ -319,6 +337,73 @@ export const platformTools: ContextTool[] = [
       description: z.string().optional().describe("Descripcion."), config: free("Configuracion del conector (parcial o completa).").optional(),
     },
     handler: async (a) => toToolText(await put(`/api/v1/connections/${E(a.connId)}`, pick(a, ["name", "space", "description", "config"]))),
+  },
+  /* ============================ Gateways de datos ============================ */
+  {
+    name: "list_gateways",
+    title: "Gateways de datos",
+    description: "Lista tus gateways de datos (agentes que el cliente instala en su red y que se conectan de forma saliente a PROTHEO para llegar a un SQL Server que PROTHEO no ve). Cada uno trae {id, name, status: online|offline|pending|revoked, last_seen_at, version, host, token_hint, connections (cuántas conexiones lo usan)}. Nunca devuelve el token. Para usar uno, crea la conexion SQL Server con config.gatewayId = id. GET /api/v1/gateways.",
+    inputShape: {},
+    handler: async () => toToolText(await get("/api/v1/gateways")),
+  },
+  {
+    name: "create_gateway",
+    title: "Crear un gateway de datos",
+    description: "Crea un gateway y devuelve {gateway, token}. El token (gwt_…) SOLO se muestra en esta respuesta: el cliente lo pone en gateway.config.json o en install-service.ps1 (ver docs/modulos/27-gateway-datos.md). Hasta que el agente se conecte, status = pending. Requiere connections:share. POST /api/v1/gateways con {name}.",
+    inputShape: { name: id("Nombre del gateway (max 80), p. ej. la red o el cliente donde se instalara.") },
+    handler: async (a) => toToolText(await post("/api/v1/gateways", { name: a.name })),
+  },
+  {
+    name: "rename_gateway",
+    title: "Renombrar un gateway",
+    description: "Cambia el nombre de un gateway propio. Requiere connections:share. PUT /api/v1/gateways/{gatewayId} con {name}.",
+    inputShape: { gatewayId: id("Id del gateway."), name: id("Nombre nuevo (max 80).") },
+    handler: async (a) => toToolText(await put(`/api/v1/gateways/${E(a.gatewayId)}`, { name: a.name })),
+  },
+  {
+    name: "test_gateway",
+    title: "Probar un gateway",
+    description: "Le pide un ping al agente y mide el tiempo de ida y vuelta. Devuelve {ok, message, details?}; si esta desconectado, {ok:false, message} con la causa probable. POST /api/v1/gateways/{gatewayId}/test.",
+    inputShape: { gatewayId: id("Id del gateway.") },
+    handler: async (a) => toToolText(await post(`/api/v1/gateways/${E(a.gatewayId)}/test`, {})),
+  },
+  {
+    name: "regenerate_gateway_token",
+    title: "Generar un token nuevo para un gateway",
+    description: "ACCION SENSIBLE: genera un token nuevo; el anterior deja de valer al instante (el agente instalado se desconecta hasta actualizar su configuracion) y un gateway revocado vuelve a estar activo. Devuelve {gateway, token}; el token solo se muestra aqui. Requiere connections:share. POST /api/v1/gateways/{gatewayId}/token.",
+    inputShape: { gatewayId: id("Id del gateway.") },
+    handler: async (a) => toToolText(await post(`/api/v1/gateways/${E(a.gatewayId)}/token`, {})),
+  },
+  {
+    name: "revoke_gateway",
+    title: "Revocar un gateway",
+    description: "ACCION DESTRUCTIVA: revoca el gateway; su token deja de valer y el agente se desconecta. Las conexiones que lo usan fallan hasta elegir otro gateway o regenerar el token. Requiere connections:share. POST /api/v1/gateways/{gatewayId}/revoke.",
+    inputShape: { gatewayId: id("Id del gateway.") },
+    handler: async (a) => toToolText(await post(`/api/v1/gateways/${E(a.gatewayId)}/revoke`, {})),
+  },
+  {
+    name: "delete_gateway",
+    title: "Eliminar un gateway",
+    description: "ACCION DESTRUCTIVA: elimina el gateway (y revoca su token). Las conexiones que lo usaban dejan de poder conectarse. Requiere connections:share. DELETE /api/v1/gateways/{gatewayId}.",
+    inputShape: { gatewayId: id("Id del gateway.") },
+    handler: async (a) => toToolText(await del(`/api/v1/gateways/${E(a.gatewayId)}`)),
+  },
+  {
+    name: "create_gateway_connection",
+    title: "Crear una conexion SQL Server via gateway",
+    description: "Atajo para crear una conexion Microsoft SQL Server que se ejecuta por un gateway (en vez de salir desde PROTHEO). El gateway debe ser tuyo y no estar revocado. 'host' es el servidor tal como lo ve el equipo del gateway (admite SERVIDOR\\INSTANCIA y servidor,puerto). authType sql (usuario/contraseña, recomendado un usuario db_datareader) o windows (con domain). La contraseña viaja cifrada con la clave publica del gateway. Despues usa test_connection / browse_connection / preview_connection / load_connection como con cualquier conexion. Devuelve 201 con la conexion. POST /api/v1/connections con connector 'sqlserver' y config.gatewayId.",
+    inputShape: {
+      name: id("Nombre de la conexion."), gatewayId: id("Id del gateway (list_gateways)."), host: id("Servidor SQL (nombre, IP, SERVIDOR\\INSTANCIA o servidor,puerto)."),
+      database: id("Base de datos."), port: z.string().optional().describe("Puerto (vacio = 1433 o el de la instancia)."),
+      authType: z.enum(["sql", "windows"]).optional().describe("sql (defecto) o windows."), domain: z.string().optional().describe("Dominio (solo windows)."),
+      username: z.string().optional(), password: z.string().optional(),
+      encrypt: z.boolean().optional().describe("Cifrar con TLS (defecto true)."), trustServerCertificate: z.boolean().optional().describe("Confiar en el certificado (defecto true)."),
+      space: z.string().optional().describe("Espacio."),
+    },
+    handler: async (a) => {
+      const config = pick(a, ["gatewayId", "host", "database", "port", "authType", "domain", "username", "password", "encrypt", "trustServerCertificate"]);
+      return toToolText(await post("/api/v1/connections", { name: a.name, connector: "sqlserver", space: a.space, config }));
+    },
   },
   {
     name: "get_connection_share_targets",
@@ -521,16 +606,146 @@ export const platformTools: ContextTool[] = [
   /* ============================ Datos ============================ */
   {
     name: "upload_table",
-    title: "Subir archivo (CSV/Excel) como tabla",
-    description: "Sube un archivo local (.csv, .xlsx, .xls) a una app y lo materializa como tabla. POST multipart /api/v1/apps/{appId}/tables.",
-    inputShape: { ...appId, filePath: id("Ruta absoluta del archivo en el equipo donde corre el MCP.") },
+    title: "Subir archivo (Excel/CSV) como tabla",
+    description:
+      "Sube un archivo local a una app y lo guarda como tabla. Formatos: Excel (.xlsx, .xlsm, .xlsb, .xls) y texto (.csv, .tsv, .txt); máximo 1 GB por archivo " +
+      "(.xls: 50 MB). Las macros de un .xlsm/.xlsb NUNCA se ejecutan: solo se leen los valores. Para varias hojas usa inspect_workbook + load_workbook_sheets. " +
+      "Se procesa en streaming en disco; una tabla de más de 6 millones de celdas se convierte a tabla grande (Parquet + muestra) y todas sus filas se consultan igual. " +
+      "Para Excel: sheet (nombre de la hoja; por defecto la primera) y headerRow (fila de Excel con los encabezados; por defecto la primera con datos). " +
+      "Se envía el archivo con filePath, o un libro ya subido con inspect_workbook usando uploadId (no se vuelve a enviar). " +
+      "Devuelve la tabla {id, name, rows, columns, preview}. Si el libro tiene varias hojas y eliges una, la tabla se llama «archivo_hoja». " +
+      "POST multipart /api/v1/apps/{appId}/tables {file | upload_id, sheet?, header_row?}.",
+    inputShape: {
+      ...appId,
+      filePath: z.string().optional().describe("Ruta absoluta del archivo en el equipo donde corre el MCP (si no usas uploadId)."),
+      uploadId: z.string().optional().describe("upload_id devuelto por inspect_workbook (en lugar de filePath)."),
+      sheet: z.string().optional().describe("Excel: nombre de la hoja (por defecto la primera)."),
+      headerRow: z.number().int().min(1).optional().describe("Excel: número de fila de Excel con los encabezados (por defecto la primera fila con datos)."),
+    },
     handler: async (a) => {
-      const path = String(a.filePath);
-      const buf = await readFile(path);
       const form = new FormData();
-      form.append("file", new Blob([buf]), basename(path));
+      if (a.uploadId) form.append("upload_id", String(a.uploadId));
+      else {
+        if (!a.filePath) throw new Error("Indica filePath (archivo local) o uploadId (libro subido con inspect_workbook).");
+        form.append("file", await fileBlob(String(a.filePath)), basename(String(a.filePath)));
+      }
+      if (a.sheet) form.append("sheet", String(a.sheet));
+      if (a.headerRow) form.append("header_row", String(a.headerRow));
       return toToolText(await postForm(`${A(a.appId)}/tables`, form));
     },
+  },
+  {
+    name: "inspect_workbook",
+    title: "Ver las hojas de un libro de Excel antes de cargarlo",
+    description:
+      "Lista las hojas de un libro de Excel. Sube el libro (.xlsx, .xlsm, .xlsb, .xls; máx. 1 GB, .xls 50 MB) SIN crear tablas y devuelve {upload_id, filename, size, sheets:[nombres], " +
+      "sheet_info:[{name, rows, columns, exact}] (filas y columnas de TODAS las hojas; en .xlsx/.xlsm es la dimensión declarada por Excel, exact=false; -1 = desconocido), " +
+      "sheet (la mostrada), rows:[{row (número de fila de Excel), cells}] (primeras 30 filas), max_columns}. " +
+      "Luego carga varias hojas con load_workbook_sheets (una tabla y una sección de script por hoja) o una sola con upload_table(uploadId, sheet, headerRow); el libro no se vuelve a enviar. " +
+      "Para ver otra hoja del mismo libro pasa uploadId y sheet en lugar de filePath. El libro subido vence a los 30 minutos (o con discard_workbook_upload). " +
+      "POST multipart /api/v1/apps/{appId}/tables/inspect (file) · POST /api/v1/apps/{appId}/tables/inspect/{uploadId} {sheet}.",
+    inputShape: {
+      ...appId,
+      filePath: z.string().optional().describe("Ruta absoluta del libro (primera llamada)."),
+      uploadId: z.string().optional().describe("upload_id de una llamada anterior, para ver otra hoja."),
+      sheet: z.string().optional().describe("Hoja a mostrar (con uploadId)."),
+    },
+    handler: async (a) => {
+      if (a.uploadId) return toToolText(await post(`${A(a.appId)}/tables/inspect/${E(a.uploadId)}`, { sheet: a.sheet }));
+      if (!a.filePath) throw new Error("Indica filePath (primera llamada) o uploadId (para ver otra hoja).");
+      const form = new FormData();
+      form.append("file", await fileBlob(String(a.filePath)), basename(String(a.filePath)));
+      return toToolText(await postForm(`${A(a.appId)}/tables/inspect`, form));
+    },
+  },
+  {
+    name: "load_workbook_sheets",
+    title: "Cargar varias hojas de un libro de Excel (una tabla y una sección de script por hoja)",
+    description:
+      "Carga las hojas elegidas de un libro ya subido con inspect_workbook, cada una como una tabla separada (lo mismo que «Confirmar carga» en la ventana de hojas de Carga de datos). " +
+      "sheets: [{sheet, headerRow?, name?}]; sin name la tabla se llama «libro_hoja». Solo carga: no transforma nada. Las macros de un .xlsm/.xlsb nunca se ejecutan. " +
+      "Una hoja que falla (vacía, nombre de tabla ya usado…) no frena las demás y va en errors; si todas cargan, el libro subido se borra del servidor. " +
+      "Con addToScript (por defecto true) añade al FINAL del script de carga una sección (pestaña «-- #pestaña <hoja>») por cada hoja cargada, sin tocar las secciones existentes; " +
+      "si la tabla ya tiene un bloque en el script, no añade otro (lo indica en script.skipped). " +
+      "Devuelve {tables:[{sheet, table:{id, name, rows, columns}, script}], errors:[{sheet, message}], script?:{version, added:[pestañas], skipped:[tablas]}}. " +
+      "POST /api/v1/apps/{appId}/tables/inspect/{uploadId}/load {sheets:[{sheet, header_row, name}]} y, con addToScript, GET + PUT /api/v1/apps/{appId}/script.",
+    inputShape: {
+      ...appId,
+      uploadId: id("upload_id devuelto por inspect_workbook."),
+      sheets: z.array(z.object({
+        sheet: z.string().min(1).describe("Nombre exacto de la hoja."),
+        headerRow: z.number().int().min(1).optional().describe("Fila de Excel con los encabezados (por defecto la primera con datos)."),
+        name: z.string().optional().describe("Nombre de la tabla (por defecto «libro_hoja»)."),
+      })).min(1).describe("Hojas a cargar."),
+      addToScript: z.boolean().optional().describe("Añadir una sección de script por hoja (por defecto true)."),
+    },
+    handler: async (a) => {
+      const sheets = (a.sheets as Array<{ sheet: string; headerRow?: number; name?: string }>).map((s) => ({ sheet: s.sheet, header_row: s.headerRow, name: s.name }));
+      // El script se lee ANTES de cargar: si la app aún usa el auto-generado, después de cargar ya incluiría las tablas
+      // nuevas (todas en la primera pestaña) y cada hoja parecería «ya estar» en el script.
+      const cur = (a.addToScript === false ? {} : await get(`${A(a.appId)}/script`)) as { text?: string };
+      const r = await post(`${A(a.appId)}/tables/inspect/${E(a.uploadId)}/load`, { sheets }) as { tables: Array<{ sheet: string; table: { name: string }; script: string }>; errors: unknown[] };
+      if (a.addToScript === false || !r.tables?.length) return toToolText(r);
+      let text = String(cur.text || "").replace(/\s+$/, "");
+      const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const tabs = new Set([...text.matchAll(/^[ \t]*(?:\/\/\/\$tab|--[ \t]*#pesta[ñn]a)[ \t]*(.*)$/gim)].map((m) => m[1].trim().toLowerCase()));
+      const added: string[] = [], skipped: string[] = [];
+      for (const t of r.tables) {
+        const nm = esc(t.table.name);
+        if (new RegExp(`^[ \\t]*CREATE[ \\t]+(?:OR[ \\t]+REPLACE[ \\t]+)?TABLE[ \\t]+(?:"${nm}"|\\[${nm}\\]|${nm})[ \\t]+AS\\b`, "im").test(text)) { skipped.push(t.table.name); continue; }
+        let tab = t.sheet, n = 2;
+        // Misma regla que la interfaz: si dos libros traen una hoja con el mismo nombre, la segunda pestaña se llama como su tabla.
+        if (tabs.has(tab.toLowerCase()) && !tabs.has(t.table.name.toLowerCase())) tab = t.table.name;
+        const base = tab;
+        while (tabs.has(tab.toLowerCase())) tab = `${base} (${n++})`;
+        tabs.add(tab.toLowerCase());
+        const block = t.script.replace(/^[ \t]*--[ \t]*#pesta[ñn]a.*\n/im, `-- #pestaña ${tab}\n`).replace(/\s+$/, "");
+        text = (text ? text + "\n\n" : "") + block;
+        added.push(tab);
+      }
+      if (!added.length) return toToolText({ ...r, script: { added, skipped } });
+      const sv = await put(`${A(a.appId)}/script`, { text: text + "\n", message: `Carga de hojas: ${added.join(", ")}` }) as { version?: number };
+      return toToolText({ ...r, script: { version: sv.version, added, skipped } });
+    },
+  },
+  {
+    name: "list_orphan_tables",
+    title: "Tablas que ya no están en el script de carga",
+    description:
+      "Lista las tablas del modelo que el script de carga guardado ya no produce (su bloque se borró del script, o se vació el script) pero que una versión anterior sí producía. " +
+      "Son las que se retiran del modelo la próxima vez que se ejecuta el script (run_script) si la carga termina sin advertencias. Las tablas que nunca estuvieron en el script " +
+      "(subidas desde Tablas y campos sin tocar el script) no aparecen. Devuelve {app_id, orphans:[{id, name}], count}. GET /api/v1/apps/{appId}/script/orphans.",
+    inputShape: { ...appId },
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/script/orphans`)),
+  },
+  {
+    name: "retire_orphan_tables",
+    title: "Retirar del modelo las tablas que ya no están en el script",
+    description:
+      "ACCION DESTRUCTIVA (recuperable): retira del modelo las tablas huérfanas (ver list_orphan_tables), igual que el botón «Retirar del modelo» de Tablas y campos: " +
+      "borra su registro, columnas, asociaciones, relaciones del Modelado, campos calculados, origen y preparación de campos. Antes deja un respaldo en " +
+      "{data-dir}/backups/tablas-retiradas/{appId}/ con manifest.json y los archivos de datos movidos (CSV, segmentos big data, consulta directa); si el respaldo falla, la tabla no se toca. " +
+      "Nunca toca tablas que el script produce ni de otras apps. tables: nombres a retirar (por defecto todas las huérfanas). " +
+      "Devuelve {app_id, retired:[nombres], errors:[...], backup_dir, message}. POST /api/v1/apps/{appId}/script/orphans/retire {tables?}.",
+    inputShape: {
+      ...appId,
+      tables: z.array(z.string().min(1)).optional().describe("Nombres de tablas huérfanas a retirar (por defecto, todas)."),
+    },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/script/orphans/retire`, a.tables ? { tables: a.tables } : {})),
+  },
+  {
+    name: "discard_workbook_upload",
+    title: "Descartar un libro subido con inspect_workbook",
+    description: "Borra del servidor el libro que se subió con inspect_workbook y que ya no se va a cargar. Devuelve {ok:true}. DELETE /api/v1/apps/{appId}/tables/inspect/{uploadId}.",
+    inputShape: { ...appId, uploadId: id("upload_id de inspect_workbook.") },
+    handler: async (a) => { await del(`${A(a.appId)}/tables/inspect/${E(a.uploadId)}`); return toToolText({ ok: true }); },
+  },
+  {
+    name: "get_app_storage",
+    title: "Espacio en disco de una app",
+    description: "Cuánto ocupa la app en el disco del servidor: {app_id, bytes (total), upload_limit_bytes (1 GB por archivo subido), tables:[{id, name, kind (csv|big|direct), bytes}]}. Incluye los segmentos Parquet de las tablas grandes. GET /api/v1/apps/{appId}/storage.",
+    inputShape: { ...appId },
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/storage`)),
   },
   {
     name: "delete_table",
@@ -552,6 +767,43 @@ export const platformTools: ContextTool[] = [
     description: "Reemplaza la preparacion de campos: [{source_field, rename?, forced_type? (text|number|date), hidden?}]. PUT /api/v1/apps/{appId}/tables/{tableId}/field-overrides.",
     inputShape: { ...appId, tableId: id("Id de la tabla."), overrides: z.array(z.record(z.string(), z.any())).describe("Lista de overrides.") },
     handler: async (a) => toToolText(await put(`${A(a.appId)}/tables/${E(a.tableId)}/field-overrides`, a.overrides)),
+  },
+
+  /* ============================ Campos calculados por fila ============================ */
+  {
+    name: "list_calculated_fields",
+    title: "Campos calculados de una tabla",
+    description: "Lista los campos calculados por fila de una tabla (el «Campo calculado» del Gestor de datos): {supported, reason?, fields:[{id,name,expr,native,description,type,fields,materialized}], load_computed:[columnas calculadas de la carga (asistente/script), solo lectura aqui], columns:[columnas fisicas con tipo]}. supported=false en tablas big data y consulta directa (reason lo explica). GET /api/v1/apps/{appId}/tables/{tableId}/calculated-fields.",
+    inputShape: { ...appId, tableId: id("Id de la tabla (list_tables).") },
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/tables/${E(a.tableId)}/calculated-fields`)),
+  },
+  {
+    name: "preview_calculated_field",
+    title: "Validar y previsualizar un campo calculado",
+    description: "Valida una formula por fila sobre la tabla y devuelve sin guardar {native, fields, type, rows:[{campo.., __result}] (20 primeras filas), evaluated, empty, errors}. La formula va en SQL (precio - costo, YEAR(fecha), UPPER(region), CASE WHEN … END, COALESCE, ROUND, 'a' || b) o con la sintaxis anterior ([precio] - [costo], If([x]>0,'Si','No'), Year([fecha])); solo funciones por fila, NO agregaciones. Los campos son columnas fisicas de la tabla (y otros campos calculados). Error 400 con el motivo si no es valida. POST /api/v1/apps/{appId}/tables/{tableId}/calculated-fields/preview.",
+    inputShape: { ...appId, tableId: id("Id de la tabla."), expr: z.string().describe("Formula por fila."), name: z.string().optional().describe("Nombre propuesto (valida que no choque con un campo)."), fieldId: z.string().optional().describe("Id del campo calculado que se esta editando.") },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/tables/${E(a.tableId)}/calculated-fields/preview`, { expr: a.expr, name: a.name, field_id: a.fieldId })),
+  },
+  {
+    name: "create_calculated_field",
+    title: "Crear campo calculado",
+    description: "Crea un campo calculado por fila en una tabla: se guarda en el modelo de la app, se MATERIALIZA como una columna mas de la tabla (disponible en graficos, filtros y asociaciones como cualquier campo), se reaplica en cada recarga del script y se refleja en el script de carga como un bloque derivado `#calculados <tabla>` (solo se anade o reemplaza ese bloque). {name, expr, description?}. No disponible en tablas big data ni en consulta directa. Devuelve {ok, field, rows, columns}. POST /api/v1/apps/{appId}/tables/{tableId}/calculated-fields.",
+    inputShape: { ...appId, tableId: id("Id de la tabla."), name: z.string().describe("Nombre del campo (no puede ser un campo existente)."), expr: z.string().describe("Formula por fila (SQL o sintaxis anterior), p. ej. precio - costo."), description: z.string().optional() },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/tables/${E(a.tableId)}/calculated-fields`, pick(a, ["name", "expr", "description"]))),
+  },
+  {
+    name: "update_calculated_field",
+    title: "Editar o renombrar campo calculado",
+    description: "Cambia la formula, el nombre o la descripcion de un campo calculado (cualquiera de {name, expr, description}); recalcula la columna y los campos calculados siguientes y actualiza el bloque del script. Renombrar no reescribe las hojas que ya lo usan por su nombre anterior. PUT /api/v1/apps/{appId}/tables/{tableId}/calculated-fields/{fieldId}.",
+    inputShape: { ...appId, tableId: id("Id de la tabla."), fieldId: id("Id del campo calculado (list_calculated_fields)."), name: z.string().optional(), expr: z.string().optional(), description: z.string().optional() },
+    handler: async (a) => toToolText(await put(`${A(a.appId)}/tables/${E(a.tableId)}/calculated-fields/${E(a.fieldId)}`, pick(a, ["name", "expr", "description"]))),
+  },
+  {
+    name: "delete_calculated_field",
+    title: "Borrar campo calculado",
+    description: "ACCION DESTRUCTIVA: elimina el campo calculado, quita su columna de la tabla y de su bloque en el script. Los graficos y filtros que lo usan dejan de encontrarlo. DELETE /api/v1/apps/{appId}/tables/{tableId}/calculated-fields/{fieldId}.",
+    inputShape: { ...appId, tableId: id("Id de la tabla."), fieldId: id("Id del campo calculado.") },
+    handler: async (a) => toToolText(await del(`${A(a.appId)}/tables/${E(a.tableId)}/calculated-fields/${E(a.fieldId)}`)),
   },
 
   /* ============================ Asociaciones ============================ */
@@ -586,11 +838,153 @@ export const platformTools: ContextTool[] = [
     handler: async (a) => toToolText(await del(`${A(a.appId)}/associations/${E(a.assocId)}`)),
   },
 
+  /* ============================ Modelado de datos (entidad-relacion) ============================ */
+  {
+    name: "get_data_model",
+    title: "Modelado de datos (leer)",
+    description: "Modelo entidad-relacion de la app que usa el motor asociativo: tables:[{name, kind (table|link|ml), rows, position, fields:[{name, type, distinct, filled, unique_pct, key_candidate}]}], relations:[{id, from_table, from_fields, to_table, to_fields, origin (manual | composite | link), active, state (active|inactive), cardinality (1:1|1:*|*:1|*:*, lado from primero), match_from_pct, match_to_pct, valid}], link_tables, warnings:{synthetic_keys, loops, broken_relations}, auto_associate (siempre false: las tablas NO se asocian solas por nombre de campo, solo por las relaciones creadas). Las sugerencias se piden aparte con suggest_relations. Las apps antiguas con asociaciones por nombre se convierten una sola vez en relaciones explicitas (converted:true). GET /api/v1/apps/{appId}/data-model.",
+    inputShape: appId,
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/data-model`)),
+  },
+  {
+    name: "suggest_relations",
+    title: "Sugerir relaciones (opt-in)",
+    description: "Propone relaciones que aun no existen, sin crear nada: {suggestions:[{kind (same_name = mismo nombre y tipo | value_match = nombre distinto con valores que coinciden con una clave unica), from_table, from_field, to_table, to_field, cardinality, match_from_pct}]}. Para aceptar una, llama a create_relation con sus tablas y campos. Equivale al panel Sugerir relaciones del Modelado de datos. GET /api/v1/apps/{appId}/data-model/suggestions.",
+    inputShape: appId,
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/data-model/suggestions`)),
+  },
+  {
+    name: "preview_relation",
+    title: "Previsualizar relacion",
+    description: "Cardinalidad detectada y % de coincidencia de una relacion sin guardarla: {cardinality, from_unique, to_unique, from_distinct, to_distinct, common, match_from_pct, match_to_pct, valid}. POST /api/v1/apps/{appId}/data-model/relations/preview.",
+    inputShape: { ...appId, fromTable: id("Tabla A."), fromField: id("Campo de la tabla A."), toTable: id("Tabla B."), toField: id("Campo de la tabla B.") },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/data-model/relations/preview`,
+      { from_table: a.fromTable, from_field: a.fromField, to_table: a.toTable, to_field: a.toField })),
+  },
+  {
+    name: "create_relation",
+    title: "Crear relacion",
+    description: "Crea una relacion explicita campo A <-> campo B entre dos tablas aunque los campos se llamen distinto (p. ej. ventas.id_prod <-> productos.codigo); con fromFields/toFields de varios campos forma una clave compuesta. El motor la usa para propagar selecciones y llevar dimensiones entre tablas. Equivale a arrastrar de un campo a otro en la UI (409 si ya existe). Devuelve la relacion con cardinalidad y coincidencia. POST /api/v1/apps/{appId}/data-model/relations.",
+    inputShape: {
+      ...appId, fromTable: id("Tabla A."), toTable: id("Tabla B."),
+      fromField: z.string().optional().describe("Campo de A (un campo)."), toField: z.string().optional().describe("Campo de B (un campo)."),
+      fromFields: z.array(z.string()).optional().describe("Campos de A (clave compuesta, mismo orden que toFields)."),
+      toFields: z.array(z.string()).optional().describe("Campos de B (clave compuesta)."),
+      active: z.boolean().optional().describe("false = crearla desactivada."),
+    },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/data-model/relations`, {
+      from_table: a.fromTable, to_table: a.toTable, from_field: a.fromField, to_field: a.toField,
+      from_fields: a.fromFields, to_fields: a.toFields, active: a.active,
+    })),
+  },
+  {
+    name: "update_relation",
+    title: "Editar, activar o desactivar relacion",
+    description: "Cambia una relacion: active (true/false) y/o tablas y campos (fromTable, fromField(s), toTable, toField(s)). Una relacion inactiva no propaga selecciones. PUT /api/v1/apps/{appId}/data-model/relations/{relId}.",
+    inputShape: {
+      ...appId, relId: id("Id de la relacion (get_data_model)."), active: z.boolean().optional(),
+      fromTable: z.string().optional(), fromField: z.string().optional(), fromFields: z.array(z.string()).optional(),
+      toTable: z.string().optional(), toField: z.string().optional(), toFields: z.array(z.string()).optional(),
+    },
+    handler: async (a) => {
+      const body: Record<string, unknown> = {};
+      const map: Record<string, string> = { active: "active", fromTable: "from_table", fromField: "from_field", fromFields: "from_fields", toTable: "to_table", toField: "to_field", toFields: "to_fields" };
+      for (const [k, v] of Object.entries(map)) if (a[k] !== undefined) body[v] = a[k];
+      return toToolText(await put(`${A(a.appId)}/data-model/relations/${E(a.relId)}`, body));
+    },
+  },
+  {
+    name: "delete_relation",
+    title: "Borrar relacion",
+    description: "ACCION DESTRUCTIVA: borra una relacion (equivale a seleccionar su linea en la UI y borrarla); las tablas dejan de estar unidas por ella. DELETE /api/v1/apps/{appId}/data-model/relations/{relId}.",
+    inputShape: { ...appId, relId: id("Id de la relacion.") },
+    handler: async (a) => toToolText(await del(`${A(a.appId)}/data-model/relations/${E(a.relId)}`)),
+  },
+  {
+    name: "create_composite_key",
+    title: "Crear clave compuesta",
+    description: "Resuelve una clave sintetica: une en UNA relacion con todos los campos las relaciones activas que ya hay entre dos tablas (o, con fields del mismo nombre en ambas, crea la clave con ellos; minimo 2 campos). POST /api/v1/apps/{appId}/data-model/composite-key.",
+    inputShape: { ...appId, left: id("Tabla A."), right: id("Tabla B."), fields: z.array(z.string()).optional().describe("Campos comunes de la clave.") },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/data-model/composite-key`, pick(a, ["left", "right", "fields"]))),
+  },
+  {
+    name: "create_link_table",
+    title: "Crear tabla de enlace",
+    description: "Crea una tabla de enlace (link table de Qlik) generada al vuelo con las combinaciones distintas de los campos comunes de las tablas indicadas y una clave %Key_<nombre> (valores unidos con |). Cada tabla de origen se relaciona con ella por la clave compuesta, se suspenden las relaciones directas entre ellas por esos campos (vuelven al quitar la tabla de enlace) y las demas tablas con esos campos se asocian con la tabla de enlace: desaparecen la clave sintetica y el bucle. {tables:[A,B,...], fields? (por defecto los comunes a todas), name? (por defecto Link_A_B)}. Devuelve {name, key, tables, fields, rows}. POST /api/v1/apps/{appId}/data-model/link-tables.",
+    inputShape: { ...appId, tables: z.array(z.string()).min(2).describe("Tablas de hechos a enlazar."), fields: z.array(z.string()).optional(), name: z.string().optional() },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/data-model/link-tables`, pick(a, ["tables", "fields", "name"]))),
+  },
+  {
+    name: "delete_link_table",
+    title: "Quitar tabla de enlace",
+    description: "ACCION DESTRUCTIVA: quita una tabla de enlace y sus relaciones; las relaciones que reemplazaba vuelven a activarse. DELETE /api/v1/apps/{appId}/data-model/link-tables/{name}.",
+    inputShape: { ...appId, name: id("Nombre de la tabla de enlace.") },
+    handler: async (a) => toToolText(await del(`${A(a.appId)}/data-model/link-tables/${E(a.name)}`)),
+  },
+  {
+    name: "save_model_layout",
+    title: "Guardar posiciones del lienzo",
+    description: "Guarda la posicion de las tarjetas del lienzo de Modelado de datos (se fusiona con las guardadas): positions {tabla: {x, y}} y zoom opcional (0.2-3). PUT /api/v1/apps/{appId}/data-model/positions.",
+    inputShape: { ...appId, positions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).describe("{tabla: {x, y}}"), zoom: z.number().optional() },
+    handler: async (a) => toToolText(await put(`${A(a.appId)}/data-model/positions`, pick(a, ["positions", "zoom"]))),
+  },
+
+  /* ============================ Preparar datos (pasos aplicados, estilo Power Query) ============================ */
+  {
+    name: "list_prepare_tables",
+    title: "Tablas de Preparar datos",
+    description: "Tablas con datos locales que se pueden preparar: [{table_id, name, rows, columns, steps_count, state (none|draft|applied), applied_at, dirty (pasos sin aplicar)}]. GET /api/v1/apps/{appId}/prepare.",
+    inputShape: { ...appId },
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/prepare`)),
+  },
+  {
+    name: "get_prepare_steps",
+    title: "Pasos aplicados de una tabla",
+    description: "Pasos aplicados de una tabla y su origen: {table_id, name, steps:[{id, type, enabled, params}], source:{rows, columns:[{name, type}]}, state, applied_at}. GET /api/v1/apps/{appId}/prepare/{tableId}.",
+    inputShape: { ...appId, tableId: id("Id de la tabla.") },
+    handler: async (a) => toToolText(await get(`${A(a.appId)}/prepare/${E(a.tableId)}`)),
+  },
+  {
+    name: "save_prepare_steps",
+    title: "Guardar pasos de Preparar datos",
+    description: "Reemplaza la lista de pasos de una tabla (quedan en borrador; usa apply_prepare para escribirlos en los datos). Cada paso {id?, type, enabled?, params}. Tipos y params: set_type{column,type(text|integer|decimal|date|datetime|boolean),format?,locale?}, rename{column,to}, drop{columns}, keep{columns}, reorder{columns}, trim{columns?}, case{columns?,mode(upper|lower|title)}, replace{columns,find,with,mode?}, fill{columns,mode,value?}, drop_nulls{columns?}, dedupe{columns?}, filter{conditions:[{column,op (= <> > >= < <= contains starts ends in empty not_empty),value}],combine(and|or)}, split{column,delimiter,names?}, concat{columns,separator?,name}, calc{name,expr}, date_parts{column,parts,prefix?}, sort{by}, group{by,aggs (fn sum|avg|min|max|count|count_distinct)}, unpivot{columns,name_col?,value_col?}, pivot{column,values_column,fn}, merge{with_table (id),left_keys,right_keys,kind(left|inner|full|right|anti),columns?,prefix?}, append{with_table (id)}. 400 si un tipo no existe. PUT /api/v1/apps/{appId}/prepare/{tableId}/steps.",
+    inputShape: { ...appId, tableId: id("Id de la tabla."), steps: z.array(z.object({ id: z.string().optional(), type: z.string(), enabled: z.boolean().optional(), params: z.record(z.string(), z.any()).optional() })) },
+    handler: async (a) => toToolText(await put(`${A(a.appId)}/prepare/${E(a.tableId)}/steps`, { steps: a.steps })),
+  },
+  {
+    name: "preview_prepare",
+    title: "Vista previa de Preparar datos",
+    description: "Calcula la vista previa (sin guardar) de los pasos dados o de los guardados: {columns:[{name, type, valid_pct, empty_pct, error_pct, distinct, top}], rows, sample_rows, errors:[{step_id, message}], duration_ms}. La muestra sale de las primeras 20.000 filas del origen. POST /api/v1/apps/{appId}/prepare/{tableId}/preview.",
+    inputShape: { ...appId, tableId: id("Id de la tabla."), steps: z.array(z.record(z.string(), z.any())).optional(), limit: z.number().int().min(1).max(1000).optional() },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/prepare/${E(a.tableId)}/preview`, pick(a, ["steps", "limit"]))),
+  },
+  {
+    name: "apply_prepare",
+    title: "Aplicar Preparar datos",
+    description: "Aplica los pasos guardados a TODO el dato crudo y deja el resultado como versión vigente de la tabla (el crudo se conserva; se reaplica en cada recarga del script). Devuelve {rows, columns, duration_ms}. POST /api/v1/apps/{appId}/prepare/{tableId}/apply.",
+    inputShape: { ...appId, tableId: id("Id de la tabla.") },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/prepare/${E(a.tableId)}/apply`, {})),
+  },
+  {
+    name: "reset_prepare",
+    title: "Restablecer Preparar datos",
+    description: "ACCION DESTRUCTIVA: devuelve la tabla a su dato crudo; con keepSteps=true los pasos quedan en borrador, si no se borran. POST /api/v1/apps/{appId}/prepare/{tableId}/reset?keep_steps=.",
+    inputShape: { ...appId, tableId: id("Id de la tabla."), keepSteps: z.boolean().optional() },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/prepare/${E(a.tableId)}/reset?keep_steps=${a.keepSteps ? "true" : "false"}`, {})),
+  },
+  {
+    name: "unify_tables",
+    title: "Unificar tablas relacionadas",
+    description: "Une en UNA tabla nueva las tablas indicadas siguiendo sus relaciones explícitas del Modelado de datos (como Combinar consultas de Power BI). {name, tables:[ids], kind (left|inner|full), replace (true retira las originales con respaldo)}. Devuelve {table_id, name, rows, columns, joined, retired}. 400 si alguna tabla no está relacionada. POST /api/v1/apps/{appId}/prepare/unify.",
+    inputShape: { ...appId, name: z.string().min(1), tables: z.array(z.string()).min(2), kind: z.enum(["left", "inner", "full"]).optional(), replace: z.boolean().optional() },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/prepare/unify`, pick(a, ["name", "tables", "kind", "replace"]))),
+  },
+
   /* ============================ Elementos maestros ============================ */
   {
     name: "list_master_items",
     title: "Elementos maestros",
-    description: "Dimensiones y medidas maestras. kind opcional dimension|measure. GET /api/v1/apps/{appId}/master-items.",
+    description: "Dimensiones y medidas maestras (incluye las dimensiones jerarquicas: resolved.hierarchy=true y resolved.levels; ver list_hierarchies / save_hierarchy). kind opcional dimension|measure. GET /api/v1/apps/{appId}/master-items.",
     inputShape: { ...appId, kind: z.enum(["dimension", "measure"]).optional() },
     handler: async (a) => toToolText(await get(`${A(a.appId)}/master-items${a.kind ? `?kind=${E(a.kind)}` : ""}`)),
   },
@@ -601,18 +995,64 @@ export const platformTools: ContextTool[] = [
     inputShape: {
       ...appId, itemId: z.string().optional().describe("Id para actualizar."),
       kind: z.enum(["dimension", "measure"]).optional(), name: z.string().optional(), expression: z.string().optional(), description: z.string().optional(),
+      levels: z.array(z.string()).optional().describe("Solo dimension JERARQUICA (drill-down): campos en orden de desglose; en ese caso no se usa 'expression'. Ver save_hierarchy."),
       format: z.record(z.string(), z.any()).nullable().optional().describe("Formato de presentacion (moneda, millones, kg, %, fecha…); null = automatico."),
     },
     handler: async (a) => {
-      const body = pick(a, ["kind", "name", "expression", "description", "format"]);
+      const body = pick(a, ["kind", "name", "expression", "description", "levels", "format"]);
       return toToolText(a.itemId ? await put(`${A(a.appId)}/master-items/${E(a.itemId)}`, body) : await post(`${A(a.appId)}/master-items`, body));
     },
   },
   {
     name: "delete_master_item",
     title: "Borrar elemento maestro",
-    description: "DELETE /api/v1/apps/{appId}/master-items/{itemId}.",
+    description: "ACCION DESTRUCTIVA. DELETE /api/v1/apps/{appId}/master-items/{itemId}.",
     inputShape: { ...appId, itemId: id("Id del elemento.") },
+    handler: async (a) => toToolText(await del(`${A(a.appId)}/master-items/${E(a.itemId)}`)),
+  },
+  /* ---- Dimensiones jerarquicas (drill-down) ---- */
+  {
+    name: "list_hierarchies",
+    title: "Dimensiones jerarquicas (listar)",
+    description:
+      "Lista las dimensiones maestras JERARQUICAS (drill-down: lista ordenada de campos, p. ej. Pais > Departamento > Ciudad). Son las mismas que se ven en Elementos maestros > Dimensiones (icono de jerarquia) y en la Capa de negocio > Jerarquias. " +
+      "Devuelve [{id, name, description, levels:[{table, field, expr?}], version}]. Usa el id como masterId en create_sheet/add_object: {source:'master', masterId}. " +
+      "GET /api/v1/apps/{appId}/master-items?kind=dimension (filtradas por resolved.hierarchy=true).",
+    inputShape: appId,
+    handler: async (a) => {
+      const all = (await get(`${A(a.appId)}/master-items?kind=dimension`)) as any[];
+      return toToolText(
+        all
+          .filter((m) => m?.resolved?.hierarchy === true)
+          .map((m) => ({ id: m.id, name: m.name, description: m.description, levels: m.resolved.levels, version: m.version, format: m.format ?? null })),
+      );
+    },
+  },
+  {
+    name: "save_hierarchy",
+    title: "Dimension jerarquica (crear/editar)",
+    description:
+      "Sin itemId crea; con itemId actualiza (reemplaza nombre, descripcion y niveles). levels = lista ORDENADA de campos, de lo general a lo especifico, minimo 2 y sin repetir: ['PAIS','DEPARTAMENTO','CIUDAD'] (nombre de campo, 'Tabla.Campo' o {table, field}; tambien vale el nombre de una dimension calculada maestra). " +
+      "En un grafico (barras, lineas, tarta, tabla, combinado...) se muestra el primer nivel; al seleccionar un valor baja al siguiente nivel y la ruta de navegacion permite subir. " +
+      "Se guarda como elemento maestro kind=dimension con resolved={hierarchy:true, table, field (primer nivel), levels:[{table, field}]}; la Capa de negocio la lista en logical-model.hierarchies. " +
+      "POST|PUT /api/v1/apps/{appId}/master-items con {kind:'dimension', name, description?, levels}.",
+    inputShape: {
+      ...appId, itemId: z.string().optional().describe("Id de la jerarquia para actualizarla."),
+      name: z.string().min(1).describe("Nombre (unico entre las jerarquias de la app)."),
+      description: z.string().optional(),
+      levels: z.array(z.string().min(1)).min(2).describe("Campos en orden de desglose, de lo general a lo especifico."),
+    },
+    handler: async (a) => {
+      const body = { kind: "dimension", ...pick(a, ["name", "description", "levels"]) };
+      return toToolText(a.itemId ? await put(`${A(a.appId)}/master-items/${E(a.itemId)}`, body) : await post(`${A(a.appId)}/master-items`, body));
+    },
+  },
+  {
+    name: "delete_hierarchy",
+    title: "Dimension jerarquica (borrar)",
+    description:
+      "ACCION DESTRUCTIVA: elimina la dimension jerarquica; los graficos que la usaban quedan sin esa dimension. DELETE /api/v1/apps/{appId}/master-items/{itemId} (mismo almacen que la Capa de negocio).",
+    inputShape: { ...appId, itemId: id("Id de la dimension jerarquica.") },
     handler: async (a) => toToolText(await del(`${A(a.appId)}/master-items/${E(a.itemId)}`)),
   },
   /* ============================ Variables de la app ============================ */
@@ -1324,7 +1764,7 @@ export const platformTools: ContextTool[] = [
   {
     name: "logical_model_item",
     title: "Modelo logico: crear/editar/borrar elemento",
-    description: "op=create|update|delete sobre groups|packages|hierarchies|behaviors|calendar-periods. update/delete requieren itemId. POST|PUT|DELETE /api/v1/apps/{appId}/logical-model/{collection}[/{id}].",
+    description: "op=create|update|delete sobre groups|packages|hierarchies|behaviors|calendar-periods. update/delete requieren itemId. Las 'hierarchies' ({name, description?, levels:[campos en orden]}) son las dimensiones maestras jerarquicas (mismo almacen que save_hierarchy). POST|PUT|DELETE /api/v1/apps/{appId}/logical-model/{collection}[/{id}].",
     inputShape: { ...appId, collection: logicalCollections, op: z.enum(["create", "update", "delete"]), itemId: z.string().optional(), item: free("Cuerpo del elemento.").optional() },
     handler: async (a) => {
       const base = `${A(a.appId)}/logical-model/${a.collection}`;
@@ -1553,9 +1993,10 @@ export const platformTools: ContextTool[] = [
     name: "list_notifications",
     title: "Notificaciones de actividad",
     description:
-      "Lo que muestra la campana del usuario del MCP. Todos ven sus eventos de automatizacion (kind alert | alert_ok | reload | " +
-      "reload_fail | health, ids 'evt:...'); el administrador ve ademas la actividad de la plataforma: nuevas apps, datos cargados, hojas, " +
-      "colecciones, elementos maestros, conexiones, experimentos y ejecuciones de ML. Devuelve {items:[{id, kind, title, " +
+      "La campana del usuario del MCP: SOLO lo que esa persona hizo (kind app | publish | sheet | table | master | connection | " +
+      "collection | experiment | run) y lo que le concierne (alert | alert_ok | reload | reload_fail | health | insight | flow | " +
+      "capsule | capsule_fail de los que es duena; share_space | share_connection | comment dirigidos a ella). Nunca la actividad " +
+      "de otros usuarios, tampoco para el administrador. Ids 'evt:<id>'. Devuelve {items:[{id, kind, title, " +
       "detail, app_id, ref_id, extra, created_at, read, link}], unread, total}. GET /api/v1/notifications?limit=&unread=.",
     inputShape: {
       limit: z.number().int().min(1).max(200).optional().describe("Máximo de notificaciones (por defecto 50)."),
@@ -1574,7 +2015,7 @@ export const platformTools: ContextTool[] = [
     title: "Marcar notificaciones como leídas",
     description:
       "Sin notificationId marca TODAS como leídas (POST /api/v1/notifications/read-all); con notificationId " +
-      "(p. ej. 'sheet:<id>') marca solo esa (POST /api/v1/notifications/{id}/read).",
+      "(p. ej. 'evt:<id>') marca solo esa (POST /api/v1/notifications/{id}/read). Solo cambia el estado de lectura del usuario del MCP.",
     inputShape: { notificationId: z.string().optional().describe("Id de la notificación (kind:id). Omitir para todas.") },
     handler: async (a) =>
       toToolText(a.notificationId
@@ -1584,7 +2025,7 @@ export const platformTools: ContextTool[] = [
   {
     name: "clear_notifications",
     title: "Vaciar el panel de notificaciones",
-    description: "Oculta del panel todas las notificaciones actuales; NO borra apps, hojas ni datos. POST /api/v1/notifications/clear.",
+    description: "Oculta del panel del usuario del MCP todas sus notificaciones actuales (no afecta a otros usuarios); NO borra apps, hojas ni datos. POST /api/v1/notifications/clear.",
     inputShape: {},
     handler: async () => toToolText(await post("/api/v1/notifications/clear")),
   },

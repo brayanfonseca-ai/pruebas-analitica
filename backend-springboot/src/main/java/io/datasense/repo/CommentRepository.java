@@ -70,6 +70,15 @@ public class CommentRepository {
         }
         jdbc.update("INSERT INTO comments (id, app_id, sheet_id, object_id, point, text, author_id, author_name, resolved, selections_json, created_at) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)", id, appId, sheetId, objectId, point, text, authorId, authorName, sj, Ids.now());
+        // Solo le concierne al dueño de la app (si no es quien comenta).
+        List<String> owner = jdbc.queryForList("SELECT owner_id FROM apps WHERE id = ?", String.class, appId);
+        if (!owner.isEmpty()) {
+            String t = text == null ? "" : text;
+            ActivityLog.notifyOthers(jdbc, owner, authorId, "comment",
+                    (authorName == null || authorName.isBlank() ? "Alguien" : authorName) + " comentó en tu app",
+                    ActivityLog.appName(jdbc, appId) + " · " + (t.length() > 160 ? t.substring(0, 159) + "…" : t),
+                    appId, appId, sheetId);
+        }
         return get(id).orElseThrow();
     }
 

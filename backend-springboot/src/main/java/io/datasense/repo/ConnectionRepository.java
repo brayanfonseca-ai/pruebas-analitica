@@ -123,6 +123,7 @@ public class ConnectionRepository {
         jdbc.update("INSERT INTO data_connections (id, owner_id, name, connector, space, description, config_json, created_at, updated_at) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 id, ownerId, name, connector, space, description == null ? "" : description, write(config), now, now);
+        ActivityLog.record(jdbc, ownerId, "connection", name, null, null, id, connector);
         return getFor(ownerId, id).orElseThrow();
     }
 
@@ -158,8 +159,18 @@ public class ConnectionRepository {
 
     /** Reemplaza la lista de personas con las que se comparte la conexión. */
     public void setShares(String connId, List<String> userIds, String sharedBy) {
+        java.util.Set<String> before = new java.util.HashSet<>(
+                jdbc.queryForList("SELECT user_id FROM connection_shares WHERE connection_id = ?", String.class, connId));
         jdbc.update("DELETE FROM connection_shares WHERE connection_id = ?", connId);
         String now = Ids.now();
+        List<String> added = new java.util.ArrayList<>(new java.util.LinkedHashSet<>(userIds));
+        added.removeAll(before);
+        if (!added.isEmpty()) {
+            List<String> cn = jdbc.queryForList("SELECT name FROM data_connections WHERE id = ?", String.class, connId);
+            ActivityLog.notifyOthers(jdbc, added, sharedBy, "share_connection",
+                    ActivityLog.nameOf(jdbc, sharedBy) + " compartió contigo la conexión «" + (cn.isEmpty() ? "" : cn.get(0)) + "»",
+                    "Ya puedes usarla para cargar datos.", null, connId, null);
+        }
         for (String uid : new java.util.LinkedHashSet<>(userIds)) {
             jdbc.update("INSERT INTO connection_shares (connection_id, user_id, shared_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
                     connId, uid, sharedBy, now);

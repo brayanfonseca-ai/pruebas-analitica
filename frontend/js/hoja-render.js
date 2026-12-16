@@ -432,7 +432,10 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
       onClick: (evt, elements) => {
         if (!onSelect || !elements.length) return;
         const i = elements[0].index;
-        onSelect(data.labels[i]);
+        // Diferido: la selección redibuja (y destruye) este gráfico; hacerlo dentro del evento de Chart.js lanza
+        // «Cannot read properties of undefined (reading 'handleEvent')».
+        const v = data.labels[i];
+        setTimeout(() => onSelect(v), 0);
       },
     },
     plugins: [

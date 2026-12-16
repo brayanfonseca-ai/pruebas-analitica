@@ -85,8 +85,11 @@ public class HttpExecutor implements ConnectionExecutor {
         if (lower.endsWith(".csv") || contentType.contains("csv")) {
             return TableReader.read(body, "download.csv");
         }
-        if (lower.endsWith(".xlsx") || contentType.contains("spreadsheetml")) {
-            return TableReader.read(body, "download.xlsx");
+        if (lower.endsWith(".xlsx") || lower.endsWith(".xlsm") || contentType.contains("spreadsheetml") || contentType.contains("macroenabled")) {
+            return TableReader.read(body, lower.endsWith(".xlsm") ? "download.xlsm" : "download.xlsx");
+        }
+        if (lower.endsWith(".xls") || contentType.contains("ms-excel")) {
+            return TableReader.read(body, "download.xls");
         }
         if (lower.endsWith(".json") || contentType.contains("json") || "rest".equals(connector)) {
             return parseJson(body);

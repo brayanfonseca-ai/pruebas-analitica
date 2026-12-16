@@ -3,7 +3,7 @@
 // Reúne en un desplegable las acciones más usadas de una app, sin abrirla:
 //   · Mover a un espacio compartido, Publicar en un espacio gestionado (js/publish-modal.js) y Duplicar.
 //   · Una copia publicada es de solo lectura: se ocultan las acciones de edición.
-//   · Abrir en la hoja, el Gestor de datos, el Editor de carga, el Modelo lógico o Informes.
+//   · Abrir en la hoja, Carga de datos, Tablas y campos, Modelado de datos, Preparar datos, Capa de negocio o Informes.
 //   · Notas para agente, Experimento de ML nuevo, Conexiones y Embedding.
 //   · Eliminar aplicación (apps:delete; en Producción además apps:publish), con confirmación.
 // Cada opción solo aparece si la persona tiene el permiso (el servidor vuelve a validarlo).
@@ -49,6 +49,8 @@ const ICO = {
   folder: '<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.2l2 2.3H19a1.5 1.5 0 0 1 1.5 1.5v7.7A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/>',
   copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
   trash: '<path d="M6 7h12l-1 12.2a1.6 1.6 0 0 1-1.6 1.4H8.6A1.6 1.6 0 0 1 7 19.2z"/><path d="M4 7h16M9.5 7V4.8A.8.8 0 0 1 10.3 4h3.4a.8.8 0 0 1 .8.8V7M10 11v6M14 11v6"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/>',
+  prepare: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.3"/><circle cx="9" cy="17" r="2.3"/>',
 };
 const ic = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[n]}</svg>`;
 const go = (u) => () => { location.href = u; };
@@ -68,7 +70,9 @@ function itemsFor(app) {
   if (can("apps:create")) items.push({ ico: "copy", label: "Duplicar", run: () => duplicate(app) });
   items.push({ sep: true });
   if (can("data:import") && !copy) {
-    items.push({ ico: "code", label: "Script de datos", run: go(`app.html?app=${id}#editor`) });
+    items.push({ ico: "code", label: "Carga de datos", run: go(`app.html?app=${id}#editor`) });
+    items.push({ ico: "prepare", label: "Preparar datos", run: go(`app.html?app=${id}#preparar`) });
+    items.push({ ico: "link", label: "Modelado de datos", run: go(`app.html?app=${id}#modelo`) });
     items.push({ ico: "db", label: "Tablas y campos", run: go(`app.html?app=${id}#datos`) });
   }
   if (canEdit) items.push({ ico: "box", label: "Capa de negocio", run: go(`app.html?app=${id}#logico`) });

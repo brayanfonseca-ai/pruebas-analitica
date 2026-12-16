@@ -88,6 +88,10 @@ public class UserRepository {
     public boolean delete(String id) {
         // Sus pertenencias a grupos caen en cascada; los accesos directos a espacios no tienen clave foránea.
         jdbc.update("DELETE FROM space_members WHERE principal_type = 'user' AND principal_id = ?", id);
+        // Su campana es solo suya: sin la cuenta no le sirve a nadie (eventos y estado de lectura).
+        jdbc.update("DELETE FROM automation_events WHERE user_id = ?", id);
+        jdbc.update("DELETE FROM notification_reads WHERE id LIKE ?", id + "|%");
+        jdbc.update("DELETE FROM notification_state WHERE key LIKE ?", id + ":%");
         return jdbc.update("DELETE FROM users WHERE id = ?", id) > 0;
     }
 

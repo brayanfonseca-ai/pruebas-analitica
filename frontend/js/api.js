@@ -125,11 +125,34 @@ export const getApp = (appId) => request(`/apps/${encodeURIComponent(appId)}`);
 export const deleteApp = (appId) => request(`/apps/${encodeURIComponent(appId)}`, { method: "DELETE" });
 
 /* ----------------------- Tablas (datos) ----------------------- */
-export function uploadTable(appId, file) {
+/**
+ * Sube un archivo como tabla (Excel .xlsx/.xlsm/.xls o texto .csv/.tsv/.txt, hasta 1 GB). Para Excel puede traer
+ * `sheet` (nombre de la hoja) y `headerRow` (fila de Excel con los encabezados); con `uploadId` usa un libro que ya se
+ * subió con inspectWorkbook() en lugar de volver a enviarlo.
+ */
+export function uploadTable(appId, file, { uploadId, sheet, headerRow } = {}) {
   const fd = new FormData();
-  fd.append("file", file, file.name);
+  if (uploadId) fd.append("upload_id", uploadId); else fd.append("file", file, file.name);
+  if (sheet) fd.append("sheet", sheet);
+  if (headerRow) fd.append("header_row", String(headerRow));
   return request(`/apps/${encodeURIComponent(appId)}/tables`, { method: "POST", body: fd, isForm: true });
 }
+/** Sube un libro de Excel sin crear la tabla: devuelve {upload_id, sheets, sheet, rows:[{row, cells}]}. */
+export function inspectWorkbook(appId, file) {
+  const fd = new FormData();
+  fd.append("file", file, file.name);
+  return request(`/apps/${encodeURIComponent(appId)}/tables/inspect`, { method: "POST", body: fd, isForm: true });
+}
+export const inspectWorkbookSheet = (appId, uploadId, sheet) =>
+  request(`/apps/${encodeURIComponent(appId)}/tables/inspect/${encodeURIComponent(uploadId)}`, { method: "POST", body: { sheet } });
+/** Carga varias hojas de un libro subido, cada una como tabla: sheets = [{sheet, header_row, name}]. → {tables:[{sheet, table, script}], errors:[{sheet, message}]} */
+export const loadWorkbookSheets = (appId, uploadId, sheets) =>
+  request(`/apps/${encodeURIComponent(appId)}/tables/inspect/${encodeURIComponent(uploadId)}/load`, { method: "POST", body: { sheets } });
+
+export const discardWorkbook = (appId, uploadId) =>
+  request(`/apps/${encodeURIComponent(appId)}/tables/inspect/${encodeURIComponent(uploadId)}`, { method: "DELETE" });
+/** Espacio en disco de la app: {bytes, upload_limit_bytes, tables:[{id,name,kind,bytes}]}. */
+export const appStorage = (appId) => request(`/apps/${encodeURIComponent(appId)}/storage`);
 export const listTables = (appId) => request(`/apps/${encodeURIComponent(appId)}/tables`);
 export const getTable = (appId, tableId) =>
   request(`/apps/${encodeURIComponent(appId)}/tables/${encodeURIComponent(tableId)}`);
@@ -147,6 +170,16 @@ export const putFieldOverrides = (appId, tableId, overrides) =>
     method: "PUT", body: overrides,
   });
 
+/* ----------------------- Campos calculados por fila (Tablas y campos) ----------------------- */
+const calcPath = (appId, tableId) => `/apps/${encodeURIComponent(appId)}/tables/${encodeURIComponent(tableId)}/calculated-fields`;
+export const listCalculatedFields = (appId, tableId) => request(calcPath(appId, tableId));
+export const previewCalculatedField = (appId, tableId, body) => request(`${calcPath(appId, tableId)}/preview`, { method: "POST", body });
+export const createCalculatedField = (appId, tableId, body) => request(calcPath(appId, tableId), { method: "POST", body });
+export const updateCalculatedField = (appId, tableId, fieldId, body) =>
+  request(`${calcPath(appId, tableId)}/${encodeURIComponent(fieldId)}`, { method: "PUT", body });
+export const deleteCalculatedField = (appId, tableId, fieldId) =>
+  request(`${calcPath(appId, tableId)}/${encodeURIComponent(fieldId)}`, { method: "DELETE" });
+
 /* ----------------------- Asociaciones ----------------------- */
 export const recommendAssociations = (appId) =>
   request(`/apps/${encodeURIComponent(appId)}/associations/recommend`);
@@ -161,6 +194,36 @@ export const acceptAssociation = (appId, assoc) =>
 export const deleteAssociation = (appId, assocId) =>
   request(`/apps/${encodeURIComponent(appId)}/associations/${encodeURIComponent(assocId)}`, { method: "DELETE" });
 
+/* ----------------------- Modelado de datos (relaciones entidad-relación) ----------------------- */
+const DM = (appId) => `/apps/${encodeURIComponent(appId)}/data-model`;
+export const getDataModel = (appId) => request(DM(appId));
+export const retireStaleTables = (appId, tables) => request(`${DM(appId)}/retire`, { method: "POST", body: { tables: tables || [] } });
+export const previewRelation = (appId, rel) => request(`${DM(appId)}/relations/preview`, { method: "POST", body: rel });
+export const createRelation = (appId, rel) => request(`${DM(appId)}/relations`, { method: "POST", body: rel });
+export const updateRelation = (appId, relId, patch) =>
+  request(`${DM(appId)}/relations/${encodeURIComponent(relId)}`, { method: "PUT", body: patch });
+export const deleteRelation = (appId, relId) =>
+  request(`${DM(appId)}/relations/${encodeURIComponent(relId)}`, { method: "DELETE" });
+export const createCompositeKey = (appId, body) => request(`${DM(appId)}/composite-key`, { method: "POST", body });
+export const createLinkTable = (appId, body) => request(`${DM(appId)}/link-tables`, { method: "POST", body });
+export const deleteLinkTable = (appId, name) =>
+  request(`${DM(appId)}/link-tables/${encodeURIComponent(name)}`, { method: "DELETE" });
+export const getRelationSuggestions = (appId) => request(`${DM(appId)}/suggestions`);
+export const saveModelLayout = (appId, body) => request(`${DM(appId)}/positions`, { method: "PUT", body });
+
+/* ----------------------- Preparar datos (pasos aplicados por tabla, estilo Power Query) ----------------------- */
+const PREP = (appId) => `/apps/${encodeURIComponent(appId)}/prepare`;
+export const listPrepare = (appId) => request(PREP(appId));
+export const getPrepare = (appId, tableId) => request(`${PREP(appId)}/${encodeURIComponent(tableId)}`);
+export const savePrepareSteps = (appId, tableId, steps) =>
+  request(`${PREP(appId)}/${encodeURIComponent(tableId)}/steps`, { method: "PUT", body: { steps } });
+export const previewPrepare = (appId, tableId, body = {}) =>
+  request(`${PREP(appId)}/${encodeURIComponent(tableId)}/preview`, { method: "POST", body });
+export const applyPrepare = (appId, tableId) => request(`${PREP(appId)}/${encodeURIComponent(tableId)}/apply`, { method: "POST" });
+export const resetPrepare = (appId, tableId, keepSteps = false) =>
+  request(`${PREP(appId)}/${encodeURIComponent(tableId)}/reset?keep_steps=${keepSteps ? "true" : "false"}`, { method: "POST" });
+export const unifyPrepare = (appId, body) => request(`${PREP(appId)}/unify`, { method: "POST", body });
+
 /* ----------------------- Modelo ----------------------- */
 export const getModel = (appId) => request(`/apps/${encodeURIComponent(appId)}/model`);
 
@@ -174,6 +237,11 @@ export const listScriptVersions = (appId) => request(`/apps/${encodeURIComponent
 export const getScriptVersion = (appId, v) => request(`/apps/${encodeURIComponent(appId)}/script/versions/${encodeURIComponent(v)}`);
 export const restoreScriptVersion = (appId, v) =>
   request(`/apps/${encodeURIComponent(appId)}/script/versions/${encodeURIComponent(v)}/restore`, { method: "POST" });
+/** Tablas del modelo que el script guardado ya no produce: {orphans:[{id, name}], count}. Se retiran al ejecutar el script. */
+export const listOrphanTables = (appId) => request(`/apps/${encodeURIComponent(appId)}/script/orphans`);
+/** Retira del modelo las tablas huérfanas (todas, o solo las de `tables`): {retired:[nombres], message}. */
+export const retireOrphanTables = (appId, tables) =>
+  request(`/apps/${encodeURIComponent(appId)}/script/orphans/retire`, { method: "POST", body: tables ? { tables } : {} });
 export const runScript = (appId) =>
   request(`/apps/${encodeURIComponent(appId)}/script/run`, { method: "POST" });
 
@@ -435,6 +503,15 @@ export const deleteConnectionGlobal = (connId) =>
   request(`/connections/${encodeURIComponent(connId)}`, { method: "DELETE" });
 // Usuarios con quienes se puede compartir: [{id, name, email, role}]
 export const connectionShareTargets = () => request("/connections/share-targets");
+
+/* Gateways de datos (agente en la red del cliente, conexión saliente a PROTHEO). El token en claro solo llega al crear o regenerar. */
+export const listGateways = () => request("/gateways");
+export const createGateway = (name) => request("/gateways", { method: "POST", body: { name } });
+export const renameGateway = (id, name) => request(`/gateways/${encodeURIComponent(id)}`, { method: "PUT", body: { name } });
+export const regenerateGatewayToken = (id) => request(`/gateways/${encodeURIComponent(id)}/token`, { method: "POST" });
+export const revokeGateway = (id) => request(`/gateways/${encodeURIComponent(id)}/revoke`, { method: "POST" });
+export const deleteGateway = (id) => request(`/gateways/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const testGateway = (id) => request(`/gateways/${encodeURIComponent(id)}/test`, { method: "POST" });
 export const shareConnection = (connId, userIds) =>
   request(`/connections/${encodeURIComponent(connId)}/shares`, { method: "PUT", body: { user_ids: userIds } });
 
@@ -528,6 +605,7 @@ export const resetLogicalModel = (appId) => request(`${LM(appId)}/reset`, { meth
 export const enableLogicalModel = (appId) => request(`${LM(appId)}/enable`, { method: "POST", body: {} });
 export const disableLogicalModel = (appId) => request(`${LM(appId)}/disable`, { method: "POST", body: {} });
 export const addHierarchy = (appId, h) => request(`${LM(appId)}/hierarchies`, { method: "POST", body: h });
+export const updateHierarchy = (appId, id, h) => request(`${LM(appId)}/hierarchies/${encodeURIComponent(id)}`, { method: "PUT", body: h });
 export const deleteHierarchy = (appId, id) => request(`${LM(appId)}/hierarchies/${encodeURIComponent(id)}`, { method: "DELETE" });
 export const addLmGroup = (appId, g) => request(`${LM(appId)}/groups`, { method: "POST", body: g });
 export const deleteLmGroup = (appId, id) => request(`${LM(appId)}/groups/${encodeURIComponent(id)}`, { method: "DELETE" });

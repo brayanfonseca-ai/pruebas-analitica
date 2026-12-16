@@ -55,7 +55,7 @@ Los pasos de **Transformar** no se aplican en Big data. Escribe una **Consulta S
 de exportar.
 
 ### Cargué un archivo pero no veo la tabla en la hoja
-Después de subir el archivo pulsa **▶ Ejecutar script** en el Script de datos para que el modelo se arme.
+Después de subir el archivo pulsa **▶ Ejecutar script** en la Carga de datos para que el modelo se arme.
 
 ### La conexión a Athena falla
 Revisa la región, la base de datos y el *workgroup* (debe tener una ubicación de salida en S3), y que las credenciales de AWS del
@@ -82,7 +82,7 @@ Es normal que los totales de la vista previa no coincidan con los del gráfico.
 Las medidas compuestas (por ejemplo, un cociente) y las consultas de varias tablas usan la **muestra**. Usa medidas simples
 (suma, conteo, promedio…) de una sola tabla para obtener el cálculo sobre todas las filas.
 
-## Script de datos
+## Carga de datos
 
 ### Borré una pestaña sin querer
 La eliminación no se guarda hasta que pulsas **Guardar script**. Si no la guardaste, recarga la página. Si ya la guardaste, abre el

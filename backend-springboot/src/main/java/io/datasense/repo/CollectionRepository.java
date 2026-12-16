@@ -41,6 +41,7 @@ public class CollectionRepository {
         String vis = (visibility == null || visibility.isBlank()) ? "privada" : visibility;
         jdbc.update("INSERT INTO collections (id, name, description, visibility, owner_id, created_at, updated_at) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?)", id, name, description, vis, ownerId, now, now);
+        ActivityLog.record(jdbc, ownerId, "collection", name, description, null, id, null);
         return get(id).orElseThrow();
     }
 
