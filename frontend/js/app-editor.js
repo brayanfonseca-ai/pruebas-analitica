@@ -81,6 +81,36 @@ export function producedTables(text) {
   return out;
 }
 
+/**
+ * Tablas que el script crea más de una vez (sin distinguir mayúsculas, en cualquier pestaña): una sentencia = una tabla.
+ * `CREATE OR REPLACE TABLE` sobre una tabla ya creada es un reemplazo intencional y no cuenta.
+ * Devuelve [{name, first: {line, tab}, again: {line, tab}, message}].
+ */
+export function duplicateTables(text) {
+  const re = /^[ \t]*CREATE[ \t]+(OR[ \t]+REPLACE[ \t]+)?TABLE[ \t]+("(?:[^"]|"")+"|\[[^\]]+\]|[\p{L}_][\p{L}\w.]*)[ \t]+AS\b/iu;
+  const tabRe = /^[ \t]*(?:\/\/\/\$tab|--[ \t]*#pesta[ñn]a)[ \t]*(.*)$/i;
+  const seen = new Map();
+  const out = [];
+  let tab = "Main";
+  String(text || "").replace(/\r\n?/g, "\n").split("\n").forEach((l, i) => {
+    const tm = tabRe.exec(l);
+    if (tm) { tab = (tm[1] || "").trim() || "Main"; return; }
+    const m = re.exec(l);
+    if (!m) return;
+    const raw = m[2];
+    const name = raw.startsWith('"') ? raw.slice(1, -1).replace(/""/g, '"') : raw.startsWith("[") ? raw.slice(1, -1) : raw;
+    const key = name.trim().toLowerCase();
+    const here = { line: i + 1, tab };
+    if (!seen.has(key)) { seen.set(key, { name, ...here }); return; }
+    if (m[1]) return;
+    const first = seen.get(key);
+    const where = first.tab === tab ? `pestaña «${tab}»` : `pestañas «${first.tab}» y «${tab}»`;
+    out.push({ name: first.name, first: { line: first.line, tab: first.tab }, again: here,
+      message: `La tabla «${first.name}» se crea dos veces: líneas ${first.line} y ${i + 1} (${where}). Cambia el nombre de una de ellas.` });
+  });
+  return out;
+}
+
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Sección que contiene la posición `pos` (la primera si `pos` queda antes de todas). */
@@ -260,7 +290,7 @@ export async function render(mount, ctx) {
       mode: "text/x-sql", lineNumbers: true, lineWrapping: true, theme: "default", readOnly: !canEdit,
     });
     cm.setSize("100%", "100%");
-    cm.on("change", () => { if (silent) return; touched = true; markDirty(); renderSectionList(); });
+    cm.on("change", () => { if (silent) return; touched = true; markDirty(); renderSectionList(); scheduleDuplicates(); });
     // «Cursor del usuario»: solo si hizo clic o tecleó dentro del editor. Un cursor que dejó el programa (al abrir, al
     // saltar a una pestaña o tras una inserción) no cuenta: lo que se añade va al final de la pestaña activa.
     const wrap = cm.getWrapperElement();
@@ -296,8 +326,36 @@ export async function render(mount, ctx) {
         if (focusPos != null) cm.scrollIntoView(cm.posFromIndex(at), 80);
       } else code.value = body;
     } finally { silent = false; }
-    paintLang(); renderSectionList();
+    paintLang(); renderSectionList(); paintDuplicates();
   }
+  /**
+   * Marca en el editor y en la barra de estado las tablas que se crean dos veces (sin bloquear la escritura): el motor no
+   * ejecuta un script con nombres repetidos.
+   */
+  let dupLines = [];
+  let dupMsg = "";
+  let dupTimer = null;
+  function paintDuplicates() {
+    const dups = duplicateTables(getCode());
+    if (cm) {
+      dupLines.forEach((h) => cm.removeLineClass(h, "background", "ed-dup-line"));
+      dupLines = [];
+      const first = cm.getOption("firstLineNumber") || 1;
+      dups.forEach((d) => [d.first.line, d.again.line].forEach((ln) => {
+        const idx = ln - first;
+        if (idx >= 0 && idx < cm.lineCount()) { cm.addLineClass(idx, "background", "ed-dup-line"); dupLines.push(cm.getLineHandle(idx)); }
+      }));
+    }
+    if (dups.length) {
+      dupMsg = dups.map((d) => d.message).join(" ");
+      status.textContent = "⚠ " + dupMsg + " El script no se ejecutará hasta corregirlo.";
+      status.style.color = "#b54848";
+    } else if (dupMsg) {
+      if (status.textContent.startsWith("⚠ ")) { status.textContent = ""; status.style.color = ""; }
+      dupMsg = "";
+    }
+  }
+  const scheduleDuplicates = () => { clearTimeout(dupTimer); dupTimer = setTimeout(paintDuplicates, 250); };
   /** Carga el script entero: la pestaña activa es la que contiene `pos`, o la de índice `idx` (por omisión, la que ya estaba). */
   function loadFull(text, { pos = null, idx = null } = {}) {
     const secs = parseSections(text);

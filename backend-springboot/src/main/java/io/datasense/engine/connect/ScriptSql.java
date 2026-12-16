@@ -339,6 +339,103 @@ public final class ScriptSql {
         catch (IllegalArgumentException | Expressions.ExpressionError e) { return e.getMessage(); }
     }
 
+    /**
+     * Una sentencia {@code CREATE [OR REPLACE] TABLE nombre AS SELECT …} del script SQL: una sentencia = una tabla.
+     *
+     * @param line        línea del script donde empieza el CREATE (desde 1)
+     * @param tab         pestaña donde está
+     * @param connection  conexión activa ({@code USE CONNECTION}) o null
+     * @param from        origen del SELECT: file (read_file), table (tabla del modelo o de la conexión), query (subconsulta
+     *                    entre paréntesis para la conexión), source (connection_source()) o other
+     * @param nativeBlock la sentencia en el formato interno ({@code [Tabla]: LOAD … ;}), null si no se pudo interpretar
+     * @param big         lleva la marca {@code #bigdata} justo antes
+     * @param direct      lleva la marca {@code #directquery} justo antes
+     */
+    public record Stmt(String name, boolean replace, int line, String tab, String connection, String from,
+                       String nativeBlock, boolean big, boolean direct) {}
+
+    private static final Pattern CREATE_STMT = Pattern.compile(
+            "(?is)^CREATE\\s+(OR\\s+REPLACE\\s+)?TABLE\\s+(\"(?:[^\"]|\"\")+\"|\\[[^\\]]+\\]|[\\p{L}_][\\p{L}\\w.]*)\\s+AS\\s+(.*)$");
+
+    /** Sentencias CREATE TABLE del script SQL, en orden. Vacío si el script no está en SQL. */
+    public static List<Stmt> statements(String script) {
+        List<Stmt> out = new ArrayList<>();
+        if (script == null || !isSql(script)) return out;
+        String s = script.replace("\r\n", "\n");
+        int i = 0, n = s.length();
+        String tab = "Main", conn = null, lastComment = "";
+        while (i < n) {
+            int ls = i;
+            while (i < n && (s.charAt(i) == ' ' || s.charAt(i) == '\t')) i++;
+            if (i < n && s.charAt(i) == '\n') { i++; continue; }
+            if (i >= n) break;
+            if (s.startsWith("//", i) || s.startsWith("--", i)) {
+                int e = s.indexOf('\n', i); if (e < 0) e = n;
+                String c = s.substring(i + 2, e).trim();
+                if (s.startsWith("///$tab", i)) tab = s.substring(i + 7, e).trim().isEmpty() ? "Main" : s.substring(i + 7, e).trim();
+                else if (c.toLowerCase(Locale.ROOT).startsWith("#pestaña") || c.toLowerCase(Locale.ROOT).startsWith("#pestana")) {
+                    tab = c.substring(8).trim().isEmpty() ? "Main" : c.substring(8).trim();
+                } else lastComment = c;
+                i = e + 1; continue;
+            }
+            int end = statementEnd(s, i);
+            String stmt = s.substring(i, end).trim();
+            int line = 1 + (int) s.substring(0, ls).chars().filter(ch -> ch == '\n').count();
+            i = Math.min(n, end + 1);
+            if (stmt.isEmpty()) continue;
+            String marks = lastComment;
+            lastComment = "";
+            Matcher use = Pattern.compile("(?is)^USE\\s+CONNECTION\\s+'((?:[^']|'')*)'$").matcher(stmt);
+            if (use.matches()) { conn = use.group(1).replace("''", "'"); continue; }
+            Matcher ct = CREATE_STMT.matcher(stmt);
+            if (!ct.matches()) continue;
+            String name = unquote(ct.group(2));
+            String nat;
+            try { nat = statementToNative(stmt, line, tab); } catch (RuntimeException e) { nat = null; }
+            out.add(new Stmt(name, ct.group(1) != null, line, tab, conn, fromKind(ct.group(3)), nat,
+                    marks.contains(LoadScripts.BIG_MARK), marks.contains(LoadScripts.DIRECT_MARK)));
+        }
+        return out;
+    }
+
+    /** Tipo de origen del SELECT (ver {@link Stmt#from()}). */
+    private static String fromKind(String sel) {
+        StringBuilder b = new StringBuilder();
+        for (String l : sel.split("\n")) {
+            if (l.trim().startsWith("--")) continue;
+            int c = inlineComment(l);
+            b.append(c >= 0 ? l.substring(0, c) : l).append('\n');
+        }
+        Matcher sm = Pattern.compile("(?is)^\\s*SELECT\\s+(DISTINCT\\s+)?").matcher(b);
+        if (!sm.find()) return "other";
+        String rest = b.substring(sm.end());
+        int at = topWord(rest, "FROM");
+        if (at < 0) return "other";
+        String after = rest.substring(at + 4).trim();
+        if (after.startsWith("(")) return "query";
+        if (after.matches("(?is)^connection_source\\s*\\(\\s*\\).*")) return "source";
+        if (after.matches("(?is)^read_(?:file|csv|csv_auto|xlsx|parquet|json)\\s*\\(.*")) return "file";
+        return "table";
+    }
+
+    /**
+     * Error si dos {@code CREATE TABLE} usan el mismo nombre (sin distinguir mayúsculas, en cualquier pestaña): una
+     * sentencia = una tabla. {@code CREATE OR REPLACE TABLE} sobre una tabla creada antes es un reemplazo intencional y se
+     * permite. null si no hay nombres repetidos.
+     */
+    public static String duplicateError(String script) {
+        Map<String, Stmt> first = new LinkedHashMap<>();
+        for (Stmt st : statements(script)) {
+            Stmt prev = first.putIfAbsent(st.name().strip().toLowerCase(Locale.ROOT), st);
+            if (prev != null && !st.replace()) {
+                return "La tabla «" + prev.name() + "» se crea dos veces: líneas " + prev.line() + " y " + st.line()
+                        + (prev.tab().equals(st.tab()) ? " (pestaña «" + st.tab() + "»)" : " (pestañas «" + prev.tab() + "» y «" + st.tab() + "»)")
+                        + ". Cambia el nombre de una de ellas.";
+            }
+        }
+        return null;
+    }
+
     /** Posición del «;» que cierra la sentencia (fuera de textos, paréntesis y comentarios). */
     private static int statementEnd(String s, int i) {
         int depth = 0; boolean q = false, dq = false;
@@ -451,6 +548,7 @@ public final class ScriptSql {
     }
 
     private static String itemToNative(String it) {
+        if (it.trim().equals("*")) return "*";   // «SELECT *, expr AS campo»: todas las columnas y además campos nuevos
         int as = lastTopAs(it);
         String expr = as < 0 ? it : it.substring(0, as).trim();
         String nat = ExprLang.sqlToNative(expr, (java.util.Collection<String>) null);

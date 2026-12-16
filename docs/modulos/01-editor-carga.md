@@ -104,6 +104,31 @@ La tarjeta **Espacio en disco** de Tablas y campos lo muestra. El límite de 1 G
 | `DELETE /apps/{id}/tables/inspect/{uploadId}` | Descarta el libro subido. |
 | `POST /apps/{id}/tables` (multipart `file` **o** `upload_id`, `sheet?`, `header_row?`) | Una sola tabla (CSV, o una hoja). |
 
+## Una sentencia = una tabla; nombre repetido = error
+Como en Qlik, cada `CREATE TABLE nombre AS SELECT … FROM …;` del script produce **su propia tabla**, aunque lea el mismo
+archivo que otra. Duplicar un bloque con otro nombre (y, por ejemplo, un `CASE WHEN … AS riesgo`) crea una tabla nueva.
+
+- **Motor** (`ScriptController.runAs` → `buildScriptTables`): la carga recorre las **sentencias** del script
+  (`ScriptSql.statements`), no solo las filas de `tables`. Una sentencia sin tabla en el modelo se construye: se lee su origen,
+  se aplica el SELECT con `DataTransform` (el mismo motor de Preparar datos y de las conexiones), se registra con
+  `TableRepository.createTable` (origen «Script SQL»), `TableStore.save` y perfiles de columnas. En cada recarga las tablas
+  de origen «Script SQL» se recalculan desde su sentencia, en el orden del script (una puede leer otra creada antes).
+  Preparar datos (`#preparar`) y los campos calculados se reaplican también a ellas (`withCalculated`).
+- **Orígenes**: `read_file('lib://DataFiles/x.csv')` (tabla `x` del modelo), `FROM otra_tabla` (tabla del modelo o creada antes
+  en el script, como RESIDENT) y una conexión (`USE CONNECTION 'c'` + `FROM ( SELECT … ) AS origen`; la tabla queda con su
+  `table_sources`, así que las recargas siguientes usan la ruta de conexiones). Admite `*`, `*, expr AS campo`, alias,
+  `CASE WHEN`, `WHERE` y las funciones comunes. Las tablas de archivos subidos y de conexiones ya registradas no se
+  recalculan desde el script; `#bigdata` y `#directquery` siguen igual (una tabla nueva con esas marcas se registra desde
+  Conexiones realizadas). Los comentarios `#preparar`, `#modelo` y `#calculados` no se ejecutan.
+- **Nombre repetido = error**: si dos `CREATE TABLE` usan el mismo nombre (sin distinguir mayúsculas, en cualquier pestaña),
+  «Ejecutar script» no ejecuta nada ni retira nada y responde 400: «La tabla «X» se crea dos veces: líneas 3 y 9 (pestaña
+  «Hoja 2»). Cambia el nombre de una de ellas.» (`ScriptSql.duplicateError`). `CREATE OR REPLACE TABLE` explícito sobre una
+  tabla creada antes sí se permite. Al guardar, `PUT /script` guarda el borrador y devuelve el mismo texto en `warning`.
+- **Editor**: `duplicateTables()` (app-editor.js) marca en rojo las dos líneas y avisa en la barra de estado mientras se
+  escribe o pega, sin bloquear la escritura.
+- La retirada de tablas que ya no están en el script y la regla «si el script no se interpreta entero no se retira nada» no
+  cambian; las tablas de «Unificar» (Preparar datos) no se retiran.
+
 ## Tablas que ya no están en el script (huérfanas)
 Como en Qlik, **ejecutar el script reconstruye el modelo desde lo que el script define**. Una tabla del modelo cuyo bloque se
 borró del script (o se vació el script) es **huérfana** y se retira del modelo al ejecutar.

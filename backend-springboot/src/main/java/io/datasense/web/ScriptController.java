@@ -187,6 +187,10 @@ public class ScriptController {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El script tiene un error: " + e.getMessage());
             }
         }
+        // Una sentencia = una tabla: el nombre repetido se puede guardar (es un borrador), pero no se ejecutará.
+        if (draftWarning == null) {
+            try { draftWarning = io.datasense.engine.connect.ScriptSql.duplicateError(text); } catch (RuntimeException ignored) { /* sin aviso */ }
+        }
         io.datasense.auth.UserRecord user = io.datasense.auth.AccessService.current(request);
         List<Map<String, Object>> cur = jdbc.queryForList("SELECT text FROM scripts WHERE app_id = ?", appId);
         String previous = cur.isEmpty() ? null : String.valueOf(cur.get(0).get("text"));
@@ -424,6 +428,144 @@ public class ScriptController {
         return out;
     }
 
+    /** Origen que se anota en una tabla que nace de una sentencia del script (no de un archivo subido). */
+    static final String SCRIPT_SOURCE = "Script SQL";
+
+    private Map<String, Object> findTable(String appId, String name) {
+        String k = name.strip().toLowerCase(java.util.Locale.ROOT);
+        for (Map<String, Object> t : tables.listTables(appId))
+            if (String.valueOf(t.get("name")).strip().toLowerCase(java.util.Locale.ROOT).equals(k)) return t;
+        return null;
+    }
+
+    private static List<ColumnProfile> profilesOf(DataFrame df) {
+        List<ColumnProfile> profiles = new ArrayList<>();
+        for (int c = 0; c < df.columns().size(); c++) profiles.add(Profiler.profile(df.columns().get(c), df.columnValues(c)));
+        return profiles;
+    }
+
+    /**
+     * Una sentencia = una tabla (como en Qlik). Recorre los {@code CREATE TABLE} del script en orden y construye con su
+     * propio SELECT cada tabla que no existe todavía en el modelo (la crea y la perfila) y cada tabla que ya nació de una
+     * sentencia del script (se reconstruye en cada carga, tras las tablas de las que depende). El SELECT puede leer un
+     * archivo ({@code read_file('lib://DataFiles/x.csv')}), otra tabla del modelo o creada antes en el script, o una
+     * conexión ({@code USE CONNECTION}); admite {@code *}, alias, CASE WHEN, funciones y WHERE. Las tablas de archivos
+     * subidos o de conexiones ya registradas siguen su camino de siempre. Devuelve los ids de las tablas construidas.
+     */
+    @SuppressWarnings("unchecked")
+    private java.util.Set<String> buildScriptTables(String appId, io.datasense.auth.UserRecord user, String sqlText, List<String> log) {
+        java.util.Set<String> built = new java.util.HashSet<>();
+        List<io.datasense.engine.connect.ScriptSql.Stmt> stmts;
+        try { stmts = io.datasense.engine.connect.ScriptSql.statements(sqlText); } catch (RuntimeException e) { return built; }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (io.datasense.engine.connect.ScriptSql.Stmt st : stmts) {
+            if (st.nativeBlock() == null) continue;
+            String name = st.name();
+            boolean again = !seen.add(name.strip().toLowerCase(java.util.Locale.ROOT));   // CREATE OR REPLACE sobre una tabla creada antes
+            Map<String, Object> ex = findTable(appId, name);
+            boolean fresh = ex == null;
+            if (!fresh) {
+                String id = String.valueOf(ex.get("id"));
+                if (connections.tableSources(appId).containsKey(id)) continue;      // tabla de una conexión: la recarga de siempre
+                boolean derived = SCRIPT_SOURCE.equals(String.valueOf(ex.get("source_name")));
+                if (!derived && !again) continue;                                    // archivo subido: el script solo la describe
+            }
+            if (fresh && (st.big() || st.direct())) {
+                log.add("La tabla «" + name + "» lleva la marca " + (st.big() ? "#bigdata" : "#directquery")
+                        + ": créala desde Conexiones realizadas (el script no la crea sola).");
+                continue;
+            }
+            try {
+                var p0 = io.datasense.engine.transform.DataTransform.parseBlock(st.nativeBlock(), null);
+                DataFrame source = null;
+                boolean viaConnection = false;
+                String srcName = null;
+                switch (st.from()) {
+                    case "file" -> {
+                        var lm = java.util.regex.Pattern.compile("(?i)\\[lib://([^/\\]]+)/([^\\]]+)\\]").matcher(st.nativeBlock());
+                        if (!lm.find()) throw new IllegalArgumentException("no se reconoce el archivo del FROM");
+                        if (!"datafiles".equalsIgnoreCase(lm.group(1).strip())) {
+                            log.add("La tabla «" + name + "» lee «" + lm.group(1) + "»: las tablas de otras conexiones se registran desde Conexiones realizadas.");
+                            continue;
+                        }
+                        String f = lm.group(2).substring(lm.group(2).lastIndexOf('/') + 1);
+                        int dot = f.lastIndexOf('.');
+                        srcName = dot > 0 ? f.substring(0, dot) : f;
+                        if (findTable(appId, srcName) == null)
+                            throw new IllegalArgumentException("no encuentro el archivo «" + f + "» de DataFiles entre los datos de la app");
+                    }
+                    case "table" -> {
+                        var tm = java.util.regex.Pattern.compile("(?is)^SELECT\\s+\\*\\s+FROM\\s+(.+)$").matcher(String.valueOf(p0.sql()).trim());
+                        if (!tm.matches()) throw new IllegalArgumentException("no se entiende el FROM");
+                        srcName = tm.group(1).trim();
+                        if (srcName.startsWith("\"") && srcName.endsWith("\"") && srcName.length() > 1)
+                            srcName = srcName.substring(1, srcName.length() - 1).replace("\"\"", "\"");
+                        if (findTable(appId, srcName) == null) {
+                            if (st.connection() == null)
+                                throw new IllegalArgumentException("la tabla «" + srcName + "» no existe todavía: defínela antes en el script o súbela como archivo");
+                            viaConnection = true;
+                        }
+                    }
+                    case "query" -> viaConnection = true;
+                    default -> { log.add("La tabla «" + name + "» no se construye desde el script (su origen lo entrega la conexión)."); continue; }
+                }
+                if (srcName != null && !viaConnection && srcName.equalsIgnoreCase(name)) {
+                    if (fresh) throw new IllegalArgumentException("la tabla no puede leerse a sí misma antes de existir");
+                    log.add("La tabla «" + name + "» se lee a sí misma: no se vuelve a calcular (cámbiale el nombre para derivar otra tabla).");
+                    continue;
+                }
+                io.datasense.engine.transform.DataTransform.Result res;
+                Map<String, Object> params = null, connRow = null;
+                if (!viaConnection) {
+                    source = store.load(appId, String.valueOf(findTable(appId, srcName).get("id")));
+                    var parsed = io.datasense.engine.transform.DataTransform.parseBlock(st.nativeBlock(), source.columns());
+                    res = io.datasense.engine.transform.DataTransform.apply(source, parsed.spec());
+                } else {
+                    if (st.connection() == null) throw new IllegalArgumentException("falta USE CONNECTION 'conexión'; antes de la sentencia");
+                    if (user == null) throw new IllegalArgumentException("se necesita una persona con acceso a la conexión «" + st.connection() + "»");
+                    connRow = connections.listFor(user.id()).stream()
+                            .filter(c -> st.connection().strip().equalsIgnoreCase(String.valueOf(c.get("name")).strip())).findFirst()
+                            .orElseThrow(() -> new IllegalArgumentException("la conexión «" + st.connection() + "» no existe o no está compartida contigo"));
+                    var raw = connections.getRawFor(user.id(), String.valueOf(connRow.get("id")))
+                            .orElseThrow(() -> new IllegalArgumentException("no tienes acceso a la conexión «" + st.connection() + "»"));
+                    ConnectionExecutor exec = executors.get(String.valueOf(connRow.get("connector")));
+                    if (exec == null) throw new IllegalArgumentException("la conexión «" + st.connection() + "» no se puede consultar con SQL");
+                    params = new LinkedHashMap<>();
+                    params.put("mode", "all");
+                    params.put("query", p0.sql());
+                    params.put("transform", p0.spec().toMap());
+                    log.add("Conectando con «" + st.connection() + "» y trayendo " + name + "…");
+                    res = io.datasense.engine.connect.Extraction.load(exec, (Map<String, Object>) raw.get("config"), params);
+                }
+                DataFrame df = res == null ? null : res.df();
+                if (df == null || df.columns().isEmpty()) throw new IllegalArgumentException("la sentencia no devolvió columnas");
+                res.warnings().forEach(w -> log.add("  · " + name + ": " + w));
+                String tableId = fresh
+                        ? String.valueOf(tables.createTable(appId, name, SCRIPT_SOURCE, profilesOf(df)).get("id"))
+                        : String.valueOf(ex.get("id"));
+                try {
+                    DataFrame fin = withCalculated(df, tableId, name, log);   // Preparar datos y campos calculados
+                    store.save(appId, tableId, fin);
+                    if (!fresh || fin != df) tables.replaceColumns(tableId, profilesOf(fin));
+                    if (viaConnection)
+                        connections.saveTableSource(tableId, appId, String.valueOf(connRow.get("id")), String.valueOf(connRow.get("name")),
+                                String.valueOf(connRow.get("connector")), params);
+                    df = fin;
+                } catch (RuntimeException e) {
+                    if (fresh) tables.deleteTable(tableId);
+                    throw e;
+                }
+                built.add(tableId);
+                log.add(String.format("%s «%s» %s desde su sentencia del script: %,d filas.", fresh ? "Tabla nueva" : "Tabla", name,
+                        fresh ? "creada" : "recalculada", df.rowCount()).replace(',', '.'));
+            } catch (Exception e) {
+                log.add("ADVERTENCIA: no se pudo crear la tabla «" + name + "» desde el script: "
+                        + (e instanceof RuntimeException ? e.getMessage() : ConnectionController.message(e)));
+            }
+        }
+        return built;
+    }
+
     /** Recarga terminada (manual o programada): {@code result} = {ok, log, tables}. */
     public record ReloadDone(String appId, String trigger, String userId, Map<String, Object> result, long durationMs) {}
 
@@ -440,22 +582,32 @@ public class ScriptController {
         List<Map<String, Object>> summary = new ArrayList<>();
         long t0 = System.currentTimeMillis();
         log.add("Preparando la carga del modelo…");
-        Map<String, Map<String, Object>> sources = connections.tableSources(appId);
         List<Map<String, Object>> saved = jdbc.queryForList("SELECT text FROM scripts WHERE app_id = ?", appId);
         String script = saved.isEmpty() ? null : String.valueOf(saved.get(0).get("text"));
+        String sqlText = script;
+        java.util.Set<String> built = new java.util.HashSet<>();
         // Script en SQL: se traduce al formato interno de la extracción (misma lógica de siempre).
         if (io.datasense.engine.connect.ScriptSql.isSql(script)) {
-            try { script = io.datasense.engine.connect.ScriptSql.toNative(script); log.add("Script en SQL interpretado."); }
-            catch (RuntimeException e) {
+            String bad = null;
+            try {
+                script = io.datasense.engine.connect.ScriptSql.toNative(script);
+                // Una sentencia = una tabla: dos CREATE TABLE con el mismo nombre no se ejecutan.
+                bad = io.datasense.engine.connect.ScriptSql.duplicateError(sqlText);
+            } catch (RuntimeException e) { bad = e.getMessage(); }
+            if (bad != null) {
                 // Un script que no se interpreta entero no se ejecuta: ni se recarga ni se retira ninguna tabla del modelo.
-                String msg = "El script no se ejecutó: " + e.getMessage() + " No se cambió ni se retiró ninguna tabla.";
+                String msg = "El script no se ejecutó: " + bad + " No se cambió ni se retiró ninguna tabla.";
                 log.add("ERROR: " + msg);
-                Map<String, Object> bad = new LinkedHashMap<>();
-                bad.put("ok", false); bad.put("error", msg); bad.put("log", log); bad.put("tables", List.of()); bad.put("retired", List.of());
-                bad.put("rows", 0); bad.put("duration_ms", System.currentTimeMillis() - t0);
-                return bad;
+                Map<String, Object> res = new LinkedHashMap<>();
+                res.put("ok", false); res.put("error", msg); res.put("log", log); res.put("tables", List.of()); res.put("retired", List.of());
+                res.put("rows", 0); res.put("duration_ms", System.currentTimeMillis() - t0);
+                return res;
             }
+            log.add("Script en SQL interpretado.");
+            // Cada CREATE TABLE sin tabla en el modelo (o derivada de una tabla del script) se construye desde su sentencia.
+            built = buildScriptTables(appId, user, sqlText, log);
         }
+        Map<String, Map<String, Object>> sources = connections.tableSources(appId);
         int total = 0;
         // Tablas del modelo que ningún bloque del script produce: no se recargan; al final se retiran si la carga salió limpia.
         List<Map<String, Object>> orphanList = orphanTables.orphans(appId);
@@ -466,7 +618,9 @@ public class ScriptController {
             String tableId = (String) row.get("id");
             if (orphanNames.contains(name.strip().toLowerCase(java.util.Locale.ROOT))) continue;
             Map<String, Object> src = sources.get(tableId);
-            if (src != null && "capsule".equals(src.get("connector"))) {
+            if (built.contains(tableId)) {
+                // Recién construida desde su sentencia del script: no hay nada que recargar.
+            } else if (src != null && "capsule".equals(src.get("connector"))) {
                 reloadFromCapsule(appId, tableId, name, src, user, log);
             } else if (src != null) {
                 // Re-extracción real desde la conexión de origen (mismos parámetros).

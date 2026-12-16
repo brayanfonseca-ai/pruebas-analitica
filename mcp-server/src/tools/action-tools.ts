@@ -184,7 +184,11 @@ export const actionTools: ContextTool[] = [
     title: "Correr script (recargar modelo)",
     description:
       "Ejecuta el script de carga y RECARGA el modelo de datos de la aplicacion. Como en Qlik, el modelo se reconstruye desde el script: las tablas que ningun bloque del script produce (ver list_orphan_tables) " +
-        "se retiran del modelo si la carga termina sin advertencias, con respaldo en {data-dir}/backups/tablas-retiradas/. Devuelve {ok, log:[string], tables:[{table,rows,fields}], retired:[tablas retiradas]}. Si alguna pestaña no se puede interpretar (p. ej. sintaxis Qlik dentro de un script SQL) responde 400 con la pestaña y la linea, y no recarga ni retira ninguna tabla. POST /api/v1/apps/{appId}/script/run.",
+        "se retiran del modelo si la carga termina sin advertencias, con respaldo en {data-dir}/backups/tablas-retiradas/. Devuelve {ok, log:[string], tables:[{table,rows,fields}], retired:[tablas retiradas]}. Si alguna pestaña no se puede interpretar (p. ej. sintaxis Qlik dentro de un script SQL) responde 400 con la pestaña y la linea, y no recarga ni retira ninguna tabla. " +
+        "Una sentencia = una tabla: cada CREATE TABLE nombre AS SELECT … FROM read_file('lib://DataFiles/x.csv') (o FROM otra tabla ya creada, o una conexion con USE CONNECTION) " +
+        "que no tiene tabla en el modelo se crea en la carga (admite *, alias, CASE WHEN, WHERE y funciones), y en cada recarga se recalcula desde su sentencia. " +
+        "Si dos CREATE TABLE usan el mismo nombre (sin distinguir mayusculas, en cualquier pestaña) responde 400 «La tabla «X» se crea dos veces: lineas N y M (pestaña «P»). Cambia el nombre de una de ellas.» y no cambia nada " +
+        "(CREATE OR REPLACE TABLE explicito si se permite). POST /api/v1/apps/{appId}/script/run.",
     inputShape: deleteAppShape,
     handler: async (args) =>
       toToolText(await post(`${appPath(args.appId)}/script/run`)),

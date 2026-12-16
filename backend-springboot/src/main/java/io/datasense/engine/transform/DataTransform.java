@@ -307,6 +307,7 @@ public final class DataTransform {
             for (String item : splitTop(fields, ",")) {
                 String it = item.trim();
                 if (it.isEmpty()) continue;
+                if (it.equals("*")) { loadAll = true; continue; }   // «*, expr AS campo»: todas las columnas más las calculadas
                 String expr = it, alias = null;
                 int as = lastTopAs(it);
                 if (as >= 0) { expr = it.substring(0, as).trim(); alias = unbracket(it.substring(as + 4).trim()); }
