@@ -73,10 +73,10 @@ function itemsFor(app) {
     items.push({ ico: "code", label: "Carga de datos", run: go(`app.html?app=${id}#editor`) });
     items.push({ ico: "prepare", label: "Preparar datos", run: go(`app.html?app=${id}#preparar`) });
     items.push({ ico: "link", label: "Modelado de datos", run: go(`app.html?app=${id}#modelo`) });
-    items.push({ ico: "db", label: "Tablas y campos", run: go(`app.html?app=${id}#datos`) });
+    if (can("business:edit")) items.push({ ico: "db", label: "Tablas y campos", run: go(`app.html?app=${id}#datos`) });
   }
-  if (canEdit) items.push({ ico: "box", label: "Capa de negocio", run: go(`app.html?app=${id}#logico`) });
-  items.push({ ico: "doc", label: "Informes", run: go(`app.html?app=${id}#informes`) });
+  if (canEdit && can("business:edit")) items.push({ ico: "box", label: "Capa de negocio", run: go(`app.html?app=${id}#logico`) });
+  if (can("reports:view")) items.push({ ico: "doc", label: "Informes", run: go(`app.html?app=${id}#informes`) });
   const more = [];
   if (canEdit) more.push({ ico: "notes", label: "Notas para agente", run: go(`notas.html?app=${id}`) });
   if (can("ml:run") && !copy) more.push({ ico: "brain", label: "Nuevo experimento de ML", run: go(`experimentos.html?new=1&app=${id}`) });

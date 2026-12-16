@@ -23,11 +23,11 @@ const VIEW_GROUPS = [
     label: "Explorar",
     views: [
       { key: "hoja", label: "Hojas", icon: "pages", shortcut: "A", module: "./app-hoja.js" },
-      { key: "insights", label: "Explicar y actuar", icon: "analyze", shortcut: "Q", module: "./app-insights.js" },
-      { key: "cuaderno", label: "Cuaderno de análisis", icon: "book", shortcut: "N", module: "./app-cuaderno.js" },
+      { key: "insights", label: "Explicar y actuar", icon: "analyze", shortcut: "Q", module: "./app-insights.js", need: "analysis:insights" },
+      { key: "cuaderno", label: "Cuaderno de análisis", icon: "book", shortcut: "N", module: "./app-cuaderno.js", need: "analysis:notebooks" },
     ],
   },
-  { label: "Comunicar", views: [{ key: "informes", label: "Informes", icon: "catalog", shortcut: "R", module: "./app-informes.js" }] },
+  { label: "Comunicar", views: [{ key: "informes", label: "Informes", icon: "catalog", shortcut: "R", module: "./app-informes.js", need: "reports:view" }] },
   {
     label: "Inteligencia",
     views: [{ key: "lab", label: "Modelos de ML", icon: "predict", shortcut: "L", module: "./app-lab.js", perm: "ml:run" }],
@@ -35,18 +35,19 @@ const VIEW_GROUPS = [
   {
     label: "Datos",
     views: [
-      { key: "editor", label: "Carga de datos", icon: "script", shortcut: "E", module: "./app-editor.js", perm: "data:import" },
-      { key: "preparar", label: "Preparar datos", icon: "prepare", shortcut: "P", module: "./app-preparar.js", perm: "data:import" },
-      { key: "modelo", label: "Modelado de datos", icon: "model", shortcut: "M", module: "./app-modelo.js", perm: "data:import" },
-      { key: "datos", label: "Tablas y campos", icon: "database", shortcut: "D", module: "./app-datos.js", perm: "data:import" },
-      { key: "logico", label: "Capa de negocio", icon: "box", shortcut: "G", module: "./app-logico.js", perm: "charts:edit" },
+      { key: "editor", label: "Carga de datos", icon: "script", shortcut: "E", module: "./app-editor.js", perm: "data:import", need: "data:script" },
+      { key: "preparar", label: "Preparar datos", icon: "prepare", shortcut: "P", module: "./app-preparar.js", perm: "data:import", need: "data:model" },
+      { key: "modelo", label: "Modelado de datos", icon: "model", shortcut: "M", module: "./app-modelo.js", perm: "data:import", need: "data:model" },
+      { key: "datos", label: "Tablas y campos", icon: "database", shortcut: "D", module: "./app-datos.js", perm: "data:import", need: "business:edit" },
+      { key: "logico", label: "Capa de negocio", icon: "box", shortcut: "G", module: "./app-logico.js", perm: "charts:edit", need: "business:edit" },
     ],
   },
   {
     label: "Operar",
-    views: [{ key: "automatizar", label: "Automatizar", icon: "auto", shortcut: "T", module: "./app-automatizar.js" }],
+    views: [{ key: "automatizar", label: "Automatizar", icon: "auto", shortcut: "T", module: "./app-automatizar.js", need: "flows:view" }],
   },
 ];
+// «need»: permiso detallado adicional (catálogo de roles). Un rol a medida (p. ej. «Analista») ve solo las vistas que tiene.
 // Se recalculan al cargar la app (computeViews): una copia publicada no muestra las vistas de edición.
 let VISIBLE_GROUPS = [];
 let ALL_VIEWS = [];
@@ -131,7 +132,7 @@ const READ_ONLY_DENY = new Set(["charts:edit", "data:import", "apps:publish"]);
 
 /** Recalcula las vistas visibles: en una copia publicada no hay vistas de edición de datos. */
 function computeViews(readOnly) {
-  const ok = (v) => (!v.perm || authService.can(v.perm)) && !(readOnly && EDIT_PERMS.has(v.perm));
+  const ok = (v) => (!v.perm || authService.can(v.perm)) && (!v.need || authService.can(v.need)) && !(readOnly && EDIT_PERMS.has(v.perm));
   VISIBLE_GROUPS = VIEW_GROUPS.map((g) => ({ ...g, views: g.views.filter(ok) })).filter((g) => g.views.length);
   ALL_VIEWS = VISIBLE_GROUPS.flatMap((g) => g.views);
 }
