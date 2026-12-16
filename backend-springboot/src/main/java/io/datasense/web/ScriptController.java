@@ -543,6 +543,14 @@ public class ScriptController {
             summary.add(s);
         }
         log.add(String.format("Carga completa: %d tabla(s) y %,d filas.", summary.size(), total).replace(',', '.'));
+        // Tablas creadas con «Unificar» (Preparar datos): se reconstruyen con los datos recién cargados.
+        try {
+            Map<String, String> idToName = new LinkedHashMap<>();
+            for (Map<String, Object> t : tables.listTables(appId)) idToName.put(String.valueOf(t.get("id")), String.valueOf(t.get("name")));
+            prepareSvc.rebuildUnified(appId, idToName, log);
+        } catch (RuntimeException e) {
+            log.add("ADVERTENCIA: no se pudieron reconstruir las tablas unificadas: " + e.getMessage());
+        }
         List<String> retired = new ArrayList<>();
         if (!orphanList.isEmpty()) {
             List<String> names = new ArrayList<>();

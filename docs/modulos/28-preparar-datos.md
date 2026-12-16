@@ -44,10 +44,22 @@ revisar, desactivar, mover o borrar. Nada cambia en los datos hasta pulsar **Apl
 - Cada recarga del script guarda el dato nuevo como crudo y reaplica los pasos (antes de los campos calculados).
   Un paso que falla se omite y queda como advertencia en el registro de la carga.
 
+## Reflejo en el script de carga
+
+Lo que se hace después de cargar queda escrito en el script, como comentarios que el motor no ejecuta:
+
+- **Preparar datos** (al aplicar o restablecer): pestaña «Preparar datos», bloque `-- #preparar <tabla> … -- #fin preparar <tabla>`
+  con la lista de pasos. Los pasos se reaplican solos en cada «Ejecutar script».
+- **Modelado de datos** (al crear, cambiar o borrar relaciones y tablas de enlace): pestaña «Modelado de datos», bloque
+  `-- #modelo … -- #fin modelo` con las relaciones.
+
+Cada cambio crea una versión en el historial del script. Los bloques solo se reemplazan a sí mismos (`web/ScriptMirror.java`).
+
 ## Unificar
 
 `POST /prepare/unify` recorre las relaciones explícitas del Modelado entre las tablas elegidas y encadena una
-combinación por relación. Con `replace: true` las tablas originales se respaldan en
+combinación por relación. La receta (tabla base y combinaciones, por nombre) se guarda en `table_prepare.recipe_json`
+y la tabla unificada se reconstruye al final de cada «Ejecutar script» con los datos recién cargados. Con `replace: true` las tablas originales se respaldan en
 `{data-dir}/backups/tablas-retiradas/{app}/` y se retiran del modelo.
 
 ## API (`/api/v1/apps/{appId}/prepare`)

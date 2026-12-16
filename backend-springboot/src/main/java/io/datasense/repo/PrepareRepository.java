@@ -58,5 +58,24 @@ public class PrepareRepository {
                 stepsJson, Ids.now(), tableId);
     }
 
-    public void delete(String tableId) { jdbc.update("DELETE FROM table_prepare WHERE table_id = ?", tableId); }
+    public void delete(String tableId) {
+        // Una tabla unificada conserva su receta aunque se borren sus pasos (se reconstruye en cada carga).
+        int n = jdbc.update("UPDATE table_prepare SET steps_json = '[]', applied_at = NULL, raw_path = NULL, state = 'draft', updated_at = ? WHERE table_id = ? AND recipe_json IS NOT NULL", Ids.now(), tableId);
+        if (n == 0) jdbc.update("DELETE FROM table_prepare WHERE table_id = ?", tableId);
+    }
+
+    /** Receta de una tabla unificada ({base, steps} en JSON). */
+    public void saveRecipe(String appId, String tableId, String recipeJson) {
+        int n = jdbc.update("UPDATE table_prepare SET recipe_json = ?, updated_at = ? WHERE table_id = ?", recipeJson, Ids.now(), tableId);
+        if (n == 0) jdbc.update("INSERT INTO table_prepare (app_id, table_id, steps_json, state, updated_at, recipe_json) VALUES (?, ?, '[]', 'draft', ?, ?)",
+                appId, tableId, Ids.now(), recipeJson);
+    }
+
+    /** Tablas unificadas de la app: {table_id → recipe_json}. */
+    public java.util.Map<String, String> recipes(String appId) {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        jdbc.query("SELECT table_id, recipe_json FROM table_prepare WHERE app_id = ? AND recipe_json IS NOT NULL",
+                rs -> { out.put(rs.getString(1), rs.getString(2)); }, appId);
+        return out;
+    }
 }

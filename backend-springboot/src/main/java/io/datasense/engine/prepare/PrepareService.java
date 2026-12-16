@@ -417,6 +417,51 @@ public class PrepareService {
         }
     }
 
+    /* ------------------------------ Tablas unificadas ------------------------------ */
+
+    /** Guarda cómo se construyó una tabla unificada: tabla base (por nombre) y las combinaciones (por nombre de tabla). */
+    public void saveRecipe(String appId, String tableId, String baseTable, List<Map<String, Object>> steps) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("base", baseTable);
+        r.put("steps", steps);
+        try { repo.saveRecipe(appId, tableId, JSON.writeValueAsString(r)); }
+        catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+
+    /**
+     * Tras «Ejecutar script»: reconstruye cada tabla unificada con los datos recién cargados de sus tablas (y le aplica
+     * sus propios pasos de Preparar datos), para que las hojas vean los datos nuevos. Una que falla conserva la anterior.
+     */
+    @SuppressWarnings("unchecked")
+    public void rebuildUnified(String appId, Map<String, String> idToName, List<String> log) {
+        for (var e : repo.recipes(appId).entrySet()) {
+            String tableId = e.getKey(), name = idToName.get(tableId);
+            if (name == null) continue;
+            List<AutoCloseable> closers = new ArrayList<>();
+            try {
+                Map<String, Object> r = JSON.readValue(e.getValue(), new TypeReference<Map<String, Object>>() {});
+                String base = String.valueOf(r.get("base"));
+                String baseId = idToName.entrySet().stream().filter(x -> x.getValue().equals(base)).map(Map.Entry::getKey).findFirst().orElse(null);
+                if (baseId == null || !Files.exists(store.csvPath(appId, baseId))) {
+                    log.add("ADVERTENCIA: la tabla unificada " + name + " no se reconstruyó: ya no existe su tabla base «" + base + "» (conserva los datos anteriores).");
+                    continue;
+                }
+                List<Map<String, Object>> steps = (List<Map<String, Object>>) r.getOrDefault("steps", List.of());
+                DataFrame fresh = drain(PrepareEngine.build(open(store.csvPath(appId, baseId), 0, closers), steps, ctx(appId, closers), false, new ArrayList<>()));
+                closeAll(closers);
+                closers.clear();
+                DataFrame out = reapply(appId, tableId, name, fresh, log);
+                saveAndProfile(appId, tableId, out);
+                forgetView(appId, tableId);
+                log.add(String.format("Tabla unificada %s reconstruida: %,d filas y %d campos.", name, out.rowCount(), out.columns().size()).replace(',', '.'));
+            } catch (Exception ex) {
+                log.add("ADVERTENCIA: la tabla unificada " + name + " no se reconstruyó (" + ex.getMessage() + "); conserva los datos anteriores.");
+            } finally {
+                closeAll(closers);
+            }
+        }
+    }
+
     /* ------------------------------ Utilidades ------------------------------ */
 
     public void saveAndProfile(String appId, String tableId, DataFrame df) {

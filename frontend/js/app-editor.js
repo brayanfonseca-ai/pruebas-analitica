@@ -711,6 +711,25 @@ export async function render(mount, ctx) {
     applyEdit(text, p.at, p.at, p.str, p.blockEnd);
   }
 
+  /** La pestaña activa ya tiene código: ¿lo nuevo va debajo o en pestaña(s) nueva(s)? Devuelve "here" | "new" | "cancel". */
+  function askWhere(secName, count) {
+    return new Promise((resolve) => {
+      const bd = document.createElement("div");
+      bd.className = "ed-modal-backdrop";
+      bd.id = "edAskWhere";
+      bd.innerHTML = `<div class="ed-modal" role="dialog" aria-modal="true"><div class="ed-modal-head"><h3>¿Dónde pongo ${count === 1 ? "la tabla" : `las ${count} tablas`}?</h3><button class="ho-x" data-v="cancel" aria-label="Cerrar">✕</button></div>
+        <div class="ed-modal-body"><p>La pestaña <strong>«${esc(secName)}»</strong> ya tiene código.</p>
+          <p class="ed-muted">«Debajo» añade el bloque de carga al final de esta pestaña. «Pestaña nueva» crea una pestaña por tabla. En los dos casos no se borra nada de lo que ya hay.</p></div>
+        <div class="ed-modal-foot"><button class="ho-btn" data-v="cancel">Cancelar</button><button class="ho-btn" data-v="new">Pestaña nueva</button><button class="ho-btn primary" data-v="here">Debajo del script actual</button></div></div>`;
+      document.body.appendChild(bd);
+      const done = (v) => { document.removeEventListener("keydown", onKey, true); bd.remove(); resolve(v); };
+      const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); done("cancel"); } };
+      document.addEventListener("keydown", onKey, true);
+      bd.querySelectorAll("[data-v]").forEach((b) => b.addEventListener("click", () => done(b.dataset.v)));
+      bd.querySelector('[data-v="here"]').focus();
+    });
+  }
+
   /** Pregunta qué hacer cuando la tabla ya tiene un bloque en la pestaña. Devuelve "replace" | "append" | "cancel". */
   function askExisting(name, secName) {
     return new Promise((resolve) => {
@@ -1009,7 +1028,12 @@ export async function render(mount, ctx) {
   async function addSectionsNow(entries, { versionMsg } = {}) {
     if (!canEdit) return "Tu rol no permite editar el script.";
     await syncFromServer();
-    const added = [], replaced = [], skipped = [];
+    const added = [], replaced = [], skipped = [], here = [];
+    // Dónde va lo cargado: una pestaña vacía se llena sin crear otra; con código, la persona elige (pestaña nueva o debajo).
+    const t0 = activeTarget(getCode());
+    const body0 = getCode().slice(bodyStart(getCode(), t0.sec), t0.sec.end).trim();
+    let mode = body0 ? await askWhere(t0.sec.name, entries.length) : "here";
+    if (mode === "cancel") return "El script no se tocó.";
     for (const e of entries) {
       const block = cleanBlock(e.block);
       if (!block) continue;
@@ -1024,6 +1048,15 @@ export async function render(mount, ctx) {
           if (hit) { applyEdit(text, hit.start, hit.end, block, hit.start + block.length); replaced.push(e.name); continue; }
         }
       }
+      if (mode === "here") {
+        // Debajo del código de la pestaña activa (o dentro de ella si está vacía), sin crear pestañas.
+        text = getCode();
+        const sec = parseSections(text).find((s) => s.name === t0.sec.name && s.index >= t0.sec.index) || activeTarget(text).sec;
+        const p = planInsertion(text, sec, null, `${e.note ? `-- ${e.note}\n` : ""}${block}`);
+        applyEdit(text, p.at, p.at, p.str, p.blockEnd);
+        here.push(e.name);
+        continue;
+      }
       const used = new Set(parseSections(getCode()).map((s) => s.name.toLowerCase()));
       let tab = String(e.tab || e.name).replace(/\s+/g, " ").trim() || e.name, n = 2;
       // Dos libros pueden traer una hoja con el mismo nombre: la segunda pestaña se llama como su tabla («Libro2_Datos»).
@@ -1033,8 +1066,9 @@ export async function render(mount, ctx) {
       insertAtCursor(`-- #pestaña ${tab}\n${e.note ? `-- ${e.note}\n` : ""}${block}`, { atEnd: true });
       added.push(tab);
     }
-    if (!added.length && !replaced.length) return skipped.length ? `El script no se tocó: ${skipped.join(", ")} ya tenía${skipped.length > 1 ? "n" : ""} bloque de carga.` : "";
-    const did = [added.length ? `${added.length === 1 ? "Sección" : "Secciones"} nueva${added.length === 1 ? "" : "s"}: ${added.map((t) => `«${t}»`).join(", ")}` : "",
+    if (!added.length && !replaced.length && !here.length) return skipped.length ? `El script no se tocó: ${skipped.join(", ")} ya tenía${skipped.length > 1 ? "n" : ""} bloque de carga.` : "";
+    const did = [here.length ? `Añadido en la pestaña «${t0.sec.name}»: ${here.join(", ")}` : "",
+      added.length ? `${added.length === 1 ? "Sección" : "Secciones"} nueva${added.length === 1 ? "" : "s"}: ${added.map((t) => `«${t}»`).join(", ")}` : "",
       replaced.length ? `bloque${replaced.length > 1 ? "s" : ""} reemplazado${replaced.length > 1 ? "s" : ""}: ${replaced.join(", ")}` : ""].filter(Boolean).join(" · ");
     try {
       const sv = await putScript(ctx.appId, getCode(), versionMsg || `Carga de ${[...added, ...replaced].join(", ")}`);

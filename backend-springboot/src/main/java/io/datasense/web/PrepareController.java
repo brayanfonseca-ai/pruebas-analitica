@@ -94,19 +94,33 @@ public class PrepareController {
         } catch (PrepareEngine.StepError e) { throw bad(e.getMessage()); }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private ScriptMirror mirror;
+
+    private Map<String, String> tableNames(String appId) {
+        Map<String, String> m = new HashMap<>();
+        for (Map<String, Object> t : tables.listTables(appId)) m.put(String.valueOf(t.get("id")), String.valueOf(t.get("name")));
+        return m;
+    }
+
     @PostMapping("/{tableId}/apply")
     public Map<String, Object> apply(@PathVariable String appId, @PathVariable String tableId) {
-        requireTable(appId, tableId);
+        Map<String, Object> t = requireTable(appId, tableId);
+        Map<String, Object> res;
         try {
-            return prep.apply(appId, tableId);
+            res = prep.apply(appId, tableId);
         } catch (PrepareEngine.StepError e) { throw bad(e.getMessage()); }
+        // El script refleja los pasos aplicados (bloque #preparar): se reaplican solos en cada carga.
+        mirror.syncPrepare(appId, String.valueOf(t.get("name")), prep.steps(tableId), null, tableNames(appId));
+        return res;
     }
 
     @PostMapping("/{tableId}/reset")
     public Map<String, Object> reset(@PathVariable String appId, @PathVariable String tableId,
                                      @RequestParam(name = "keep_steps", defaultValue = "false") boolean keepSteps) {
-        requireTable(appId, tableId);
+        Map<String, Object> t = requireTable(appId, tableId);
         prep.reset(appId, tableId, keepSteps);
+        mirror.syncPrepare(appId, String.valueOf(t.get("name")), List.of(), null, null);
         return Map.of("ok", true, "keep_steps", keepSteps);
     }
 
@@ -156,7 +170,7 @@ public class PrepareController {
                 else if (joined.contains(b) && !joined.contains(a)) { inside = b; outside = a; lk = bf; rk = af; }
                 else continue;
                 Map<String, Object> params = new LinkedHashMap<>();
-                params.put("with_table", nameToId.get(outside));
+                params.put("with_table", outside); // por nombre: la receta sigue valiendo aunque la recarga cambie los ids
                 params.put("left_keys", lk);
                 params.put("right_keys", rk);
                 params.put("kind", kind);
@@ -184,6 +198,7 @@ public class PrepareController {
                 PrepareService.profiles(df));
         String newId = String.valueOf(created.get("id"));
         store.save(appId, newId, df);
+        prep.saveRecipe(appId, newId, idToName.get(ids.get(0)), steps);
 
         List<String> retired = new ArrayList<>();
         if (replace) {
@@ -195,6 +210,9 @@ public class PrepareController {
             }
             models.forgetTables(appId, retired);
         }
+        mirror.syncPrepare(appId, name, steps, "Tabla creada uniendo " + String.join(" + ", joined) + " (" + kind + ") por sus relaciones del Modelado"
+                + (replace ? "; las originales se retiraron del modelo." : "."), idToName);
+        for (String r : retired) mirror.syncPrepare(appId, r, List.of(), null, null);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("table_id", newId);
         out.put("name", name);

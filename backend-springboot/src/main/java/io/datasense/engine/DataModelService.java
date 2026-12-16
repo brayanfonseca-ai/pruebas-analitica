@@ -44,12 +44,22 @@ public class DataModelService {
         }
     }
 
+    /** Modelado guardado: lo escucha {@code ScriptMirror} para reflejar las relaciones en el script de carga. */
+    public record Saved(String appId, Map<String, Object> doc) {}
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher events;
+
     public void save(String appId, Map<String, Object> doc) {
         try {
             doc.put("version", 1);
             repo.upsert(appId, mapper.writeValueAsString(doc));
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException("No se pudo guardar el modelado de datos", e);
+        }
+        if (events != null) {
+            try { events.publishEvent(new Saved(appId, doc)); }
+            catch (RuntimeException e) { log.warn("No se pudo reflejar el modelado en el script de {}: {}", appId, e.getMessage()); }
         }
     }
 

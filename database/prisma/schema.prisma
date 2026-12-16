@@ -1101,6 +1101,8 @@ model TablePrepare {
   raw_path   String?
   state      String  @default("draft")
   updated_at String
+  /// Receta de una tabla creada con «Unificar»: {base, steps}. Se reconstruye en cada carga del script.
+  recipe_json String?
 
   app   App       @relation(fields: [app_id], references: [id], onDelete: Cascade)
   table DataTable @relation(fields: [table_id], references: [id], onDelete: Cascade)
