@@ -642,6 +642,7 @@ export async function render(mount, ctx) {
     } catch { return true; }
   }
 
+  const fmtRows = (n) => Number(n || 0).toLocaleString("es-CO");
   let blockedMsg = null;
   async function runNow() {
     if (!(await confirmRetire())) {
@@ -671,11 +672,49 @@ export async function render(mount, ctx) {
       log.forEach((l) => prog.step(l, logClass(l)));
       const lines = log.map((l) => `<span class="log ${logClass(l)}">${esc(l)}</span>`).join("\n");
       bottom.innerHTML = `<pre class="ed-console">${lines}</pre>`;
-      const nTables = (result.tables || []).length;
-      prog.tables(result.tables || []);
+      let shown = [...(result.tables || [])];
+      prog.tables(shown);
+      // Tablas big data (Athena) que cargan en segundo plano: una tabla nueva no entra al modelo hasta que termina.
+      // El resumen espera esas cargas (con su avance) para no mostrar «2 tablas» cuando el script define 3.
+      const jobs = [];
+      for (const l of log) {
+        const m = String(l).match(/^Tabla (.+?): carga big data en segundo plano.*trabajo ([0-9a-f]{16,})\)/i);
+        if (m) jobs.push({ name: m[1], id: m[2] });
+      }
+      const waitMsgs = [];
+      if (jobs.length) {
+        const limit = Date.now() + 20 * 60 * 1000;
+        const pending = new Map(jobs.map((j) => [j.id, j]));
+        while (pending.size && Date.now() < limit) {
+          const now = [];
+          for (const [id, j] of [...pending]) {
+            let st;
+            try { st = await getBigLoad(ctx.appId, id); } catch { pending.delete(id); continue; }
+            if (st.state === "done") {
+              pending.delete(id);
+              const card = { table: st.table_name || j.name, rows: st.rows, fields: st.columns, source: "Big data" };
+              shown = shown.filter((t) => (t.table || t.name) !== card.table).concat(card);
+              prog.tables(shown);
+              prog.step(`Tabla ${card.table} lista: ${fmtRows(st.rows)} filas y ${Array.isArray(st.columns) ? st.columns.length : st.columns} campos`, "ok");
+            } else if (st.state === "error" || st.state === "cancelled") {
+              pending.delete(id);
+              waitMsgs.push(`La carga big data de «${j.name}» no terminó: ${st.message || st.state}.`);
+              prog.step(`ADVERTENCIA: la carga big data de ${j.name} no terminó: ${st.message || st.state}`, "warn");
+            } else now.push(`${j.name}: ${st.step || "en curso"}`);
+          }
+          if (pending.size) {
+            const txt = `Esperando la carga big data en segundo plano · ${now.join(" · ")}`;
+            const el = loadModal.querySelector("#lpNowTxt"); if (el) el.textContent = txt;
+            await new Promise((r) => setTimeout(r, 3000));
+          }
+        }
+        if (pending.size) waitMsgs.push(`Siguen cargando en segundo plano: ${[...pending.values()].map((j) => j.name).join(", ")}. Aparecerán en el modelo al terminar.`);
+      }
+      const nTables = shown.length;
       const retired = result.retired || [];
       prog.done(`Modelo reconstruido: ${nTables} ${nTables === 1 ? "tabla cargada" : "tablas cargadas"}.`
-        + (retired.length ? ` Tablas retiradas porque ya no están en el script: ${retired.join(", ")}.` : ""));
+        + (retired.length ? ` Tablas retiradas porque ya no están en el script: ${retired.join(", ")}.` : "")
+        + (waitMsgs.length ? ` ${waitMsgs.join(" ")}` : ""));
       runHistory.unshift({ at: new Date().toLocaleTimeString("es-CO"), tables: nTables, ok: true, retired, log });
       if (retired.length) { status.textContent = `Tablas retiradas porque ya no están en el script: ${retired.join(", ")}.`; status.style.color = ""; }
     } catch (err) {
