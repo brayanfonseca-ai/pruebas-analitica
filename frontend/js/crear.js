@@ -70,7 +70,7 @@ const GROUPS = [
     id: "datos", title: "Datos y conexiones", cards: [
       { icon: "connection", title: "Conexión de datos", desc: "Conecta bases de datos, Amazon S3, Athena y otras fuentes para cargar sus tablas.", action: "create-connection", cta: "Nueva conexión", perm: ["connections:manage"] },
       { icon: "dataflow", title: "Credencial de automatización", desc: "Correo (SMTP), WhatsApp, webhooks de Teams o Slack y APIs que usan tus automatizaciones.", action: "open-flow-credentials", cta: "Agregar credencial", perm: ["charts:edit"] },
-      { icon: "note", title: "Notas para agente", desc: "Explica a la IA qué significa cada columna para que analice y responda mejor.", action: "notes", cta: "Documentar datos", perm: ["charts:edit"] },
+      { icon: "note", title: "Notas para agente", desc: "Explica a la IA qué significa cada columna para que analice y responda mejor.", action: "notes", cta: "Documentar datos", perm: ["notes:edit"] },
     ],
   },
 ];

@@ -43,6 +43,7 @@ public final class Permissions {
     public static final String APPS_VIEW = "apps:view", APPS_EDIT = "apps:edit";
     public static final String SHEETS_CREATE = "sheets:create", SHEETS_EDIT = "sheets:edit", SHEETS_DELETE = "sheets:delete", SHEETS_PUBLISH = "sheets:publish";
     public static final String DATA_UPLOAD = "data:upload", DATA_SCRIPT = "data:script", DATA_RELOAD = "data:reload", DATA_MODEL = "data:model", DATA_SCHEDULE = "data:schedule";
+    public static final String DATA_PREPARE = "data:prepare", DATA_FIELDS = "data:fields";
     public static final String BUSINESS_EDIT = "business:edit", BUSINESS_CERTIFY = "business:certify", NOTES_EDIT = "notes:edit";
     public static final String ASK = "analysis:ask", INSIGHTS = "analysis:insights", NOTEBOOKS_RUN = "analysis:notebooks", NOTEBOOKS_EDIT = "notebooks:edit", COMMENTS = "comments:write";
     public static final String REPORTS_VIEW = "reports:view", REPORTS_EXPORT = "reports:export";
@@ -61,7 +62,7 @@ public final class Permissions {
     public static final List<Module> MODULES = List.of(
             new Module("apps", "Aplicaciones", "grid", "Abrir, crear, organizar y publicar aplicaciones."),
             new Module("sheets", "Hojas y tableros", "layout", "Construir y publicar los tableros de cada app."),
-            new Module("data", "Datos", "db", "Archivos, script de carga, modelo y cargas programadas."),
+            new Module("data", "Datos", "db", "Carga de datos, Preparar datos, Modelado de datos y Tablas y campos."),
             new Module("business", "Capa de negocio", "layers", "Medidas y dimensiones oficiales, modelo lógico y notas."),
             new Module("analysis", "Análisis", "search", "Pregúntale a tus datos, qué cambió, cuadernos y comentarios."),
             new Module("reports", "Informes", "doc", "Historias de datos, presentaciones y PDF."),
@@ -95,20 +96,22 @@ public final class Permissions {
             d(SHEETS_DELETE, "sheets", "eliminar", "medio", "Eliminar hojas", "Borrar hojas de una aplicación."),
             d(SHEETS_PUBLISH, "sheets", "publicar", "alto", "Publicar hojas", "Hacer visible una hoja para los visualizadores o devolverla a borrador."),
 
-            d(DATA_UPLOAD, "data", "crear", "medio", "Subir archivos y tablas", "Cargar Excel/CSV y borrar tablas de una app."),
-            d(DATA_SCRIPT, "data", "editar", "medio", "Editar el script de carga", "Leer y modificar el script SQL de carga."),
-            d(DATA_RELOAD, "data", "ejecutar", "medio", "Cargar datos", "Ejecutar el script de carga («Cargar datos») y recargar desde automatizaciones."),
-            d(DATA_MODEL, "data", "editar", "medio", "Modelar datos", "Asociaciones entre tablas y preparación de campos."),
-            d(DATA_SCHEDULE, "data", "ejecutar", "medio", "Programar cargas", "Crear o cambiar la carga programada de una app."),
+            d(DATA_UPLOAD, "data", "crear", "medio", "Carga de datos: subir archivos", "Cargar Excel/CSV y borrar tablas de una app."),
+            d(DATA_SCRIPT, "data", "editar", "medio", "Carga de datos: editar el script", "Ver la pantalla «Carga de datos» y modificar el script de carga."),
+            d(DATA_RELOAD, "data", "ejecutar", "medio", "Carga de datos: ejecutar el script", "Ejecutar el script de carga y recargar desde automatizaciones."),
+            d(DATA_SCHEDULE, "data", "ejecutar", "medio", "Carga de datos: programar cargas", "Crear o cambiar la carga programada de una app."),
+            d(DATA_PREPARE, "data", "editar", "medio", "Preparar datos", "Ver la pantalla «Preparar datos»: limpiar, transformar, combinar y unificar tablas."),
+            d(DATA_MODEL, "data", "editar", "medio", "Modelado de datos", "Ver la pantalla «Modelado de datos» y relacionar tablas por sus llaves."),
+            d(DATA_FIELDS, "data", "editar", "medio", "Tablas y campos", "Ver la pantalla «Tablas y campos»: nombres, tipos, campos ocultos y campos calculados."),
 
-            d(BUSINESS_EDIT, "business", "editar", "medio", "Medidas, dimensiones y modelo lógico", "Crear y editar elementos maestros y el modelo lógico."),
-            d(BUSINESS_CERTIFY, "business", "publicar", "alto", "Certificar métricas", "Marcar una medida como definición oficial y modificar las certificadas."),
-            d(NOTES_EDIT, "business", "editar", "bajo", "Notas para agente", "Escribir el diccionario de datos que leen la IA y el MCP."),
+            d(BUSINESS_EDIT, "business", "editar", "medio", "Capa de negocio", "Ver la pantalla «Capa de negocio»: medidas, dimensiones, jerarquías y modelo lógico."),
+            d(BUSINESS_CERTIFY, "business", "publicar", "alto", "Capa de negocio: certificar métricas", "Marcar una medida como definición oficial y modificar las certificadas."),
+            d(NOTES_EDIT, "business", "editar", "bajo", "Notas para agente", "Ver «Notas para agente» y escribir el diccionario de datos que leen la IA y el MCP."),
 
-            d(ASK, "analysis", "ver", "bajo", "Pregúntale a tus datos", "Hacer preguntas en español y ver cómo se calculó la respuesta."),
-            d(INSIGHTS, "analysis", "ver", "bajo", "Qué cambió, registros y simulación", "Análisis de solo lectura: variaciones, búsqueda de registros y «¿qué pasaría si…?»."),
-            d(NOTEBOOKS_RUN, "analysis", "ejecutar", "bajo", "Ejecutar cuadernos", "Correr celdas de los cuadernos de análisis."),
-            d(NOTEBOOKS_EDIT, "analysis", "editar", "bajo", "Guardar cuadernos", "Crear, guardar y borrar cuadernos propios."),
+            d(ASK, "analysis", "ver", "bajo", "Analizar: pregúntale a tus datos", "Ver «Analizar» y hacer preguntas en español."),
+            d(INSIGHTS, "analysis", "ver", "bajo", "Explicar y actuar", "Ver «Explicar y actuar»: qué cambió, registros y «¿qué pasaría si…?»."),
+            d(NOTEBOOKS_RUN, "analysis", "ejecutar", "bajo", "Cuaderno de análisis: ejecutar", "Ver «Cuaderno de análisis» y correr sus celdas."),
+            d(NOTEBOOKS_EDIT, "analysis", "editar", "bajo", "Cuaderno de análisis: guardar", "Crear, guardar y borrar cuadernos propios."),
             d(COMMENTS, "analysis", "crear", "bajo", "Comentar", "Escribir comentarios en las hojas."),
 
             d(REPORTS_VIEW, "reports", "ver", "bajo", "Ver informes e historias", "Abrir Informes, la historia de datos y el modo presentación."),
@@ -125,7 +128,7 @@ public final class Permissions {
             d(ML_TRAIN, "ml", "ejecutar", "medio", "Crear y entrenar modelos", "Crear experimentos y entrenar algoritmos."),
             d(ML_ASSOCIATE, "ml", "publicar", "medio", "Asociar resultados a apps", "Llevar el resultado de un modelo a una app como tabla y hoja."),
 
-            d(FLOWS_VIEW, "flows", "ver", "bajo", "Ver automatizaciones", "Abrir automatizaciones y su historial."),
+            d(FLOWS_VIEW, "flows", "ver", "bajo", "Automatizaciones: ver", "Ver «Automatizaciones» (hub) y «Automatizar» (dentro de la app) con su historial."),
             d(FLOWS_EDIT, "flows", "editar", "medio", "Crear y editar automatizaciones", "Diseñar flujos, credenciales y activarlos."),
             d(FLOWS_RUN, "flows", "ejecutar", "medio", "Ejecutar automatizaciones", "Correr un flujo a mano (envía correos, WhatsApp o llama APIs)."),
 
@@ -152,7 +155,7 @@ public final class Permissions {
             new Legacy(AI, "Usar el asistente de IA", AI_CHAT, List.of(AI_CHAT, AI_EXPR, AGENTS_USE, KNOWLEDGE)),
             new Legacy(EDIT, "Editar tableros", SHEETS_EDIT, List.of(APPS_EDIT, SHEETS_CREATE, SHEETS_EDIT, SHEETS_DELETE, BUSINESS_EDIT, NOTES_EDIT,
                     NOTEBOOKS_EDIT, REPORTS_EXPORT, FLOWS_VIEW, FLOWS_EDIT, FLOWS_RUN, AGENTS_BUILD)),
-            new Legacy(DATA, "Cargar y preparar datos", DATA_RELOAD, List.of(DATA_UPLOAD, DATA_SCRIPT, DATA_RELOAD, DATA_MODEL, DATA_SCHEDULE)),
+            new Legacy(DATA, "Cargar y preparar datos", DATA_RELOAD, List.of(DATA_UPLOAD, DATA_SCRIPT, DATA_RELOAD, DATA_MODEL, DATA_SCHEDULE, DATA_PREPARE, DATA_FIELDS)),
             new Legacy(CONNECTIONS, "Gestionar conexiones", CONN_USE, List.of(CONN_USE, CONN_SHARE)),
             new Legacy(ML, "Experimentos de ML", ML_TRAIN, List.of(ML_VIEW, ML_TRAIN, ML_ASSOCIATE)),
             new Legacy(PUBLISH, "Publicar", PUBLISH, List.of(PUBLISH, SHEETS_PUBLISH, BUSINESS_CERTIFY)),
@@ -368,10 +371,11 @@ public final class Permissions {
                 if (del) return SHEETS_DELETE;
                 return post && tail.equals("/sheets") ? SHEETS_CREATE : SHEETS_EDIT;
             }
-            if (sub.equals("prepare")) return DATA_MODEL; // Preparar datos: incluso la lectura expone los datos crudos
+            if (sub.equals("prepare")) return DATA_PREPARE; // Preparar datos: incluso la lectura expone los datos crudos
             if (read) return APPS_VIEW;
-            if (sub.equals("tables")) return tail.contains("/field-overrides") || tail.contains("/calculated-fields") ? DATA_MODEL : DATA_UPLOAD;
-            if (sub.equals("associations") || sub.equals("field-overrides") || sub.equals("data-model")) return DATA_MODEL;
+            if (sub.equals("tables")) return tail.contains("/field-overrides") || tail.contains("/calculated-fields") ? DATA_FIELDS : DATA_UPLOAD;
+            if (sub.equals("field-overrides")) return DATA_FIELDS;
+            if (sub.equals("associations") || sub.equals("data-model")) return DATA_MODEL;
             return SHEETS_EDIT;
         }
         return read ? APPS_VIEW : SHEETS_EDIT;
