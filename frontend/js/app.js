@@ -77,10 +77,10 @@ function renderViewSelect(activeKey) {
   const crumb = document.getElementById("crumbView");
   if (crumb) crumb.textContent = active.label;
   nav.innerHTML = `
-    <a class="q-nav-item ds-nav-back" href="catalogo.html" data-tip="Volver a Aplicaciones">
-      <span class="q-nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></span>
-      <span class="q-nav-label">Aplicaciones</span>
-    </a>
+    <button type="button" class="q-nav-item ds-nav-fold" id="dsNavFold" data-tip="Plegar / desplegar menú" title="Plegar / desplegar menú" aria-label="Plegar o desplegar el menú">
+      <span class="q-nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>
+      <span class="q-nav-label">Plegar menú</span>
+    </button>
     ${VISIBLE_GROUPS.map((g) => `
       <div class="ds-nav-group">${g.label}</div>
       ${g.views.map((v) => `
@@ -89,6 +89,8 @@ function renderViewSelect(activeKey) {
           <span class="q-nav-ico">${svg(v.icon)}</span>
           <span class="q-nav-label">${v.label}</span>
         </a>`).join("")}`).join("")}`;
+  // La hamburguesa del menú lateral pliega/despliega el menú (la de la barra se oculta dentro de la app; ver topbar.js).
+  document.getElementById("dsNavFold")?.addEventListener("click", () => window.DSSide?.toggle());
 }
 
 // Atajos Alt+Shift+letra (solo vistas disponibles).
