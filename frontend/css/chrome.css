@@ -16,6 +16,19 @@
    es la navegación del hub (Inicio, Crear, Aplicaciones…); dentro de una app se usa el lanzador de 9 puntos. */
 .q-topbar .q-apps { display: none !important; }
 
+/* Dentro de una app: «‹ Aplicaciones» arriba y «Plegar menú» al pie del menú lateral (la hamburguesa de la barra
+   solo se usa en pantallas angostas, donde abre el menú). */
+.q-side.ds-app-side { display: flex; flex-direction: column; }
+.q-side.ds-app-side > .q-nav { flex: 1 1 auto; }
+.ds-side-foot {
+  /* Por encima del botón del asistente (burbuja fija abajo a la izquierda), que si no lo tapa. */
+  position: sticky; bottom: 64px; margin-top: auto; margin-bottom: 64px; width: 100%; border: 0; border-top: 1px solid rgba(255, 255, 255, .08);
+  background: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.ds-side-foot.is-collapsed svg { transform: scaleX(-1); }
+@media (min-width: 761px) { html[data-burger="foot"] #dsBurger { display: none; } }
+@media (max-width: 760px) { .ds-side-foot { display: none; } }
+
 /* Botón de 9 puntos */
 .ds-launch-btn { display: grid; place-items: center; padding: 0 !important; }
 .ds-launch-btn svg { width: 20px; height: 20px; }

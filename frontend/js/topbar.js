@@ -99,6 +99,26 @@ function mountBurger() {
     setTimeout(() => dispatchEvent(new Event("resize")), 320);
   });
   bar.insertBefore(b, bar.firstElementChild);
+  // Dentro de una app «‹ Aplicaciones» (volver) queda arriba y plegar el menú va al pie del menú lateral, para que no
+  // se confundan. En pantallas angostas la hamburguesa de la barra sigue abriendo el menú.
+  if (side.matches(".ds-app-side") && !side.querySelector(".ds-side-foot")) {
+    document.documentElement.setAttribute("data-burger", "foot");
+    const foot = document.createElement("button");
+    foot.type = "button";
+    foot.className = "q-nav-item ds-side-foot";
+    foot.innerHTML = `<span class="q-nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"/></svg></span><span class="q-nav-label">Plegar menú</span>`;
+    const syncFoot = () => {
+      const c = sideCollapsed();
+      foot.title = c ? "Desplegar menú" : "Plegar menú";
+      foot.setAttribute("aria-label", foot.title);
+      foot.dataset.tip = foot.title;
+      foot.querySelector(".q-nav-label").textContent = foot.title;
+      foot.classList.toggle("is-collapsed", c);
+    };
+    foot.addEventListener("click", () => { b.click(); syncFoot(); });
+    side.appendChild(foot);
+    syncFoot();
+  }
   syncBurger();
   // El menú lo pinta cada página (renderNav); se titula cuando aparece.
   titleNavItems();
