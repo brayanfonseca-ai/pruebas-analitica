@@ -1,5 +1,5 @@
-/* chrome.css — barra superior común: logo centrado y lanzador de 9 puntos (estilo Google) que reemplaza el menú
-   lateral del hub. Lo carga js/topbar.js en todas las páginas con barra superior. */
+/* chrome.css — barra superior común: logo centrado y lanzador de 9 puntos (estilo Google), que solo aparece dentro de
+   una app; en el hub la navegación es el menú lateral. Lo carga js/topbar.js en todas las páginas con barra superior. */
 
 /* Logo de PROTHEO centrado en la barra (no a la izquierda). En pantallas angostas se queda solo el símbolo. */
 .q-topbar { position: sticky; }
@@ -12,12 +12,9 @@
 /* Botones del encabezado de página (p. ej. «Crear aplicación»): en una sola línea. */
 .q-greeting .q-ed-btn { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 
-/* El menú lateral del hub y el botón de apps de las maquetas no se pintan nunca (topbar.js los quita del DOM;
-   ocultarlos aquí evita que asomen mientras carga la página). El menú propio de una app sí se muestra. */
-.q-side:not(.ds-app-side), .q-topbar .q-apps { display: none !important; }
-
-/* Sin menú lateral en el hub: el contenido usa todo el ancho. */
-html[data-chrome="launcher"] .q-main { padding-left: clamp(20px, 3vw, 44px); padding-right: clamp(20px, 3vw, 44px); }
+/* El botón de apps de las maquetas no se pinta (topbar.js lo quita del DOM). El menú lateral del hub sí se muestra:
+   es la navegación del hub (Inicio, Crear, Aplicaciones…); dentro de una app se usa el lanzador de 9 puntos. */
+.q-topbar .q-apps { display: none !important; }
 
 /* Botón de 9 puntos */
 .ds-launch-btn { display: grid; place-items: center; padding: 0 !important; }

@@ -10,7 +10,7 @@
 
 import { authService } from "./auth-service.js";
 import { ALGOS, ALGO_BY_BACKEND } from "./ml-catalog.js";
-import { ICON, DUO, BRAIN, NAV, svg as navSvg } from "./hub-nav.js";
+import { ICON, DUO, BRAIN, NAV, svg as navSvg, renderNav } from "./hub-nav.js";
 import { authHeader } from "./api.js";
 
 // Estilos de la barra común (logo centrado y lanzador de 9 puntos). Las páginas los enlazan en su <head>; si alguna
@@ -643,10 +643,20 @@ function init() {
   if (!document.querySelector(".q-topbar")) return;
   // Sin el botón de apps heredado de las maquetas ni el subtítulo junto al logo; el logo (centrado) lleva a Inicio.
   document.querySelectorAll(".q-topbar .q-apps, .q-topbar .q-logo-sep").forEach((el) => el.remove());
-  // El menú lateral del hub se reemplaza por el lanzador de 9 puntos: el contenido usa todo el ancho.
-  // Dentro de una app se conserva su menú propio (Hojas, Script, Modelo…).
-  const hubSide = document.querySelector(".q-side:not(.ds-app-side)");
-  if (hubSide) { hubSide.remove(); document.documentElement.setAttribute("data-chrome", "launcher"); }
+  // El hub usa su menú lateral (Inicio, Crear, Aplicaciones…), plegable con la hamburguesa. El lanzador de 9 puntos
+  // solo se ofrece donde no hay menú del hub (dentro de una app, que tiene su propio menú de Hojas, Carga de datos…).
+  let hubSide = document.querySelector(".q-side:not(.ds-app-side)");
+  // Páginas del hub que perdieron su menú en el HTML (Inicio, Experimento…): se añade aquí con las mismas opciones.
+  const inApp = /(^|\/)app\.html$/.test(location.pathname) || document.querySelector(".ds-app-side");
+  const body = document.querySelector(".q-body");
+  if (!hubSide && !inApp && body) {
+    hubSide = document.createElement("aside");
+    hubSide.className = "q-side";
+    hubSide.innerHTML = `<nav class="q-nav" id="${document.getElementById("nav") ? "dsNav" : "nav"}"></nav>`;
+    body.insertBefore(hubSide, body.firstElementChild);
+    renderNav(hubSide.querySelector("nav"), { active: activeKey() });
+  }
+  if (hubSide) document.documentElement.setAttribute("data-chrome", "side");
   const logo = document.querySelector(".q-topbar .q-logo");
   if (logo && !logo.dataset.home) {
     logo.dataset.home = "1";
@@ -659,7 +669,7 @@ function init() {
   }
   mountBurger();
   const { help, bell } = ensureTopButtons();
-  mountLauncher();
+  if (!hubSide) mountLauncher();
   // Al abrir el menú del perfil se cierran el lanzador, la ayuda y las notificaciones (fase de captura:
   // el avatar detiene la propagación del clic).
   document.addEventListener("click", (e) => {
