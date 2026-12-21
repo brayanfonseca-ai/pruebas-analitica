@@ -13,7 +13,8 @@ El script no lleva comentarios descriptivos de lo que se hizo: lleva el código 
 - **Vista previa** (centro): la tabla tal como la produce el script cargado, con los pasos pendientes encima. Calidad por
   columna (válidos, vacíos, errores), los tres valores más frecuentes y el número de distintos.
 - **Panel derecho**: «En el script» lista, en solo lectura, lo que el SELECT del bloque ya hace (renombres, CAST, TRIM,
-  UPPER/LOWER, expresiones, DISTINCT, WHERE, columnas nuevas de las sentencias siguientes), con el enlace **Ver en el script**.
+  UPPER/LOWER, columnas calculadas, columnas de otra tabla, JOIN, WHERE, GROUP BY, DISTINCT, QUALIFY, ORDER BY, UNION,
+  y lo que hace la subconsulta del FROM), con el enlace **Ver en el script**.
   Debajo, «Por aplicar»: los pasos nuevos. **Descartar** borra los pendientes; lo aplicado se deshace desde el historial de
   versiones del script.
 - **Unificar tablas relacionadas**: une en una sola tabla las tablas relacionadas en el Modelado de datos.
@@ -28,10 +29,18 @@ es exactamente lo que dice su SELECT. Al subir un archivo, el bloque lista todos
 
 ## De visual a script (`engine/connect/ScriptSqlEdit.java`)
 
-Solo se reescribe el bloque de esa tabla (su `CREATE TABLE` y las `CREATE OR REPLACE TABLE` que la siguen); el resto del
-script no cambia ni un byte. Si el SELECT tiene `*`, se expande a la lista real de columnas cuando un paso lo necesita.
+Cada tabla tiene **una sola sentencia** `CREATE TABLE <t> AS SELECT … FROM …`, y todo paso visual se escribe **editando
+ese SELECT**: nunca se añade otra sentencia (`CREATE OR REPLACE TABLE …` aparte) y no se guarda nada oculto, así que
+cualquier paso se deshace editando el bloque. Solo se reescribe el bloque de esa tabla; el resto del script (otros
+bloques, otras pestañas) no cambia ni un byte. Si el SELECT tiene `*`, se expande a la lista real de columnas cuando un
+paso lo necesita.
 
-| Paso | SQL que escribe |
+Las columnas nuevas no dependen de alias: en su expresión, cada nombre de columna se sustituye por la expresión fuente
+que ya tiene el SELECT (con `Cedula AS id`, `id` pasa a `Cedula`; con un campo calculado anterior, se inlinea su
+expresión). Ejemplo: sobre `SELECT Cedula AS id, Nombre, … FROM read_file('lib://DataFiles/Libro3_Datos.csv')`, unir
+`id` y `Nombre` añade `CONCAT_WS(' ,', Cedula, Nombre) AS prueba` como un elemento más del SELECT.
+
+| Paso | SQL que escribe (en el mismo SELECT) |
 |---|---|
 | `rename` | `expr AS nuevo` |
 | `drop` / `keep` / `reorder` | quita / deja / reordena elementos del SELECT |
@@ -39,18 +48,33 @@ script no cambia ni un byte. Si el SELECT tiene `*`, se expande a la lista real 
 | `trim` | `TRIM(expr)` |
 | `case` | `UPPER(expr)` / `LOWER(expr)` |
 | `replace` | `REPLACE(expr,'a','b')` (contiene), `CASE WHEN expr = 'a' THEN 'b' ELSE expr END` (exacto), `REGEXP_REPLACE` (regex) |
-| `fill` | `COALESCE(expr,'v')`; anterior/siguiente/promedio con funciones de ventana |
+| `fill` | `COALESCE(expr,'v')`; anterior/siguiente/promedio con funciones de ventana dentro del elemento |
 | `filter` / `drop_nulls` | `WHERE` (con AND sobre el existente) |
-| `dedupe` | sin columnas: `SELECT DISTINCT`; con columnas: `QUALIFY ROW_NUMBER() OVER (PARTITION BY …) = 1` |
-| `calc` | `CREATE OR REPLACE TABLE t AS SELECT *, <expr SQL> AS x FROM t;` (la fórmula `[campo]` pasa por `CalculatedFields.nativeOf` + `ExprLang.nativeToSql`) |
-| `concat` | `… CONCAT_WS('sep', a, b) AS x …` |
-| `split` | `… NULLIF(TRIM(SPLIT_PART(col,'d',n)),'') AS parte_n …` |
-| `date_parts` | `YEAR/MONTH/DAY/QUARTER(CAST(col AS DATE))`, nombre de mes y día con `CASE` |
-| `sort` | `… ORDER BY …` |
-| `group` | `… SELECT by, SUM(x) AS … FROM t GROUP BY by` |
-| `pivot` / `unpivot` | `PIVOT t ON col USING SUM(v) GROUP BY …` / `UNPIVOT t ON a, b INTO NAME n VALUE v` |
-| `merge` | `SELECT l.*, r.x FROM t AS l LEFT JOIN otra AS r ON l.k = r.k` (anti: `WHERE r.k IS NULL`) |
-| `append` | `SELECT * FROM t UNION ALL BY NAME SELECT * FROM otra` |
+| `dedupe` | sin columnas: `SELECT DISTINCT`; con columnas: `QUALIFY ROW_NUMBER() OVER (PARTITION BY <expr>) = 1` al final (con un orden previo, `… PARTITION BY … ORDER BY …`: queda el primero según ese orden) |
+| `calc` | un elemento más: `<expr SQL> AS x` (la fórmula `[campo]` pasa por `CalculatedFields.nativeOf` + `ExprLang.nativeToSql`) |
+| `concat` | un elemento más: `CONCAT_WS('sep', a, b) AS x` |
+| `split` | la columna se cambia por `NULLIF(TRIM(SPLIT_PART(expr,'d',n)),'') AS parte_n` |
+| `date_parts` | elementos `YEAR/MONTH/DAY/QUARTER(CAST(expr AS DATE)) AS …`, nombre de mes y día con `CASE` |
+| `sort` | `ORDER BY …` al final (un orden anterior queda como desempate) |
+| `group` | el SELECT pasa a `SELECT by, SUM(x) AS … FROM … GROUP BY by` |
+| `pivot` / `unpivot` | `SELECT * FROM (PIVOT (<SELECT anterior>) ON col USING SUM(v) GROUP BY …) AS dinamizada` / `… UNPIVOT (…) ON a, b INTO NAME n VALUE v) AS anulada` |
+| `merge` | `LEFT JOIN (SELECT k AS __clave1, x FROM otra) AS m1 ON <expr k> = m1.__clave1`, con `m1.x` como elemento del SELECT (anti: `WHERE m1.__clave1 IS NULL`) |
+| `map` | `LEFT JOIN (SELECT CAST(k AS VARCHAR) AS k, ANY_VALUE(v) AS v FROM mapa WHERE k IS NOT NULL GROUP BY 1) AS mp1 ON mp1.k = CAST(<expr clave> AS VARCHAR)` y el elemento `COALESCE(mp1.v, 'defecto') AS nueva` (con `replace`: `l.* REPLACE (… AS clave)`). La traducción está en `engine/connect/MappingSql.java` |
+| `append` | `… UNION ALL BY NAME SELECT * FROM otra` dentro del mismo CREATE TABLE |
+
+Cuando un paso no puede ir en el SELECT actual sin cambiar el resultado (un filtro después de quitar duplicados o de una
+función de ventana, agrupar algo ya ordenado o combinado, cualquier paso después de agrupar, anexar o dinamizar), el
+SELECT anterior pasa a subconsulta del mismo bloque: `SELECT … FROM (SELECT … ) AS origen`. Solo en esos casos.
+
+**Sentencias anteriores.** Los scripts que ya tienen `CREATE OR REPLACE TABLE t AS SELECT … FROM t` (de versiones
+anteriores de Preparar datos o escritas a mano) siguen ejecutándose igual y no se borran solas. Al aplicar un paso nuevo
+sobre esa tabla, se pliegan dentro del SELECT del `CREATE TABLE` si se puede sin cambiar el resultado (columnas nuevas
+sobre `*`, WHERE, QUALIFY, ORDER BY, DISTINCT); si no (GROUP BY, JOIN, UNION, comentarios…), se dejan como están, el paso
+se escribe en la última de ellas y la respuesta de `apply` trae el motivo en `warnings`.
+
+**Tablas de una conexión** (`USE CONNECTION …; CREATE TABLE …`): el SELECT va entero al origen, que no siempre admite
+subconsultas ni `QUALIFY`; ahí los pasos que añaden columnas o cláusulas se siguen escribiendo como sentencia
+`CREATE OR REPLACE TABLE t AS SELECT … FROM t` aparte, que ejecuta el motor SQL local.
 
 No disponibles en modo script (la interfaz y la API lo dicen): `case` con `title` (el motor no tiene función de
 mayúscula inicial), `fill` con `median`, `set_type` con `format` de fecha. Después de `pivot` no se pueden encadenar más
@@ -60,9 +84,37 @@ Al aplicar: se ejecuta la sentencia nueva; si falla, 400 con el motivo y el scri
 una versión del script («Preparar datos: ventas — renombrar monto→valor, recortar cliente, …»), se recarga la tabla y la
 lista de pasos pendientes queda vacía.
 
-Las sentencias con JOIN, GROUP BY, ORDER BY, PIVOT, UNION, ventanas o que leen su propia tabla
+Las sentencias con JOIN, GROUP BY, ORDER BY, QUALIFY, PIVOT, UNION, ventanas, funciones que el formato interno no
+conoce (`CONCAT_WS`, `SPLIT_PART`…) o que leen su propia tabla
 (`CREATE OR REPLACE TABLE t AS SELECT … FROM t`) se ejecutan con DuckDB en memoria (`engine/connect/ScriptDuck.java`),
 que solo ve las tablas del modelo (el acceso a archivos queda bloqueado tras cargarlas).
+
+## Combinar (Merge) y Mapear (Mapping)
+
+- **Merge (Combinar consultas, Power BI)** une dos tablas por una o varias columnas clave con un tipo de unión (izquierda,
+  interna, completa, derecha, anti) y trae las columnas que se marquen de la otra tabla. Si la clave se repite en la otra
+  tabla, **las filas se multiplican**. El formulario muestra la descripción del tipo de unión y, en vivo, «X de Y filas de
+  esta tabla coinciden» y cuántas filas tendrá el resultado.
+- **Mapping (Qlik: `MAPPING LOAD` + `ApplyMap`)** es una búsqueda código → valor. Es el paso **«Mapear valores»**
+  (`type: "map"`, grupo «Combinar»): se elige la columna clave de esta tabla, la tabla de mapeo con su columna clave y su columna
+  de valor, el nombre de la columna nueva (o «Reemplazar la columna clave») y el valor si no hay coincidencia.
+  **Nunca multiplica filas**: si el mapa repite una clave se usa la primera con valor. Sin coincidencia queda el valor por
+  defecto (vacío si no se indica).
+- **En qué se parecen**: los dos buscan en otra tabla por una clave y traen datos a la actual. **Cuándo usar cada uno**:
+  *Combinar* cuando necesitas traer varias columnas, otro tipo de unión que no sea la izquierda o aceptas que las filas se
+  multipliquen; *Mapear* cuando es un código → descripción 1:1 y las filas no deben cambiar nunca.
+
+Parámetros de `map`: `{column, with_table, key, value, as, default?, replace?}` (`column` es la clave en esta tabla; `key` y
+`value` son columnas de `with_table`; con `replace: true` el resultado sustituye a `column` y no hace falta `as`).
+El paso se calcula en streaming con el mapa en memoria (`PrepareEngine.mapValues`).
+
+**Scripts Qlik.** «Convertir a SQL» entiende `Nombre: MAPPING LOAD clave, valor FROM|RESIDENT|SQL …;` y
+`ApplyMap('Nombre', campo [, defecto])` (`ScriptSql`). El mapa no crea tabla: el bloque queda como un comentario
+`-- #mapa Nombre …` y cada `ApplyMap` trae el mapa en un `LEFT JOIN (SELECT CAST(clave AS VARCHAR) AS "_mk", ANY_VALUE(valor)
+AS "_mv" … GROUP BY 1) AS m1 ON m1."_mk" = CAST(campo AS VARCHAR)` con `COALESCE(m1."_mv", defecto)`. Sin defecto, Qlik devuelve
+el propio campo, y el SQL también (`COALESCE(m1."_mv", CAST(campo AS VARCHAR))`). El mapa no aparece en Modelado, Preparar ni hojas
+porque nunca es una tabla del modelo. Un `ApplyMap` cuyo mapa no se define antes con `MAPPING LOAD` deja el bloque comentado con
+`-- REVISAR:`.
 
 ## Tablas sin bloque SQL (modo «legacy»)
 
@@ -93,7 +145,7 @@ salen del script; como ya no hay de dónde volver a unir, la tabla unificada que
 | GET | `/prepare/{tableId}` | `mode`, pasos pendientes, `script_steps` (solo lectura) y origen |
 | PUT | `/prepare/{tableId}/steps` | `{steps}`: guarda en borrador; 400 si un tipo no existe |
 | POST | `/prepare/{tableId}/preview` | `{steps?, limit?, offset?}` → `columns, rows, sample_rows, errors, duration_ms` |
-| POST | `/prepare/{tableId}/apply` | Modo script: reescribe el bloque y recarga → `rows, columns, script_changed, version, message` |
+| POST | `/prepare/{tableId}/apply` | Modo script: reescribe el bloque y recarga → `rows, columns, script_changed, version, message, warnings` |
 | POST | `/prepare/{tableId}/reset?keep_steps=` | Modo script: descarta pendientes. Legacy: vuelve al crudo |
 | POST | `/prepare/unify` | `{name, tables, kind, replace}` → `table_id, name, rows, columns, joined, retired` |
 

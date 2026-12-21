@@ -512,8 +512,10 @@ public class ScriptController {
                 continue;
             }
             // Motor SQL completo: JOIN / GROUP BY / ORDER BY / lectura de la propia tabla, o el bloque de carga de una tabla de archivo.
-            String stem = st.advanced() ? null : fileStem(st);
-            boolean ownFile = !fresh && "file".equals(st.from()) && stem != null && stem.equalsIgnoreCase(name)
+            // Un bloque que lee su propio archivo (con o sin funciones que exijan el motor SQL, como CONCAT_WS o QUALIFY) parte
+            // siempre del dato de origen intacto.
+            String stem = fileStem(st);
+            boolean ownFile = !fresh && (st.advanced() || "file".equals(st.from())) && stem != null && stem.equalsIgnoreCase(name)
                     && !connections.tableSources(appId).containsKey(String.valueOf(ex.get("id")))
                     && !prepareSvc.isApplied(String.valueOf(ex.get("id")));
             if (st.advanced() || ownFile) {

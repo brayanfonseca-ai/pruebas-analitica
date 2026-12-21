@@ -34,6 +34,13 @@ const lab = (list, v) => (list.find((x) => x[0] === v) || [v, v])[1];
 const L = (cols) => (cols || []).map((c) => `«${c}»`).join(", ");
 
 // f: campos del diálogo {k, l (etiqueta), t (tipo de control), o (opciones), opt (opcional), ph}.
+const JOIN_HELP = {
+  left: "Conserva todas las filas de esta tabla y trae los datos de la otra donde coincide la clave; sin coincidencia las columnas traídas quedan vacías.",
+  inner: "Conserva solo las filas cuya clave existe en las dos tablas.",
+  full: "Conserva todas las filas de las dos tablas; donde no coinciden, lo que falta queda vacío.",
+  right: "Conserva todas las filas de la otra tabla y trae los datos de esta donde coincide la clave.",
+  anti: "Conserva solo las filas de esta tabla cuya clave no existe en la otra (no trae columnas).",
+};
 const STEP = {
   set_type: { label: "Cambiar tipo", ico: "type", f: [{ k: "column", l: "Columna", t: "col" }, { k: "type", l: "Tipo de dato", t: "sel", o: TYPES },
     { k: "format", l: "Formato de origen", t: "text", opt: true, ph: "Opcional. Ej.: DD/MM/YYYY o YYYY-MM-DD" },
@@ -74,19 +81,25 @@ const STEP = {
     sum: (p) => `${L(p.columns)} → «${p.name_col}» / «${p.value_col}»` },
   pivot: { label: "Dinamizar columna", ico: "pivot", f: [{ k: "column", l: "Columna cuyos valores pasan a columnas", t: "col" }, { k: "values_column", l: "Columna de valores", t: "col" }, { k: "fn", l: "Agregación", t: "sel", o: FNS }],
     sum: (p) => `«${p.column}» con ${lab(FNS, p.fn).toLowerCase()} de «${p.values_column}»` },
-  merge: { label: "Combinar consultas", ico: "merge", f: [{ k: "with_table", l: "Tabla con la que se combina", t: "table" }, { k: "kind", l: "Tipo de combinación", t: "sel", o: JOINS },
+  merge: { label: "Combinar consultas", ico: "merge", f: [{ k: "with_table", l: "Tabla con la que se combina", t: "table" }, { k: "kind", l: "Tipo de combinación", t: "sel", o: JOINS, help: (v) => JOIN_HELP[v] },
     { k: "pairs", l: "Columnas que coinciden", t: "pairs" }, { k: "columns", l: "Columnas que se traen de la otra tabla", t: "rcols" }, { k: "prefix", l: "Prefijo de las columnas traídas", t: "text", opt: true, ph: "Opcional. Ej.: cliente_" }],
     sum: (p, nameOf) => `con «${nameOf(p.with_table)}» (${(p.left_keys || []).map((k, i) => `${k} = ${p.right_keys?.[i]}`).join(", ")}) · ${p.kind}` },
+  map: { label: "Mapear valores", ico: "map", f: [{ k: "column", l: "Columna clave de esta tabla", t: "col" }, { k: "with_table", l: "Tabla de mapeo", t: "table" },
+    { k: "key", l: "Columna clave del mapa", t: "rcol" }, { k: "value", l: "Columna de valor del mapa", t: "rcol" },
+    { k: "as", l: "Nombre de la columna nueva", t: "text", opt: true, ph: "Ej.: descripcion" },
+    { k: "replace", l: "Reemplazar la columna clave por el valor mapeado", t: "bool" },
+    { k: "default", l: "Valor si no hay coincidencia", t: "text", opt: true, ph: "Vacío = la fila queda vacía" }],
+    sum: (p, nameOf) => `«${p.column}» → «${nameOf(p.with_table)}» (${p.key} → ${p.value}) en ${p.replace ? "la misma columna" : `«${p.as}»`}${p.default ? ` · sin coincidencia: «${p.default}»` : ""}` },
   append: { label: "Anexar consultas", ico: "append", f: [{ k: "with_table", l: "Tabla que se anexa debajo", t: "table" }], sum: (p, nameOf) => `filas de «${nameOf(p.with_table)}»` },
 };
 const DEFAULTS = { set_type: { type: "text" }, case: { mode: "upper" }, replace: { mode: "exact" }, fill: { mode: "constant" }, filter: { combine: "and", conditions: [] },
-  merge: { kind: "left" }, pivot: { fn: "sum" }, unpivot: { name_col: "Atributo", value_col: "Valor" }, date_parts: { parts: ["year", "month"] }, concat: { separator: " " } };
+  merge: { kind: "left" }, map: {}, pivot: { fn: "sum" }, unpivot: { name_col: "Atributo", value_col: "Valor" }, date_parts: { parts: ["year", "month"] }, concat: { separator: " " } };
 
 // Cinta: grupos como las pestañas de Power Query.
 const RIBBON = [
   { k: "t", label: "Transformar", items: ["set_type", "rename", "drop", "keep", "reorder", "trim", "case", "replace", "fill", "split"] },
   { k: "a", label: "Agregar columna", items: ["calc", "concat", "date_parts"] },
-  { k: "c", label: "Combinar", items: ["merge", "append", "unify"] },
+  { k: "c", label: "Combinar", items: ["merge", "map", "append", "unify"] },
   { k: "f", label: "Filas", items: ["filter", "drop_nulls", "dedupe", "sort", "group", "unpivot", "pivot"] },
 ];
 
@@ -113,6 +126,7 @@ const P = {
   unpivot: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><path d="M15 6h6M15 10h6M7 15v6M3 18h8M17 14v7M14 17.5l3 3.5 3-3.5"/>',
   pivot: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><path d="M6 14v7M10 14v7M14 6h7M14 10h7M17 14l3.5 3.5L17 21"/>',
   merge: '<circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/>',
+  map: '<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/><path d="M10.5 12h3M12 10.4l1.6 1.6-1.6 1.6"/>',
   append: '<rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M12 10v4"/>',
   unify: '<rect x="2.5" y="4" width="7" height="7" rx="1.5"/><rect x="2.5" y="13" width="7" height="7" rx="1.5"/><rect x="14.5" y="6" width="7" height="12" rx="1.5"/><path d="M9.5 7.5h2.5V12h2.5M9.5 16.5h2.5V12"/>',
   source: '<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/>',
@@ -287,7 +301,7 @@ export async function render(mount, ctx) {
           ${ok ? "" : `<a class="pp-link" href="#modelo" title="Abrir Modelado de datos para relacionar las tablas">Relacionar en Modelado de datos</a>`}`;
       }
       const s = STEP[k];
-      const needOther = (k === "merge" || k === "append") && (st.list || []).length < 2;
+      const needOther = (k === "merge" || k === "map" || k === "append") && (st.list || []).length < 2;
       return `<button type="button" class="q-btn sm2 pp-rb" data-add="${k}" ${noTable || needOther ? "disabled" : ""} title="${needOther ? "Hace falta otra tabla en la app" : esc(s.label)}">${ico(s.ico)}<span>${esc(s.label)}</span></button>`;
     };
     el.innerHTML = `
@@ -505,7 +519,9 @@ export async function render(mount, ctx) {
       const label = `${esc(f.l)}${f.opt ? ' <small>(opcional)</small>' : ""}`;
       switch (f.t) {
         case "col": return `<label>${label}<select data-k="${f.k}">${colOpts(v)}</select></label>`;
-        case "sel": return `<label>${label}<select data-k="${f.k}">${opts(f.o, v)}</select></label>`;
+        case "sel": return `<label>${label}<select data-k="${f.k}">${opts(f.o, v)}</select>${f.help ? `<small class="pp-muted" data-help="${f.k}">${esc(f.help(v ?? f.o[0][0]) || "")}</small>` : ""}</label>`;
+        case "rcol": return `<label>${label}<select data-k="${f.k}"></select></label>`;
+        case "bool": return `<label class="pp-inline"><input type="checkbox" data-k="${f.k}" ${v ? "checked" : ""} /> ${esc(f.l)}</label>`;
         case "text": return `<label>${label}<input type="text" data-k="${f.k}" value="${esc(v ?? "")}" placeholder="${esc(f.ph || "")}" /></label>`;
         case "names": return `<label>${label}<input type="text" data-k="${f.k}" value="${esc((v || []).join(", "))}" placeholder="${esc(f.ph || "")}" /></label>`;
         case "table": return `<label>${label}<select data-k="${f.k}"><option value="" disabled ${v ? "" : "selected"}>Elige una tabla</option>${others.map((t) => `<option value="${esc(t.table_id)}" ${t.table_id === v ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>`;
@@ -517,7 +533,7 @@ export async function render(mount, ctx) {
     const m = modal({
       title: `${editIdx != null ? "Editar" : "Nuevo"} paso · ${def.label}`,
       wide: ["filter", "group", "merge", "sort"].includes(type),
-      body: `<form class="cfg-form pp-form" onsubmit="return false">${def.f.map(field).join("")}<p class="cfg-err" id="ppErr" hidden></p></form>`,
+      body: `<form class="cfg-form pp-form" onsubmit="return false">${def.f.map(field).join("")}${type === "merge" || type === "map" ? `<p class="pp-match" id="ppMatch" aria-live="polite" hidden></p>` : ""}<p class="cfg-err" id="ppErr" hidden></p></form>`,
       actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn primary" id="ppOk">${editIdx != null ? "Guardar paso" : "Agregar paso"}</button>`,
     });
     const box = m.el;
@@ -601,14 +617,78 @@ export async function render(mount, ctx) {
       }
       if (dyn.columns && !dyn.columns.length && type === "merge") dyn.columns = rightCols.filter((c) => !(dyn.pairs || []).some((x) => x.r === c));
       drawPairs?.(); drawRight?.();
+      if (type === "map") fillMap();
+      scheduleMatch();
     };
+    // «Mapear valores»: las columnas clave y valor salen de la tabla de mapeo elegida.
+    const fillMap = () => {
+      const kSel = box.querySelector('[data-k="key"]'), vSel = box.querySelector('[data-k="value"]'), cSel = box.querySelector('[data-k="column"]');
+      if (!kSel || !vSel) return;
+      const keep = { key: kSel.value || p.key, value: vSel.value || p.value };
+      const o = (list, v) => (list.length ? `<option value="" disabled ${v && list.includes(v) ? "" : "selected"}>Elige una columna</option>${list.map((c) => `<option value="${esc(c)}" ${c === v ? "selected" : ""}>${esc(c)}</option>`).join("")}` : `<option value="" disabled selected>Elige primero la tabla de mapeo</option>`);
+      let key = rightCols.includes(keep.key) ? keep.key : (cSel?.value && rightCols.includes(cSel.value) ? cSel.value : rightCols[0] || "");
+      let value = rightCols.includes(keep.value) ? keep.value : (rightCols.find((c) => c !== key) || "");
+      if (!rightCols.length) key = value = "";
+      kSel.innerHTML = o(rightCols, key); vSel.innerHTML = o(rightCols, value);
+      const asI = box.querySelector('[data-k="as"]');
+      if (asI && !asI.value && value && !box.querySelector('[data-k="replace"]').checked) { let n = value, i = 2; while (cols.includes(n)) n = `${value}_${i++}`; asI.value = n; }
+    };
+    if (type === "map") {
+      fillMap();
+      const rep = box.querySelector('[data-k="replace"]'), asI = box.querySelector('[data-k="as"]');
+      const syncRep = () => { asI.disabled = rep.checked; asI.closest("label").style.opacity = rep.checked ? ".5" : ""; };
+      rep.addEventListener("change", syncRep); syncRep();
+    }
     const tsel = box.querySelector('[data-k="with_table"]');
-    if (tsel && type === "merge") { tsel.addEventListener("change", () => { dyn.columns = []; dyn.pairs = [{ l: "", r: "" }]; loadRight(tsel.value); }); if (p.with_table) loadRight(p.with_table); }
+    if (tsel && (type === "merge" || type === "map")) {
+      tsel.addEventListener("change", () => { if (type === "merge") { dyn.columns = []; dyn.pairs = [{ l: "", r: "" }]; } loadRight(tsel.value); });
+      if (p.with_table) loadRight(p.with_table);
+    }
+    // Ayuda del tipo de unión.
+    box.querySelectorAll("[data-help]").forEach((h) => {
+      const f = def.f.find((x) => x.k === h.dataset.help), s = box.querySelector(`[data-k="${f.k}"]`);
+      s.addEventListener("change", () => { h.textContent = f.help(s.value) || ""; });
+    });
+
+    // Aviso de coincidencias («X de Y filas coinciden»), como el resumen de la combinación de Power BI.
+    let matchTimer = 0, matchSeq = 0;
+    function scheduleMatch() { if (type !== "merge" && type !== "map") return; clearTimeout(matchTimer); matchTimer = setTimeout(checkMatches, 350); }
+    async function checkMatches() {
+      const el = box.querySelector("#ppMatch");
+      if (!el) return;
+      const o = read();
+      const lk = type === "map" ? [o.column] : o.left_keys, rk = type === "map" ? [o.key] : o.right_keys;
+      if (!o.with_table || !lk.length || lk.some((x) => !x) || rk.some((x) => !x)) { el.hidden = true; return; }
+      const seq = ++matchSeq;
+      el.hidden = false; el.className = "pp-match"; el.textContent = "Comprobando coincidencias…";
+      try {
+        const before = st.steps.slice(0, at);
+        const [base, anti, real] = await Promise.all([
+          previewPrepare(appId, st.tid, { steps: before, offset: 0, limit: 1 }),
+          previewPrepare(appId, st.tid, { steps: [...before, { id: "__chk", type: "merge", enabled: true, params: { with_table: o.with_table, left_keys: lk, right_keys: rk, kind: "anti" } }], offset: 0, limit: 1 }),
+          type === "merge" ? previewPrepare(appId, st.tid, { steps: [...before, { id: "__chk2", type: "merge", enabled: true, params: o }], offset: 0, limit: 1 }) : Promise.resolve(null),
+        ]);
+        if (seq !== matchSeq) return;
+        const err = (anti.errors || [])[0] || (real?.errors || [])[0];
+        if (err) { el.className = "pp-match warn"; el.textContent = err.message; return; }
+        const total = +base.total || 0, miss = +anti.total || 0, hit = Math.max(0, total - miss);
+        let t = `${num(hit)} de ${num(total)} filas de esta tabla coinciden con «${nameOf(o.with_table)}»${total ? ` (${Math.round(hit * 100 / total)} %)` : ""}.`;
+        if (type === "merge" && real && ["left", "inner"].includes(o.kind) && (+real.total || 0) > total) t += ` El resultado tiene ${num(real.total)} filas (más que ${num(total)}): la clave se repite en la otra tabla.`;
+        else if (type === "merge" && real) t += ` Resultado: ${num(real.total)} filas.`;
+        if (type === "map") t += " El mapa nunca agrega filas; sin coincidencia queda el valor por defecto.";
+        el.className = `pp-match${total && !hit ? " warn" : ""}`;
+        el.textContent = t;
+      } catch (e) { if (seq === matchSeq) { el.className = "pp-match warn"; el.textContent = `No se pudo comprobar: ${e.message}`; } }
+    }
+    box.addEventListener("change", scheduleMatch);
+    box.addEventListener("input", (e) => { if (e.target.closest?.("[data-dyn]")) scheduleMatch(); });
+    if (editIdx != null) scheduleMatch();
 
     const read = () => {
       const out = {};
       box.querySelectorAll("[data-k]").forEach((el) => {
         const f = def.f.find((x) => x.k === el.dataset.k);
+        if (f.t === "bool") { out[f.k] = !!el.checked; return; }
         let v = el.value;
         if (f.t === "names") v = v.split(",").map((s) => s.trim()).filter(Boolean);
         if ((f.t === "text" || f.t === "sel") && f.opt && v === "") return;
@@ -623,15 +703,20 @@ export async function render(mount, ctx) {
       if (type === "sort") out.keys = (out.keys || []).filter((x) => x.column).map((x) => ({ column: x.column, desc: !!x.desc }));
       if (type === "group") out.aggs = (out.aggs || []).filter((a) => a.column).map((a) => ({ column: a.column, fn: a.fn, as: a.as || `${a.fn}_${a.column}` }));
       if (type === "fill" && out.mode !== "constant") delete out.value;
+      if (type === "map") { if (out.replace || !out.as?.trim()) delete out.as; else out.as = out.as.trim(); if (!out.replace) delete out.replace; }
       return out;
     };
     const check = (o) => {
       for (const f of def.f) {
-        if (f.opt || f.t === "pairs" || f.t === "rcols") continue;
+        if (f.opt || f.t === "pairs" || f.t === "rcols" || f.t === "bool") continue;
         const v = o[f.k];
         if (v == null || v === "" || (Array.isArray(v) && !v.length)) return `Completa «${f.l}».`;
       }
       if (type === "merge" && !o.left_keys.length) return "Elige al menos una pareja de columnas que coincidan.";
+      if (type === "map") {
+        if (!o.replace && !o.as) return "Escribe el nombre de la columna nueva o marca «Reemplazar la columna clave».";
+        if (!o.replace && cols.includes(o.as) && !(editIdx != null && st.steps[editIdx]?.params?.as === o.as)) return `Ya existe una columna llamada «${o.as}».`;
+      }
       if (type === "fill" && o.mode === "constant" && (o.value == null || o.value === "")) return "Escribe el valor fijo.";
       if (type === "split" && o.names.length < 2) return "Escribe al menos dos nombres de columna.";
       return "";
@@ -705,6 +790,7 @@ export async function render(mount, ctx) {
     try {
       const r = await applyPrepare(appId, st.tid);
       toast(r.script_changed ? `Script actualizado (v${r.version}): ${num(r.rows)} filas · ${num(r.columns)} columnas.` : `Datos preparados: ${num(r.rows)} filas · ${num(r.columns)} columnas (${num(r.duration_ms)} ms).`);
+      (r.warnings || []).forEach((w) => toast(w, "err"));
       await reloadAfter(st.tid);
     } catch (e) { toast(e.message, "err"); if (b) { b.disabled = false; b.classList.remove("busy"); } }
   }

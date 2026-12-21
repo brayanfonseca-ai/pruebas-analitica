@@ -86,6 +86,7 @@ public final class ScriptSql {
             Matcher lm = LET_LINE.matcher(l.trim());
             if (lm.matches()) defs.put(lm.group(2), varSuggestion(lm.group(3)));
         }
+        Map<String, MapDef> maps = new LinkedHashMap<>();
         StringBuilder out = new StringBuilder();
         Pattern head = Pattern.compile("^\\s*(?:\\[([^\\]]+)\\]|([\\p{L}_][\\p{L}\\w.]*))\\s*:\\s*$");
         Pattern select = Pattern.compile("(?i)^SELECT\\b.*");
@@ -114,7 +115,7 @@ public final class ScriptSql {
                     }
                     break;
                 }
-                out.append(blockToSql(name, block, defs)).append('\n');
+                out.append(blockToSql(name, block, defs, maps)).append('\n');
                 i = j - 1;
                 continue;
             }
@@ -173,17 +174,18 @@ public final class ScriptSql {
         for (int k = 0; k < t.length(); k++) {
             char c = t.charAt(k);
             if (c == '\'') q = !q;
-            if (!q && c == '/' && k + 1 < t.length() && t.charAt(k + 1) == '/') return t.substring(0, k).trim().endsWith(";");
+            // «//» es comentario solo al inicio o tras un espacio: el de «[lib://…]» es parte de la ruta.
+            if (!q && c == '/' && k + 1 < t.length() && t.charAt(k + 1) == '/' && (k == 0 || Character.isWhitespace(t.charAt(k - 1)))) return t.substring(0, k).trim().endsWith(";");
         }
         return t.endsWith(";");
     }
 
     /** Un bloque [Tabla]: LOAD … (FROM [lib://…] | ; SQL …;) → CREATE TABLE … AS SELECT …. */
-    private static String blockToSql(String name, List<String> block, Map<String, String> defs) {
+    private static String blockToSql(String name, List<String> block, Map<String, String> defs, Map<String, MapDef> maps) {
         List<String> notes = new ArrayList<>();
         Set<String> used = new LinkedHashSet<>();
         String body;
-        try { body = blockToSql(name, block, notes, used); }
+        try { body = blockToSql(name, block, notes, used, maps); }
         catch (RuntimeException e) {
             return "-- REVISAR: no se pudo convertir el bloque «" + name + "» (" + e.getMessage() + "). Queda comentado tal como estaba:\n"
                     + commentAll("[" + name + "]:\n" + String.join("\n", block));
@@ -201,7 +203,7 @@ public final class ScriptSql {
         return pre + body;
     }
 
-    private static String blockToSql(String name, List<String> block, List<String> notes, Set<String> used) {
+    private static String blockToSql(String name, List<String> block, List<String> notes, Set<String> used, Map<String, MapDef> maps) {
         StringBuilder text = new StringBuilder();
         String sql = null;
         for (String l : block) {
@@ -224,9 +226,10 @@ public final class ScriptSql {
         String body = text.toString().trim();
         if (body.endsWith(";")) body = body.substring(0, body.length() - 1).trim();
         if (sql != null) sql = sql.trim().replaceAll(";\\s*$", "");
-        Matcher lm = Pattern.compile("(?is)^LOAD\\s+(DISTINCT\\s+)?").matcher(body);
+        Matcher lm = Pattern.compile("(?is)^(MAPPING\\s+)?LOAD\\s+(DISTINCT\\s+)?").matcher(body);
         if (!lm.find()) throw new IllegalArgumentException("no empieza con LOAD");
-        boolean distinct = lm.group(1) != null;
+        boolean mapping = lm.group(1) != null;
+        boolean distinct = lm.group(2) != null;
         String rest = body.substring(lm.end());
         if (topWord(rest, "GROUP BY") >= 0 || topWord(rest, "ORDER BY") >= 0)
             throw new IllegalArgumentException("GROUP BY y ORDER BY no tienen conversión automática");
@@ -245,6 +248,9 @@ public final class ScriptSql {
                     + ExprLang.sqlIdent(resident) + ": el motor todavía no recalcula tablas derivadas de otras tablas del script.");
         }
         if (whereAt >= 0) where = vars(rest.substring(whereAt + 5).trim(), used);
+        if (mapping) return mappingToSql(name, items, from, sql, resident, where, maps);
+        ApplyCtx ax = new ApplyCtx(maps);
+        String whereSql = where == null || where.isBlank() ? null : exprToSql(where, ax);
         StringBuilder sb = new StringBuilder("CREATE TABLE ").append(ExprLang.sqlIdent(name)).append(" AS\nSELECT").append(distinct ? " DISTINCT" : "");
         if (items.equals("*")) sb.append(" *\n");
         else {
@@ -262,14 +268,15 @@ public final class ScriptSql {
                     sb.append("    -- ").append(conv).append(",\n");
                     continue;
                 }
-                sb.append("    ").append(itemToSql(it)).append(last ? "\n" : ",\n");
+                sb.append("    ").append(itemToSql(it, ax)).append(last ? "\n" : ",\n");
             }
         }
         if (sql != null) sb.append("FROM (\n    ").append(sql.replace("\n", "\n    ")).append("\n) AS origen\n");
         else if (from != null) sb.append("FROM ").append(from).append('\n');
         else if (resident != null) sb.append("FROM ").append(ExprLang.sqlIdent(resident)).append('\n');
         else sb.append("FROM connection_source()   -- los datos los entrega la conexión\n");
-        if (where != null && !where.isBlank()) sb.append("WHERE ").append(ExprLang.nativeToSql(where)).append('\n');
+        for (String j : ax.joins) sb.append(j).append('\n');
+        if (whereSql != null) sb.append("WHERE ").append(whereSql).append('\n');
         return sb.toString().replaceAll("\\n$", "") + ";\n";
     }
 
@@ -280,13 +287,95 @@ public final class ScriptSql {
 
     private static String commentAll(String s) { return "-- " + s.replace("\n", "\n-- ") + "\n"; }
 
-    private static String itemToSql(String it) {
+    private static String itemToSql(String it) { return itemToSql(it, null); }
+
+    private static String itemToSql(String it, ApplyCtx ax) {
         int as = lastTopAs(it);
-        if (as < 0) return ExprLang.nativeToSql(it);
+        if (as < 0) return exprToSql(it, ax);
         String expr = it.substring(0, as).trim(), alias = it.substring(as + 4).trim();
         if (alias.startsWith("[") && alias.endsWith("]")) alias = alias.substring(1, alias.length() - 1);
         if (alias.startsWith("\"") && alias.endsWith("\"")) alias = alias.substring(1, alias.length() - 1).replace("\"\"", "\"");
-        return ExprLang.nativeToSql(expr) + " AS " + ExprLang.sqlIdent(alias);
+        return exprToSql(expr, ax) + " AS " + ExprLang.sqlIdent(alias);
+    }
+
+    /* ---- Mapping de Qlik: MAPPING LOAD + ApplyMap ---- */
+
+    /** Un {@code MAPPING LOAD} ya leído: la subconsulta que lo reduce a una fila por clave ({@code _mk}, {@code _mv}). */
+    private record MapDef(String name, String derived) {}
+
+    /** Estado de una sentencia al convertir sus {@code ApplyMap}: mapas conocidos, JOIN acumulados y alias usados. */
+    private static final class ApplyCtx {
+        final Map<String, MapDef> maps;
+        final List<String> joins = new ArrayList<>();
+        int n;
+        ApplyCtx(Map<String, MapDef> maps) { this.maps = maps; }
+    }
+
+    private static final Pattern APPLYMAP = Pattern.compile("(?i)(?<![\\p{L}\\w])ApplyMap\\s*\\(");
+    private static final Pattern APPLY_PH = Pattern.compile("\"?__applymap_(\\d+)__\"?");
+
+    /**
+     * {@code Nombre: MAPPING LOAD clave, valor FROM … ;} no crea tabla: se guarda como subconsulta y cada {@code ApplyMap}
+     * la incluye en un {@code LEFT JOIN} (una fila por clave: {@code ANY_VALUE … GROUP BY}, así nunca duplica filas). El
+     * resultado deja una línea {@code -- #mapa} para que se vea qué se hizo con el bloque.
+     */
+    private static String mappingToSql(String name, String items, String from, String sql, String resident, String where, Map<String, MapDef> maps) {
+        List<String> parts = new ArrayList<>();
+        for (String p : splitTop(items)) { String t = p.trim(); if (!t.isEmpty() && t.charAt(0) != C1) parts.add(t); }
+        if (parts.size() != 2) throw new IllegalArgumentException("un MAPPING LOAD lleva exactamente dos campos (clave y valor)");
+        String[] e = new String[2];
+        for (int k = 0; k < 2; k++) {
+            int as = lastTopAs(parts.get(k));
+            e[k] = ExprLang.nativeToSql(as < 0 ? parts.get(k) : parts.get(k).substring(0, as).trim());
+        }
+        String src;
+        if (sql != null) src = "(\n" + sql + "\n) AS s";
+        else if (from != null) src = from;
+        else if (resident != null) src = ExprLang.sqlIdent(resident);
+        else throw new IllegalArgumentException("el MAPPING LOAD necesita FROM, RESIDENT o SQL");
+        String cond = "(" + e[0] + ") IS NOT NULL" + (where == null || where.isBlank() ? "" : " AND (" + ExprLang.nativeToSql(where) + ")");
+        String derived = "(SELECT CAST(" + e[0] + " AS VARCHAR) AS \"_mk\", ANY_VALUE(" + e[1] + ") AS \"_mv\" FROM " + src
+                + " WHERE " + cond + " GROUP BY 1)";
+        maps.put(name.toLowerCase(Locale.ROOT), new MapDef(name, derived));
+        return "-- #mapa " + name + ": mapa de ApplyMap, no crea tabla; cada ApplyMap('" + name + "', …) lo incluye en un LEFT JOIN\n";
+    }
+
+    /** Expresión Qlik → SQL; cada {@code ApplyMap('Mapa', campo [, defecto])} pasa a un LEFT JOIN al mapa y a un COALESCE. */
+    private static String exprToSql(String expr, ApplyCtx ax) {
+        if (ax == null || !APPLYMAP.matcher(expr).find()) return ExprLang.nativeToSql(expr);
+        Map<Integer, String> ph = new LinkedHashMap<>();
+        return unmask(ExprLang.nativeToSql(maskApplyMap(expr, ax, ph)), ph);
+    }
+
+    private static String unmask(String sql, Map<Integer, String> ph) {
+        Matcher m = APPLY_PH.matcher(sql);
+        StringBuilder sb = new StringBuilder();
+        while (m.find()) m.appendReplacement(sb, Matcher.quoteReplacement(ph.get(Integer.parseInt(m.group(1)))));
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    private static String maskApplyMap(String expr, ApplyCtx ax, Map<Integer, String> ph) {
+        Matcher m = APPLYMAP.matcher(expr);
+        while (m.find()) {
+            int open = m.end() - 1, close = matchParen(expr, open);
+            List<String> args = splitTop(expr.substring(open + 1, close));
+            if (args.size() < 2 || args.size() > 3) throw new IllegalArgumentException("ApplyMap lleva el mapa, el campo y, opcional, el valor por defecto");
+            Matcher nm = Pattern.compile("^\\s*'((?:[^']|'')*)'\\s*$").matcher(args.get(0));
+            if (!nm.matches()) throw new IllegalArgumentException("ApplyMap necesita el nombre del mapa entre comillas simples");
+            String mapName = nm.group(1).replace("''", "'");
+            MapDef def = ax.maps.get(mapName.toLowerCase(Locale.ROOT));
+            if (def == null) throw new IllegalArgumentException("ApplyMap usa el mapa «" + mapName + "», que no se define antes con MAPPING LOAD en este script");
+            String key = unmask(ExprLang.nativeToSql(maskApplyMap(args.get(1).trim(), ax, ph)), ph);
+            String alias = "m" + (++ax.n);
+            ax.joins.add("LEFT JOIN " + def.derived() + " AS " + alias + " ON " + alias + ".\"_mk\" = CAST(" + key + " AS VARCHAR)");
+            String dflt = args.size() == 3 ? unmask(ExprLang.nativeToSql(maskApplyMap(args.get(2).trim(), ax, ph)), ph) : "CAST(" + key + " AS VARCHAR)";
+            int id = ph.size() + 1;
+            ph.put(id, "COALESCE(" + alias + ".\"_mv\", " + dflt + ")");
+            expr = expr.substring(0, m.start()) + "__applymap_" + id + "__" + expr.substring(close + 1);
+            m = APPLYMAP.matcher(expr);
+        }
+        return expr;
     }
 
     /* ================================ SQL → formato interno ================================ */
@@ -369,6 +458,12 @@ public final class ScriptSql {
         int fromAt = topWord(rest, "FROM");
         if (fromAt < 0) return false;
         if (topWord(rest.substring(0, fromAt), "OVER") >= 0) return true;
+        // Un elemento del SELECT con una función que el formato interno no conoce (CONCAT_WS, SPLIT_PART…) lo ejecuta el motor SQL.
+        for (String part : splitTop(rest.substring(0, fromAt))) {
+            String it = part.trim();
+            if (it.isEmpty() || it.equals("*")) continue;
+            try { itemToNative(it); } catch (RuntimeException e) { return true; }
+        }
         String after = rest.substring(fromAt + 4).trim();
         for (String kw : new String[] {"JOIN", "GROUP BY", "ORDER BY", "HAVING", "LIMIT", "UNION", "INTERSECT", "EXCEPT", "QUALIFY", "WINDOW"})
             if (topWord(after, kw) >= 0) return true;
@@ -428,7 +523,9 @@ public final class ScriptSql {
             String nat;
             try { nat = statementToNative(stmt, line, tab); } catch (RuntimeException e) { nat = null; }
             String selText = ct.group(3).trim();
-            boolean adv = isAdvanced(name, selText);
+            // Sin conexión, un FROM (SELECT …) es una subconsulta de tablas del modelo: la ejecuta el motor SQL completo.
+            boolean adv = isAdvanced(name, selText) || conn == null && "query".equals(fromKind(ct.group(3)));
+            if (adv && nat == null) nat = "[" + name + "]:\n// sentencia SQL completa (la ejecuta el motor SQL)";
             out.add(new Stmt(name, ct.group(1) != null, line, tab, conn, adv ? "sql" : fromKind(ct.group(3)), nat,
                     marks.contains(LoadScripts.BIG_MARK), marks.contains(LoadScripts.DIRECT_MARK),
                     sStart, Math.min(n, end + 1), selText, adv));

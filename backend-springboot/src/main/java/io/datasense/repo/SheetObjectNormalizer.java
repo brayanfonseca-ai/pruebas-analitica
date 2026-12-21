@@ -41,6 +41,7 @@ final class SheetObjectNormalizer {
                  "nlinsights", "hline", "navmenu", "video", "datepicker", "text" -> 0;
             case "sankey", "gridchart", "orgchart", "pivot", "network", "boxplot", "distribution", "mekko" -> 2; // caja/distribución: grupo + detalle opcional
             case "filterpane" -> 4;
+            case "table" -> 8; // tabla simple: dimensiones encadenadas (una columna por dimensión)
             default -> 1;
         };
     }

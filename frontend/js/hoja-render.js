@@ -86,6 +86,11 @@ export function buildQuery(def, props, resolve, selections) {
   if (def.roles.dims.max > 0 && dims[0]) {
     spec.dimension = { table: dims[0].table, field: dims[0].field };
     if (dims[0].expr) spec.dimension.expr = dims[0].expr; // dimensión calculada: el motor la evalúa por fila
+    // Tabla simple con varias dimensiones: todas son columnas (una fila por combinación). `dimension` queda como la 1.ª
+    // para los motores que no la soportan (consulta directa / big data), que solo devuelven esa columna.
+    if (def.type === "table" && dims.length >= 2) {
+      spec.dimensions = dims.map((d) => (d.expr ? { table: d.table, field: d.field, expr: d.expr } : { table: d.table, field: d.field }));
+    }
   }
   return spec;
 }
@@ -634,7 +639,10 @@ export function renderKpi(host, props, result) {
 /* --------------------------------------------------------------------------
    Tabla simple. totals: [valor por medida] calculados por el motor (KPI).
    -------------------------------------------------------------------------- */
-export function renderTable(host, props, result, totals, { onSelect, selectedValues = [], dimLabel: dimName, measureLabels = [] } = {}) {
+export function renderTable(host, props, result, totals, { onSelect, selectedValues = [], dimLabel: dimName, measureLabels = [], dimLabels = [], onSelectDim, selectedByDim = [], note = "" } = {}) {
+  if (result.dimension_labels && result.dimension_labels.length >= 2) {
+    return renderChainedTable(host, props, result, totals, { dimLabels, measureLabels, onSelectDim, selectedByDim, note });
+  }
   const data = applySortLimit(result, props);
   const dimLabel = dimName || props.dims[0]?.label || "Dimensión";
   const heads = data.series.map((s, i) => measureLabels[i] || props.measures[i]?.label || s.label || `Medida ${i + 1}`);
@@ -659,6 +667,54 @@ export function renderTable(host, props, result, totals, { onSelect, selectedVal
   if (onSelect) {
     host.querySelectorAll("tbody tr[data-i]").forEach((tr) =>
       tr.addEventListener("click", () => onSelect(data.labels[Number(tr.dataset.i)])));
+  }
+  return null;
+}
+
+/**
+ * Tabla simple con dimensiones encadenadas: una columna por dimensión (en el orden del panel) y una fila por combinación.
+ * `result.dimension_labels[k][fila]` es el valor de la dimensión k. Se ordena por la 1.ª dimensión, luego la 2.ª…
+ * (o por la medida si el orden del objeto lo pide). Clic en una celda de dimensión: selecciona ese valor (onSelectDim(k, valor)).
+ */
+function renderChainedTable(host, props, result, totals, { dimLabels, measureLabels, onSelectDim, selectedByDim, note }) {
+  const cols = result.dimension_labels;
+  const n = cols.length, rowsN = cols[0].length;
+  const series = result.series || [{ label: "", values: result.values || [] }];
+  const { by, dir } = props.sort || {};
+  const sign = dir === "desc" ? -1 : 1;
+  let idx = Array.from({ length: rowsN }, (_, i) => i);
+  if (props.addons?.includeZero === false) idx = idx.filter((i) => series.some((s) => Number(s.values[i]) !== 0 && s.values[i] != null));
+  const cmpTxt = (a, b) => String(a ?? "").localeCompare(String(b ?? ""), "es", { numeric: true });
+  if (by === "measure") idx.sort((a, b) => sign * ((series[0].values[a] ?? 0) - (series[0].values[b] ?? 0)));
+  else if (by === "auto" && props._autoSortMeasure) idx.sort((a, b) => (series[0].values[b] ?? 0) - (series[0].values[a] ?? 0));
+  else idx.sort((a, b) => { for (let k = 0; k < n; k++) { const c = cmpTxt(cols[k][a], cols[k][b]); if (c) return (by === "dim" ? sign : 1) * c; } return 0; });
+  const limit = Number(props.addons?.limit) || 0;
+  if (limit > 0) idx = idx.slice(0, limit);
+
+  const heads = series.map((s, i) => measureLabels[i] || props.measures[i]?.label || s.label || `Medida ${i + 1}`);
+  const mFmt = series.map((_, i) => props.measures[i]?.fmt);
+  const cell = (v, f) => (typeof v === "number" && (!f || f === "auto") && Math.abs(v) >= 100 ? NF_INT.format(v) : fmtAs(v, f));
+  const showTotals = props.look?.totals !== false && totals;
+  const dimHeads = cols.map((_, k) => dimLabels[k] || props.dims[k]?.label || `Dimensión ${k + 1}`);
+  const clickable = !!onSelectDim;
+  host.innerHTML = `
+    <div class="ho-table-wrap">
+      ${note ? `<div class="ho-table-note">${esc(note)}</div>` : ""}
+      <table class="ho-table ho-table-chain" style="${props.look?.axisLabelSize ? `font-size:${Number(props.look.axisLabelSize)}px;` : ""}${props.look?.axisLabelColor ? `color:${esc(props.look.axisLabelColor)};` : ""}">
+        <thead style="${props.look?.axisTitleColor ? `color:${esc(props.look.axisTitleColor)};` : ""}${props.look?.axisTitleSize ? `font-size:${Number(props.look.axisTitleSize)}px;` : ""}"><tr>${dimHeads.map((h) => `<th>${esc(h)}</th>`).join("")}${heads.map((h) => `<th class="num">${esc(h)}</th>`).join("")}</tr></thead>
+        <tbody>
+          ${showTotals ? `<tr class="ho-total"><td colspan="${n}">Totales</td>${totals.map((t, mi) => `<td class="num">${esc(cell(t, mFmt[mi]))}</td>`).join("")}</tr>` : ""}
+          ${idx.map((i) => `
+            <tr>
+              ${cols.map((c, k) => `<td data-dk="${k}" data-i="${i}" class="${clickable ? "ho-pick" : ""} ${(selectedByDim[k] || []).includes(c[i]) ? "sel" : ""}">${esc(fmtDim(c[i], props.dims?.[k]?.fmt))}</td>`).join("")}
+              ${series.map((s, mi) => `<td class="num">${esc(cell(s.values[i], mFmt[mi]))}</td>`).join("")}
+            </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>`;
+  if (clickable) {
+    host.querySelectorAll("td[data-dk]").forEach((td) =>
+      td.addEventListener("click", () => { const k = Number(td.dataset.dk); onSelectDim(k, cols[k][Number(td.dataset.i)]); }));
   }
   return null;
 }

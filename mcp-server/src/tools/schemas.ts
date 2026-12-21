@@ -98,6 +98,14 @@ export const runQueryShape = {
     .describe(
       "2.a dimension (requiere 'dimension'): devuelve en UNA consulta el cruce labels (1.a) x labels2 (2.a) con matrix[medida][i][j] (null = sin filas). Para tabla dinamica, cuadricula/heatmap y Sankey.",
     ),
+  dimensions: z
+    .array(dimensionSchema)
+    .min(2)
+    .max(8)
+    .optional()
+    .describe(
+      "Dimensiones ENCADENADAS de una tabla simple (2 a 8): una fila por combinacion. La respuesta trae dimension_labels[k][fila] (valor de la dimension k), labels (= la 1.a) y series[m].values[fila]. Mas de 50 000 combinaciones se truncan con warning. No aplica a tablas big data ni consulta directa (solo usan 'dimension').",
+    ),
   measures: z
     .array(measureSchema)
     .min(1)
@@ -150,7 +158,7 @@ const sheetObjectSchema = z
         z.array(z.union([z.string(), z.object({ source: z.literal("master"), masterId: z.string(), label: z.string().optional() }).passthrough()])).min(1),
       ])
       .optional()
-      .describe("Campo de dimension, o lista de campos ['Region','Categoria'] para pivot, block (treemap) o filterpane con varios campos. Tambien {source:'master', masterId} para una dimension maestra; si es JERARQUICA (ver list_hierarchies / save_hierarchy) el objeto (bar, line, pie, table, combo...) hace drill-down: muestra el primer nivel, al seleccionar un valor baja al siguiente y la ruta de navegacion sube; en filterpane muestra todos los niveles."),
+      .describe("Campo de dimension, o lista de campos ['Region','Categoria'] para pivot, block (treemap) o filterpane con varios campos. En 'table' la lista son dimensiones ENCADENADAS (hasta 8): cada una es una columna de la tabla en ese orden (Dimension 1, 2, 3…) y hay una fila por combinacion; las dimensiones alternativas (intercambiables) van aparte en props.altDims. Tambien {source:'master', masterId} para una dimension maestra; si es JERARQUICA (ver list_hierarchies / save_hierarchy) el objeto (bar, line, pie, table, combo...) hace drill-down: muestra el primer nivel, al seleccionar un valor baja al siguiente y la ruta de navegacion sube; en filterpane muestra todos los niveles."),
     measure: z
       .union([
         z.object({

@@ -74,10 +74,16 @@ public final class AppModels {
      */
     public record QuerySpec(FieldRef dimension, List<MeasureSpec> measures,
                             String chart_type, Map<String, List<Object>> selections,
-                            FieldRef dimension2, FieldRef detail) {
+                            FieldRef dimension2, FieldRef detail, List<FieldRef> dimensions) {
         public QuerySpec(FieldRef dimension, List<MeasureSpec> measures, String chart_type, Map<String, List<Object>> selections) {
-            this(dimension, measures, chart_type, selections, null, null);
+            this(dimension, measures, chart_type, selections, null, null, null);
         }
+        public QuerySpec(FieldRef dimension, List<MeasureSpec> measures, String chart_type, Map<String, List<Object>> selections,
+                         FieldRef dimension2, FieldRef detail) {
+            this(dimension, measures, chart_type, selections, dimension2, detail, null);
+        }
+        /** Consulta de tabla con varias dimensiones encadenadas (columnas): dos o más {@code dimensions} activan ese modo. */
+        public boolean chained() { return dimensions != null && dimensions.size() >= 2; }
     }
 
     /**
@@ -88,9 +94,15 @@ public final class AppModels {
     public record QueryResult(List<Object> labels, List<Double> values,
                               Double value, List<SeriesOut> series,
                               List<Object> labels2, List<List<List<Double>>> matrix,
-                              Map<String, Object> direct, Map<String, Object> warning) {
+                              Map<String, Object> direct, Map<String, Object> warning,
+                              List<List<Object>> dimension_labels) {
         public QueryResult(List<Object> labels, List<Double> values, Double value, List<SeriesOut> series) {
-            this(labels, values, value, series, null, null, null, null);
+            this(labels, values, value, series, null, null, null, null, null);
+        }
+        public QueryResult(List<Object> labels, List<Double> values, Double value, List<SeriesOut> series,
+                           List<Object> labels2, List<List<List<Double>>> matrix,
+                           Map<String, Object> direct, Map<String, Object> warning) {
+            this(labels, values, value, series, labels2, matrix, direct, warning, null);
         }
         public QueryResult(List<Object> labels, List<Double> values, Double value, List<SeriesOut> series,
                            List<Object> labels2, List<List<List<Double>>> matrix) {
@@ -102,7 +114,7 @@ public final class AppModels {
         }
         /** Detalle de una consulta directa (motor, caché, tiempo, bytes, avisos); null en el resto de motores. */
         public QueryResult withDirect(Map<String, Object> info) {
-            return new QueryResult(labels, values, value, series, labels2, matrix, info, warning);
+            return new QueryResult(labels, values, value, series, labels2, matrix, info, warning, dimension_labels);
         }
     }
 

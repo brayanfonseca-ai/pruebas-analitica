@@ -938,3 +938,13 @@
 .ho-drill-step:disabled { cursor: default; opacity: .75; }
 .ho-drill-step.root { font-weight: 600; }
 .ho-drill-step.current { color: var(--q-text); font-weight: 600; cursor: default; background: var(--q-hover); }
+
+/* Tabla simple con dimensiones encadenadas (una columna por dimensión) */
+.ho-item-mv { margin-left: auto; display: inline-flex; gap: 2px; flex: none; }
+.ho-item-mv .ho-mini { min-width: 22px; height: 22px; padding: 0; font-size: 10px; line-height: 1; }
+.ho-item-mv .ho-mini:disabled { opacity: .3; cursor: default; }
+.ho-alt .ho-mini[data-alt-col] { width: auto; padding: 0 6px; white-space: nowrap; }
+.ho-table-chain td.ho-pick { cursor: pointer; }
+.ho-table-chain td.ho-pick:hover { background: var(--q-active-bg, #eef3ff); }
+.ho-table-chain td.sel { background: var(--q-active-bg, #e4ecff); font-weight: 600; }
+.ho-table-note { position: sticky; left: 0; padding: 6px 10px; font-size: 12px; color: var(--q-muted); background: var(--ds-surface-2, #f6f7fa); border-bottom: 1px solid var(--q-border); }

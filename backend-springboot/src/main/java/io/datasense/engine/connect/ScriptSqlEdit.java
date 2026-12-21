@@ -5,10 +5,12 @@ import io.datasense.engine.ExprLang;
 import io.datasense.engine.prepare.PrepareEngine;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -16,10 +18,19 @@ import java.util.regex.Pattern;
  * «Preparar datos» como editor visual del script: traduce los pasos a SQL real dentro del bloque
  * {@code CREATE TABLE <tabla> AS SELECT … FROM …} de la tabla, y lee ese bloque para mostrarlo como pasos de solo lectura.
  *
- * <p>Lo que cabe en el mismo SELECT (renombrar, quitar, CAST, TRIM, UPPER, REPLACE, COALESCE, WHERE, DISTINCT) se reescribe
- * dentro del SELECT. Lo demás (columnas nuevas, ordenar, agrupar, dinamizar, combinar, anexar) va como una sentencia SQL real
- * a continuación del bloque: {@code CREATE OR REPLACE TABLE t AS SELECT *, expr AS x FROM t;}. No se escribe ningún comentario.
- * Solo se toca el bloque de esa tabla; el resto del script no cambia ni un byte.
+ * <p>Cada tabla tiene UNA sola sentencia y todo ajuste visual se escribe EDITANDO ese SELECT:
+ * <ul>
+ *   <li>renombrar, quitar, CAST, TRIM, UPPER, REPLACE, COALESCE, ventanas: cambian el elemento del SELECT;</li>
+ *   <li>campo calculado, concatenar, dividir, partes de fecha: un elemento más del SELECT, con los nombres de columna
+ *       sustituidos por la expresión fuente que ya tiene el SELECT (no depende de alias);</li>
+ *   <li>filtrar: {@code WHERE}; quitar duplicados: {@code DISTINCT} o {@code QUALIFY ROW_NUMBER() OVER (PARTITION BY …) = 1};
+ *       ordenar: {@code ORDER BY}; combinar: {@code LEFT JOIN … ON …}; anexar: {@code UNION ALL BY NAME};</li>
+ *   <li>agrupar, dinamizar y anular dinamización reescriben el SELECT del mismo bloque; el SELECT anterior pasa a
+ *       subconsulta {@code FROM (SELECT …) AS origen} solo cuando es imprescindible para conservar el orden de los pasos.</li>
+ * </ul>
+ * Las tablas con una conexión ({@code USE CONNECTION}) mandan el SELECT entero al origen: ahí se conserva el mecanismo anterior
+ * ({@code CREATE OR REPLACE TABLE t AS SELECT … FROM t}). Los bloques que ya tienen esas sentencias se pliegan dentro del
+ * SELECT principal cuando se puede hacer sin cambiar el resultado. Solo se toca el bloque de la tabla.
  */
 public final class ScriptSqlEdit {
 
@@ -36,7 +47,7 @@ public final class ScriptSqlEdit {
         String tableName(String idOrName);
     }
 
-    public record Applied(String text, String message, int statements) {}
+    public record Applied(String text, String message, int statements, List<String> warnings) {}
 
     /** Paso de solo lectura que ya hace el SELECT del script. */
     public record ScriptStep(String type, String label, String detail, int line, String tab) {
@@ -55,18 +66,39 @@ public final class ScriptSqlEdit {
         Item(String expr, String name) { this.expr = expr; this.name = name; }
         static Item star(String expr) { Item i = new Item(expr, null); i.star = true; return i; }
         static Item note(String c) { Item i = new Item(null, null); i.comment = c; return i; }
+        Item copy() { Item i = new Item(expr, name); i.comment = comment; i.star = star; return i; }
     }
 
+    /** Un SELECT del script, descompuesto en sus cláusulas. */
     private static final class Stage {
         ScriptSql.Stmt stmt;           // null si es nuevo
-        boolean replace = true, distinct, frozen, hasWindow, hasJoin, dirty = true;
+        boolean replace = true, distinct, frozen, dirty = true;
         List<Item> items = new ArrayList<>();
         String from = "";
         List<String> where = new ArrayList<>();
-        String tail = "";
-        String raw;                    // sentencia que no se puede editar por dentro (PIVOT, UNION…)
+        String groupBy = "", qualify = "", orderBy = "", union = "";
+        String raw;                    // sentencia que no se puede editar por dentro (WITH, HAVING, LIMIT…)
         List<String> starCols = new ArrayList<>();
+
+        boolean windowed() {
+            for (Item i : items) if (i.expr != null && OVER.matcher(i.expr).find()) return true;
+            return false;
+        }
+
+        boolean hasJoin() { return ScriptSql.topWord(from, "JOIN") >= 0; }
+
+        Stage copy() {
+            Stage g = new Stage();
+            g.stmt = stmt; g.replace = replace; g.distinct = distinct; g.frozen = frozen; g.dirty = dirty;
+            for (Item i : items) g.items.add(i.copy());
+            g.from = from; g.where = new ArrayList<>(where);
+            g.groupBy = groupBy; g.qualify = qualify; g.orderBy = orderBy; g.union = union; g.raw = raw;
+            g.starCols = new ArrayList<>(starCols);
+            return g;
+        }
     }
+
+    private static final Pattern OVER = Pattern.compile("(?i)\\bOVER\\s*\\(");
 
     /* ================================ utilidades de texto ================================ */
 
@@ -97,6 +129,114 @@ public final class ScriptSqlEdit {
         return l;
     }
 
+    private static final String IDENT = "(?:\"(?:[^\"]|\"\")+\"|[\\p{L}_][\\p{L}\\w]*)";
+
+    private static String indent(String s, int n) {
+        String pad = " ".repeat(n);
+        StringBuilder b = new StringBuilder();
+        for (String l : s.split("\n", -1)) { if (b.length() > 0) b.append('\n'); b.append(l.isEmpty() ? l : pad + l); }
+        return b.toString();
+    }
+
+    /** Posición del paréntesis que cierra el de {@code open} (ignora textos entre comillas); -1 si no cierra. */
+    private static int closeOf(String s, int open) {
+        int depth = 0; boolean q = false, dq = false;
+        for (int k = open; k < s.length(); k++) {
+            char c = s.charAt(k);
+            if (c == '\'' && !dq) q = !q; else if (c == '"' && !q) dq = !dq;
+            else if (!q && !dq) { if (c == '(') depth++; else if (c == ')' && --depth == 0) return k; }
+        }
+        return -1;
+    }
+
+    /** La expresión lista para usarse dentro de otra: entre paréntesis salvo que sea un nombre, un literal o una llamada. */
+    private static String atom(String e) {
+        String t = e.trim();
+        if (t.matches("(?s)^" + IDENT + "(?:\\." + IDENT + ")?$")) return t;
+        if (t.matches("-?\\d+(?:\\.\\d+)?") || t.matches("(?s)^'(?:[^']|'')*'$")) return t;
+        int o = t.indexOf('(');
+        if (o > 0 && t.substring(0, o).matches("[\\p{L}_]\\w*") && closeOf(t, o) == t.length() - 1) return t;
+        return "(" + t + ")";
+    }
+
+    private static final Set<String> KEYWORDS = Set.of("AS", "AND", "OR", "NOT", "IN", "IS", "NULL", "LIKE", "ILIKE", "BETWEEN", "CASE", "WHEN",
+            "THEN", "ELSE", "END", "TRUE", "FALSE", "DISTINCT", "FROM", "OVER", "PARTITION", "BY", "ORDER", "ROWS", "UNBOUNDED",
+            "PRECEDING", "FOLLOWING", "CURRENT", "ROW", "IGNORE", "NULLS", "INTERVAL");
+
+    /**
+     * Sustituye en el SQL los nombres de columna que son elementos del SELECT por su expresión fuente
+     * ({@code prueba} → {@code Nombre}); los textos, las funciones, las palabras reservadas y los nombres calificados no se tocan.
+     */
+    private static String subst(String sql, Stage g) {
+        Map<String, String> exact = new HashMap<>(), lower = new HashMap<>();
+        for (Item i : g.items) {
+            if (i.star || i.comment != null || i.name == null || i.expr == null) continue;
+            String e = i.expr.trim();
+            if (e.equals(id(i.name)) || e.equals(i.name)) continue;
+            exact.putIfAbsent(i.name, atom(e));
+            lower.putIfAbsent(i.name.toLowerCase(Locale.ROOT), atom(e));
+        }
+        if (exact.isEmpty()) return sql;
+        StringBuilder b = new StringBuilder();
+        int n = sql.length(), k = 0;
+        String prevWord = "";
+        char prevSig = 0;
+        while (k < n) {
+            char c = sql.charAt(k);
+            if (c == '\'') {
+                int e = k + 1;
+                while (e < n) { if (sql.charAt(e) == '\'') { if (e + 1 < n && sql.charAt(e + 1) == '\'') e += 2; else break; } else e++; }
+                e = Math.min(n, e + 1);
+                b.append(sql, k, e); k = e; prevSig = '\''; prevWord = ""; continue;
+            }
+            if (c == '"') {
+                int e = k + 1;
+                while (e < n) { if (sql.charAt(e) == '"') { if (e + 1 < n && sql.charAt(e + 1) == '"') e += 2; else break; } else e++; }
+                e = Math.min(n, e + 1);
+                String tok = sql.substring(k, e);
+                String name = tok.length() >= 2 ? tok.substring(1, tok.length() - 1).replace("\"\"", "\"") : tok;
+                String rep = prevSig == '.' ? null : exact.getOrDefault(name, lower.get(name.toLowerCase(Locale.ROOT)));
+                b.append(rep != null ? rep : tok); k = e; prevSig = '"'; prevWord = ""; continue;
+            }
+            if (Character.isDigit(c)) {
+                int e = k;
+                while (e < n && (Character.isLetterOrDigit(sql.charAt(e)) || sql.charAt(e) == '.' || sql.charAt(e) == '_')) e++;
+                b.append(sql, k, e); k = e; prevSig = '0'; prevWord = ""; continue;
+            }
+            if (Character.isLetter(c) || c == '_') {
+                int e = k;
+                while (e < n && (Character.isLetterOrDigit(sql.charAt(e)) || sql.charAt(e) == '_')) e++;
+                String w = sql.substring(k, e);
+                int nx = e;
+                while (nx < n && Character.isWhitespace(sql.charAt(nx))) nx++;
+                boolean call = nx < n && sql.charAt(nx) == '(';
+                boolean qualified = prevSig == '.' || nx < n && sql.charAt(nx) == '.';
+                String up = w.toUpperCase(Locale.ROOT);
+                boolean reserved = KEYWORDS.contains(up) || "AS".equals(prevWord);
+                boolean extractUnit = prevSig == '(' && nx + 4 <= n && sql.regionMatches(true, nx, "FROM", 0, 4);
+                String rep = call || qualified || reserved || extractUnit ? null : exact.getOrDefault(w, lower.get(w.toLowerCase(Locale.ROOT)));
+                b.append(rep != null ? rep : w); k = e; prevSig = 'a'; prevWord = w; continue;
+            }
+            b.append(c);
+            if (!Character.isWhitespace(c)) { prevSig = c; prevWord = ""; }
+            k++;
+        }
+        return b.toString();
+    }
+
+    /** La expresión de la columna en términos del origen del SELECT (su elemento, o el nombre si viene de {@code *}). */
+    private static String ref(Stage g, String col) {
+        for (int pass = 0; pass < 2; pass++)
+            for (Item i : g.items) {
+                if (i.star || i.comment != null || i.name == null || i.expr == null) continue;
+                if (pass == 0 ? col.equals(i.name) : col.equalsIgnoreCase(i.name)) {
+                    String e = i.expr.trim();
+                    return e.equals(id(i.name)) || e.equals(i.name) ? id(i.name) : atom(e);
+                }
+            }
+        return id(col);
+    }
+
     /* ================================ localizar y leer el bloque ================================ */
 
     /** Sentencias de la tabla: la primera {@code CREATE TABLE} y las {@code CREATE OR REPLACE} que la siguen. */
@@ -118,11 +258,19 @@ public final class ScriptSqlEdit {
     }
 
     private static Stage parse(ScriptSql.Stmt st) {
-        Stage g = new Stage();
+        Stage g = parseSelect(st.select());
         g.stmt = st; g.replace = st.replace(); g.dirty = false;
-        g.raw = st.select();
+        return g;
+    }
+
+    private static final String[] CLAUSES = {"WHERE", "GROUP BY", "QUALIFY", "ORDER BY"};
+
+    /** Descompone un SELECT en sus cláusulas; si lleva algo que no sabe editar, queda «congelado» con su texto original. */
+    private static Stage parseSelect(String select) {
+        Stage g = new Stage();
+        g.dirty = false; g.raw = select; g.frozen = true;
         StringBuilder marked = new StringBuilder();
-        for (String l : st.select().split("\n", -1)) {
+        for (String l : select.split("\n", -1)) {
             String t = l.trim();
             if (t.startsWith("--")) { marked.append('\uE000').append(t.substring(2).trim()).append('\uE001').append(",\n"); continue; }
             int c = ScriptSql.inlineComment(l);
@@ -130,28 +278,53 @@ public final class ScriptSqlEdit {
         }
         String body = marked.toString().trim();
         Matcher sm = Pattern.compile("(?is)^SELECT\\s+(DISTINCT\\s+)?").matcher(body);
-        g.frozen = true;
         if (!sm.find()) return g;
         String rest = body.substring(sm.end());
         int fromAt = ScriptSql.topWord(rest, "FROM");
         if (fromAt < 0) return g;
         String itemsText = rest.substring(0, fromAt).trim(), after = rest.substring(fromAt + 4).trim();
         if (after.indexOf('\uE000') >= 0) return g;
-        for (String kw : new String[] {"JOIN", "GROUP BY", "ORDER BY", "HAVING", "LIMIT", "UNION", "INTERSECT", "EXCEPT", "QUALIFY", "WINDOW"})
+        for (String kw : new String[] {"HAVING", "LIMIT", "OFFSET", "INTERSECT", "EXCEPT", "WINDOW"})
             if (ScriptSql.topWord(after, kw) >= 0) return g;
-        g.hasWindow = ScriptSql.topWord(itemsText, "OVER") >= 0;
-        int whereAt = ScriptSql.topWord(after, "WHERE");
-        g.from = (whereAt < 0 ? after : after.substring(0, whereAt)).trim();
-        if (whereAt >= 0) g.where.add(after.substring(whereAt + 5).trim());
+        int un = ScriptSql.topWord(after, "UNION");
+        if (un >= 0) {
+            String u = after.substring(un).trim();
+            if (ScriptSql.topWord(u, "ORDER BY") >= 0) return g;
+            g.union = u;
+            after = after.substring(0, un).trim();
+        }
+        int[] pos = new int[CLAUSES.length];
+        int prev = -1;
+        for (int c = 0; c < CLAUSES.length; c++) {
+            pos[c] = ScriptSql.topWord(after, CLAUSES[c]);
+            if (pos[c] >= 0) { if (pos[c] < prev) return g; prev = pos[c]; }
+        }
+        int firstClause = after.length();
+        for (int p : pos) if (p >= 0) { firstClause = p; break; }
+        g.from = after.substring(0, firstClause).trim();
+        if (g.from.isEmpty()) return g;
+        for (int c = 0; c < CLAUSES.length; c++) {
+            if (pos[c] < 0) continue;
+            int end = after.length();
+            for (int d = c + 1; d < CLAUSES.length; d++) if (pos[d] >= 0) { end = pos[d]; break; }
+            String text = after.substring(pos[c] + CLAUSES[c].length(), end).trim();
+            switch (c) {
+                case 0 -> g.where.add(text);
+                case 1 -> g.groupBy = text;
+                case 2 -> g.qualify = text;
+                default -> g.orderBy = text;
+            }
+        }
         g.distinct = sm.group(1) != null;
         for (String part : ScriptSql.splitTop(itemsText)) {
             String it = part.trim();
             if (it.isEmpty()) continue;
             if (it.charAt(0) == '\uE000') { g.items.add(Item.note(it.substring(1, it.indexOf('\uE001')).trim().replaceAll(",$", ""))); continue; }
             if (it.equals("*")) { g.items.add(Item.star("*")); continue; }
+            if (it.startsWith("*")) return g;   // * EXCLUDE / * REPLACE
             int as = ScriptSql.lastTopAs(it);
             String expr = as < 0 ? it : it.substring(0, as).trim();
-            String name = as < 0 ? (expr.matches("(?s)^(?:\"(?:[^\"]|\"\")+\"|[\\p{L}_][\\p{L}\\w]*)$") ? ScriptSql.unquote(expr) : expr)
+            String name = as < 0 ? (expr.matches("(?s)^" + IDENT + "$") ? ScriptSql.unquote(expr) : expr)
                     : ScriptSql.unquote(it.substring(as + 4).trim());
             if (expr.matches("(?s)^[\\p{L}_][\\p{L}\\w]*\\.\\*$") || expr.matches("(?s)^\"[^\"]+\"\\.\\*$")) { g.items.add(Item.star(expr)); continue; }
             g.items.add(new Item(expr, name));
@@ -162,41 +335,134 @@ public final class ScriptSqlEdit {
 
     /* ================================ pasos de solo lectura ================================ */
 
-    /** Lo que ya hace el SELECT del bloque (renombres, CAST, TRIM, WHERE…), para mostrarlo en Preparar datos. */
+    /** Lo que ya hace el SELECT del bloque (renombres, columnas calculadas, WHERE, QUALIFY, ORDER BY, JOIN…), para mostrarlo en Preparar datos. */
     public static List<ScriptStep> describe(String script, String table) {
         List<ScriptStep> out = new ArrayList<>();
         try {
             String s = script.replace("\r\n", "\n");
             int k = 0;
             for (ScriptSql.Stmt st : chain(s, table)) {
-                Stage g = parse(st);
-                if (g.frozen) { out.add(new ScriptStep("sql", "Sentencia SQL", oneLine(st.select(), 120), st.line(), st.tab())); k++; continue; }
-                boolean self = g.from.replace("\"", "").equalsIgnoreCase(table);
-                if (k > 0 || self) {
-                    boolean added = g.items.stream().anyMatch(i -> i.star) && g.items.stream().anyMatch(i -> !i.star && i.comment == null);
-                    if (added) for (Item i : g.items) if (!i.star && i.comment == null)
-                        out.add(new ScriptStep("calc", "Columna nueva", i.name + " = " + oneLine(i.expr, 90), st.line(), st.tab()));
-                }
-                for (Item i : g.items) {
-                    if (i.star || i.comment != null || i.expr == null) continue;
-                    String e = i.expr.trim();
-                    if (e.equals(id(i.name)) || e.equals(i.name)) continue;
-                    if ((k > 0 || self) && g.items.stream().anyMatch(x -> x.star)) continue;
-                    Matcher m;
-                    if ((m = Pattern.compile("(?is)^TRY_CAST\\((.+)\\s+AS\\s+(\\w+)\\)$|^CAST\\((.+)\\s+AS\\s+(\\w+)\\)$").matcher(e)).matches())
-                        out.add(new ScriptStep("set_type", "Cambiar tipo", i.name + " → " + (m.group(2) != null ? m.group(2) : m.group(4)), st.line(), st.tab()));
-                    else if (e.matches("(?is)^TRIM\\(.*\\)$")) out.add(new ScriptStep("trim", "Recortar espacios", i.name, st.line(), st.tab()));
-                    else if (e.matches("(?is)^(UPPER|LOWER)\\(.*\\)$")) out.add(new ScriptStep("case", e.toUpperCase(Locale.ROOT).startsWith("UPPER") ? "Mayúsculas" : "Minúsculas", i.name, st.line(), st.tab()));
-                    else if (e.matches("(?is)^(?:\"(?:[^\"]|\"\")+\"|[\\p{L}_][\\p{L}\\w]*)$"))
-                        out.add(new ScriptStep("rename", "Renombrar columna", ScriptSql.unquote(e) + " → " + i.name, st.line(), st.tab()));
-                    else out.add(new ScriptStep("expr", "Expresión SQL", i.name + " = " + oneLine(e, 90), st.line(), st.tab()));
-                }
-                if (g.distinct) out.add(new ScriptStep("dedupe", "Quitar duplicados", "SELECT DISTINCT", st.line(), st.tab()));
-                for (String w : g.where) out.add(new ScriptStep("filter", "Filtrar filas", oneLine(w, 120), st.line(), st.tab()));
+                describeStage(parse(st), table, st, k, st.connection() == null, 0, out);
                 k++;
             }
         } catch (RuntimeException e) { /* sin pasos que mostrar */ }
         return out;
+    }
+
+    private static boolean mentions(String expr, String name) {
+        return Pattern.compile("(?i)(?<![\\p{L}\\w])\"?" + Pattern.quote(name) + "\"?(?![\\p{L}\\w])").matcher(expr).find();
+    }
+
+    private static void describeStage(Stage g, String table, ScriptSql.Stmt st, int k, boolean nested, int depth, List<ScriptStep> out) {
+        int line = st.line();
+        String tab = st.tab();
+        if (g.frozen) {
+            String raw = g.raw == null ? "" : g.raw;
+            out.add(new ScriptStep("sql", "Sentencia SQL", oneLine(raw, 120), line, tab));
+            return;
+        }
+        String from = g.from;
+        boolean self = from.replace("\"", "").equalsIgnoreCase(table);
+        // Origen que es otro SELECT del mismo bloque (agrupar, dinamizar o un orden que lo exigió): primero lo que hace él.
+        if (nested && depth < 4 && from.startsWith("(")) {
+            int close = closeOf(from, 0);
+            Matcher am = close > 0 ? Pattern.compile("(?is)^\\s*(?:AS\\s+)?[\\p{L}_]\\w*").matcher(from.substring(close + 1)) : null;
+            if (am != null && am.find()) {
+                String inner = from.substring(1, close).trim(), rest = from.substring(close + 1 + am.end());
+                Matcher pv = Pattern.compile("(?is)^(UN)?PIVOT\\s*\\(").matcher(inner);
+                if (pv.find()) {
+                    int ic = closeOf(inner, pv.end() - 1);
+                    if (ic > 0) {
+                        describeStage(parseSelect(inner.substring(pv.end(), ic).trim()), table, st, k, true, depth + 1, out);
+                        out.add(new ScriptStep(pv.group(1) != null ? "unpivot" : "pivot", pv.group(1) != null ? "Anular dinamización" : "Dinamizar",
+                                oneLine(inner.substring(ic + 1), 120), line, tab));
+                        from = rest;
+                    }
+                } else if (inner.regionMatches(true, 0, "SELECT", 0, 6)) {
+                    describeStage(parseSelect(inner), table, st, k, true, depth + 1, out);
+                    from = rest;
+                }
+            }
+        }
+        // JOIN: cada combinación con su tabla y sus claves
+        List<Integer> joins = new ArrayList<>();
+        for (int off = 0, j; (j = ScriptSql.topWord(from.substring(off), "JOIN")) >= 0; off += j + 4) joins.add(off + j);
+        List<Integer> starts = new ArrayList<>();
+        for (int j : joins) {
+            Matcher tm = Pattern.compile("(?is)(?:(?:LEFT|RIGHT|FULL|INNER|CROSS)(?:\\s+OUTER)?\\s+)$").matcher(from.substring(0, j));
+            starts.add(tm.find() ? tm.start() : j);
+        }
+        for (int a = 0; a < starts.size(); a++) {
+            String seg = oneLine(from.substring(starts.get(a), a + 1 < starts.size() ? starts.get(a + 1) : from.length()), 400);
+            // LEFT JOIN (SELECT k AS __clave1, x FROM otra) AS m1 ON … → «LEFT JOIN otra ON … · trae x»
+            Matcher jm = Pattern.compile("(?is)^(.*?JOIN)\\s*\\(\\s*SELECT\\s+(.*?)\\s+FROM\\s+(" + IDENT + ")\\s*\\)\\s*(?:AS\\s+)?([\\p{L}_]\\w*)\\s+ON\\s+(.*)$").matcher(seg);
+            if (jm.matches()) {
+                List<String> brought = new ArrayList<>();
+                String on = jm.group(5);
+                for (String c : ScriptSql.splitTop(jm.group(2))) {
+                    String t = c.trim();
+                    int as = ScriptSql.lastTopAs(t);
+                    String src = as < 0 ? t : t.substring(0, as).trim(), nm = as < 0 ? t : t.substring(as + 4).trim();
+                    if (nm.startsWith("__clave")) on = on.replace(jm.group(4) + "." + nm, jm.group(3) + "." + src);
+                    else brought.add(ScriptSql.unquote(src));
+                }
+                seg = jm.group(1).toUpperCase(Locale.ROOT) + " " + jm.group(3) + " ON " + on
+                        + (brought.isEmpty() ? "" : " · trae " + String.join(", ", brought));
+            }
+            out.add(new ScriptStep("merge", "Combinar tablas", oneLine(seg, 120), line, tab));
+        }
+        boolean legacy = (k > 0 || self) && g.items.stream().anyMatch(i -> i.star);
+        if (legacy) {
+            boolean added = g.items.stream().anyMatch(i -> !i.star && i.comment == null);
+            if (added) for (Item i : g.items) if (!i.star && i.comment == null)
+                out.add(new ScriptStep("calc", "Columna nueva", i.name + " = " + oneLine(i.expr, 90), line, tab));
+        }
+        for (Item i : g.items) {
+            if (i.star || i.comment != null || i.expr == null) continue;
+            String e = i.expr.trim();
+            if (e.equals(id(i.name)) || e.equals(i.name)) continue;
+            if (legacy) continue;
+            Matcher m;
+            if (!g.groupBy.isEmpty() && e.matches("(?is)^(SUM|COUNT|AVG|MIN|MAX)\\s*\\(.*\\)$"))
+                out.add(new ScriptStep("group", "Agregación", i.name + " = " + oneLine(e, 90), line, tab));
+            else if (fieldCount(e) > 1 && !mentions(e, i.name))
+                out.add(new ScriptStep("calc", "Columna calculada", i.name + " = " + oneLine(e, 90), line, tab));
+            else if ((m = Pattern.compile("(?is)^TRY_CAST\\((.+)\\s+AS\\s+(\\w+)\\)$|^CAST\\((.+)\\s+AS\\s+(\\w+)\\)$").matcher(e)).matches())
+                out.add(new ScriptStep("set_type", "Cambiar tipo", i.name + " → " + (m.group(2) != null ? m.group(2) : m.group(4)), line, tab));
+            else if (e.matches("(?is)^TRIM\\(.*\\)$")) out.add(new ScriptStep("trim", "Recortar espacios", i.name, line, tab));
+            else if (e.matches("(?is)^(UPPER|LOWER)\\(.*\\)$")) out.add(new ScriptStep("case", e.toUpperCase(Locale.ROOT).startsWith("UPPER") ? "Mayúsculas" : "Minúsculas", i.name, line, tab));
+            else if (e.matches("(?s)^" + IDENT + "$"))
+                out.add(new ScriptStep("rename", "Renombrar columna", ScriptSql.unquote(e) + " → " + i.name, line, tab));
+            else if ((m = Pattern.compile("(?s)^[\\p{L}_]\\w*\\.(" + IDENT + ")$").matcher(e)).matches()) {
+                if (!ScriptSql.unquote(m.group(1)).equals(i.name)) out.add(new ScriptStep("merge", "Columna de otra tabla", i.name + " = " + e, line, tab));
+            }
+            else if (!mentions(e, i.name)) out.add(new ScriptStep("calc", "Columna calculada", i.name + " = " + oneLine(e, 90), line, tab));
+            else out.add(new ScriptStep("expr", "Expresión SQL", i.name + " = " + oneLine(e, 90), line, tab));
+        }
+        for (String w : g.where) out.add(new ScriptStep("filter", "Filtrar filas", oneLine(w, 120), line, tab));
+        if (!g.groupBy.isEmpty()) out.add(new ScriptStep("group", "Agrupar", oneLine(g.groupBy, 120), line, tab));
+        if (g.distinct) out.add(new ScriptStep("dedupe", "Quitar duplicados", "SELECT DISTINCT", line, tab));
+        if (!g.qualify.isEmpty()) {
+            Matcher q = Pattern.compile("(?is)^ROW_NUMBER\\(\\)\\s+OVER\\s*\\(\\s*PARTITION\\s+BY\\s+(.*?)(?:\\s+ORDER\\s+BY\\s+.*)?\\)\\s*=\\s*1$").matcher(g.qualify.trim());
+            out.add(q.matches() ? new ScriptStep("dedupe", "Quitar duplicados", "por " + oneLine(q.group(1), 100), line, tab)
+                    : new ScriptStep("filter", "Filtrar por ventana (QUALIFY)", oneLine(g.qualify, 120), line, tab));
+        }
+        if (!g.orderBy.isEmpty()) out.add(new ScriptStep("sort", "Ordenar", oneLine(g.orderBy, 120), line, tab));
+        if (!g.union.isEmpty()) out.add(new ScriptStep("append", "Anexar tablas", oneLine(g.union.replaceFirst("(?is)^UNION\\s+(?:ALL\\s+)?(?:BY\\s+NAME\\s+)?", ""), 120), line, tab));
+    }
+
+    /** Cuántos campos distintos nombra la expresión (fuera de textos, sin funciones, palabras reservadas ni tipos tras AS). */
+    private static int fieldCount(String e) {
+        java.util.Set<String> f = new java.util.HashSet<>();
+        Matcher m = Pattern.compile("'(?:[^']|'')*'|\"((?:[^\"]|\"\")+)\"|\\d[\\w.]*|([\\p{L}_][\\p{L}\\w]*)(\\s*[(.])?").matcher(e);
+        String prev = "";
+        while (m.find()) {
+            if (m.group(1) != null) f.add(m.group(1).toLowerCase(Locale.ROOT));
+            else if (m.group(2) != null && m.group(3) == null && !KEYWORDS.contains(m.group(2).toUpperCase(Locale.ROOT)) && !"AS".equalsIgnoreCase(prev))
+                f.add(m.group(2).toLowerCase(Locale.ROOT));
+            prev = m.group(2) == null ? "" : m.group(2);
+        }
+        return f.size();
     }
 
     private static String oneLine(String s, int max) {
@@ -219,11 +485,20 @@ public final class ScriptSqlEdit {
         List<Stage> stages = new ArrayList<>();
         for (ScriptSql.Stmt st : ch) stages.add(parse(st));
         List<String> known = new ArrayList<>(currentColumns);
+        // Con conexión el SELECT entero va al origen: ahí no se puede usar subconsulta ni QUALIFY, se conserva la sentencia aparte.
+        Ctx cx = new Ctx(table, stages, known, env, ch.get(0).connection() == null);
+        boolean active = steps.stream().anyMatch(st -> !Boolean.FALSE.equals(st.get("enabled")));
+        boolean folded = false;
+        if (cx.single && stages.size() > 1 && active) {
+            String why = cx.foldLegacy();
+            if (why == null) folded = true;
+            else cx.warnings.add("La tabla «" + table + "» conserva " + (ch.size() - 1) + " sentencia(s) CREATE OR REPLACE de versiones anteriores de Preparar datos "
+                    + "que no se pudieron plegar en su CREATE TABLE (" + why + "); se dejaron como están.");
+        }
         // «*» de la última sentencia: columnas que no nombra ningún otro elemento del SELECT
-        Stage last = stages.get(stages.size() - 1);
+        Stage last = cx.cur();
         last.starCols = new ArrayList<>(known);
         for (Item i : last.items) if (!i.star && i.name != null) last.starCols.remove(i.name);
-        Ctx cx = new Ctx(table, stages, known, env);
         List<String> said = new ArrayList<>();
         for (Map<String, Object> step : steps) {
             if (Boolean.FALSE.equals(step.get("enabled"))) continue;
@@ -232,21 +507,26 @@ public final class ScriptSqlEdit {
             cx.step(type, p);
             said.add(say(type, p, env));
         }
-        if (stages.stream().noneMatch(g -> g.dirty)) return new Applied(script, "", 0);
-        // Se vuelve a escribir solo el rango del bloque: sentencias sin cambios tal cual, las editadas y las nuevas renderizadas.
-        StringBuilder out = new StringBuilder();
-        int prevEnd = -1;
-        for (Stage g : stages) {
-            if (g.stmt != null) {
-                if (prevEnd >= 0) out.append(s, prevEnd, g.stmt.start());
-                out.append(g.dirty ? render(g, table) : s.substring(g.stmt.start(), g.stmt.end()));
-                prevEnd = g.stmt.end();
-            } else out.append("\n\n").append(render(g, table));
+        if (!folded && stages.stream().noneMatch(g -> g.dirty)) return new Applied(script, "", 0, cx.warnings);
+        String text;
+        if (folded) {
+            text = s.substring(0, ch.get(0).start()) + render(stages.get(0), table) + s.substring(ch.get(ch.size() - 1).end());
+        } else {
+            // Se vuelve a escribir solo el rango del bloque: sentencias sin cambios tal cual, las editadas y las nuevas renderizadas.
+            StringBuilder out = new StringBuilder();
+            int prevEnd = -1;
+            for (Stage g : stages) {
+                if (g.stmt != null) {
+                    if (prevEnd >= 0) out.append(s, prevEnd, g.stmt.start());
+                    out.append(g.dirty ? render(g, table) : s.substring(g.stmt.start(), g.stmt.end()));
+                    prevEnd = g.stmt.end();
+                } else out.append("\n\n").append(render(g, table));
+            }
+            text = s.substring(0, ch.get(0).start()) + out + s.substring(ch.get(ch.size() - 1).end());
         }
-        String text = s.substring(0, ch.get(0).start()) + out + s.substring(ch.get(ch.size() - 1).end());
         long added = stages.stream().filter(g -> g.stmt == null).count();
         if (crlf) text = text.replace("\n", "\r\n");
-        return new Applied(text, String.join(", ", said), (int) added);
+        return new Applied(text, String.join(", ", said), (int) added, cx.warnings);
     }
 
     /* ---- render ---- */
@@ -255,14 +535,16 @@ public final class ScriptSqlEdit {
         if (i.comment != null) return "-- " + i.comment;
         if (i.star) return i.expr;
         String e = i.expr.trim();
-        if (e.equals(id(i.name)) || e.equals(i.name) || ScriptSql.unquote(e).equals(i.name) && e.matches("(?s)^(?:\"(?:[^\"]|\"\")+\"|[\\p{L}_][\\p{L}\\w]*)$")) return id(i.name);
+        if (e.equals(id(i.name)) || e.equals(i.name) || ScriptSql.unquote(e).equals(i.name) && e.matches("(?s)^" + IDENT + "$")) return id(i.name);
+        Matcher q = Pattern.compile("(?s)^[\\p{L}_]\\w*\\.(" + IDENT + ")$").matcher(e);
+        if (q.matches() && ScriptSql.unquote(q.group(1)).equals(i.name)) return e;
         return e + " AS " + id(i.name);
     }
 
-    private static String render(Stage g, String table) {
-        StringBuilder b = new StringBuilder("CREATE ").append(g.replace ? "OR REPLACE " : "").append("TABLE ").append(id(table)).append(" AS\n");
-        if (g.frozen && g.raw != null) return b.append(g.raw.strip()).append(';').toString();
-        b.append("SELECT").append(g.distinct ? " DISTINCT" : "").append('\n');
+    /** El SELECT del bloque, sin CREATE ni «;». */
+    private static String selectText(Stage g) {
+        if (g.frozen && g.raw != null) return g.raw.strip();
+        StringBuilder b = new StringBuilder("SELECT").append(g.distinct ? " DISTINCT" : "").append('\n');
         List<Item> its = g.items;
         for (int k = 0; k < its.size(); k++) {
             boolean lastReal = true;
@@ -277,15 +559,25 @@ public final class ScriptSqlEdit {
             for (String x : g.where) w.add(g.where.size() > 1 ? "(" + x + ")" : x);
             b.append(String.join(" AND ", w));
         }
-        if (!g.tail.isEmpty()) b.append('\n').append(g.tail);
-        return b.append(';').toString();
+        if (!g.groupBy.isEmpty()) b.append("\nGROUP BY ").append(g.groupBy);
+        if (!g.qualify.isEmpty()) b.append("\nQUALIFY ").append(g.qualify);
+        if (!g.orderBy.isEmpty()) b.append("\nORDER BY ").append(g.orderBy);
+        if (!g.union.isEmpty()) b.append('\n').append(g.union);
+        return b.toString();
+    }
+
+    private static String render(Stage g, String table) {
+        return "CREATE " + (g.replace ? "OR REPLACE " : "") + "TABLE " + id(table) + " AS\n" + selectText(g) + ";";
     }
 
     /* ---- contexto de los pasos ---- */
 
     private static final class Ctx {
-        final String table; final List<Stage> stages; List<String> known; final Env env;
-        Ctx(String table, List<Stage> stages, List<String> known, Env env) { this.table = table; this.stages = stages; this.known = known; this.env = env; }
+        final String table; final List<Stage> stages; List<String> known; final Env env; final boolean single;
+        final List<String> warnings = new ArrayList<>();
+        Ctx(String table, List<Stage> stages, List<String> known, Env env, boolean single) {
+            this.table = table; this.stages = stages; this.known = known; this.env = env; this.single = single;
+        }
 
         Stage cur() { return stages.get(stages.size() - 1); }
 
@@ -294,11 +586,23 @@ public final class ScriptSqlEdit {
             return known;
         }
 
-        /** Etapa donde caben cambios dentro del SELECT; si la actual no admite, se abre una nueva que lee la tabla. */
-        Stage inline() {
+        /**
+         * El SELECT actual pasa a ser la subconsulta {@code FROM (SELECT …) AS origen} de un SELECT nuevo del mismo bloque.
+         * Con conexión (o sin forma de editarlo) se abre en cambio una sentencia {@code CREATE OR REPLACE} que lee la tabla.
+         */
+        Stage wrap() {
+            if (!single) return fresh();
             Stage g = cur();
-            if (g.frozen || g.hasJoin || !g.tail.isEmpty()) g = fresh();
-            return g;
+            String sel = selectText(g);
+            String alias = "origen";
+            for (int k = 2; Pattern.compile("(?i)\\bAS\\s+" + alias + "\\b").matcher(sel).find(); k++) alias = "origen" + k;
+            Stage n = new Stage();
+            n.stmt = g.stmt; n.replace = g.replace;
+            n.from = "(\n" + indent(sel, 4) + "\n) AS " + alias;
+            n.items.add(Item.star("*"));
+            n.starCols = new ArrayList<>(cols());
+            stages.set(stages.size() - 1, n);
+            return n;
         }
 
         Stage fresh() {
@@ -309,6 +613,16 @@ public final class ScriptSqlEdit {
             stages.add(g);
             return g;
         }
+
+        /** Etapa donde caben cambios dentro del SELECT; si la actual no admite, se envuelve. */
+        Stage edit() {
+            Stage g = cur();
+            if (g.frozen || !g.union.isEmpty() || !g.groupBy.isEmpty() || !single && (g.hasJoin() || !g.qualify.isEmpty() || !g.orderBy.isEmpty())) g = wrap();
+            return g;
+        }
+
+        /** Etapa para un paso que añade elementos, cláusulas o combina: en el mismo SELECT, o en una sentencia aparte con conexión. */
+        Stage adder() { return single ? edit() : fresh(); }
 
         void dirty(Stage g) { g.dirty = true; }
 
@@ -345,14 +659,65 @@ public final class ScriptSqlEdit {
             dirty(g);
         }
 
-        /** Etapa para un filtro: un WHERE no puede ver una función de ventana de su propio SELECT, así que va en otra etapa. */
+        /** Etapa para un filtro: un WHERE no ve una función de ventana de su SELECT y va antes que QUALIFY, así que en esos casos va en otro SELECT. */
         Stage forFilter() {
-            Stage g = inline();
-            return g.hasWindow ? fresh() : g;
+            Stage g = edit();
+            return g.windowed() || !g.qualify.isEmpty() ? wrap() : g;
         }
 
         void addWhere(Stage g, String cond) {
             g.where.add(cond); dirty(g);
+        }
+
+        /* ---- plegar sentencias CREATE OR REPLACE anteriores ---- */
+
+        /** Mete las sentencias {@code CREATE OR REPLACE} de la cadena en el SELECT del primer {@code CREATE TABLE}. null si se pudo; si no, el motivo. */
+        String foldLegacy() {
+            Stage base = stages.get(0).copy();
+            if (base.frozen) return "el SELECT principal no se puede editar";
+            for (int k = 1; k < stages.size(); k++) {
+                String why = foldOne(base, stages.get(k));
+                if (why != null) return why;
+            }
+            base.dirty = true;
+            stages.clear();
+            stages.add(base);
+            return null;
+        }
+
+        private String foldOne(Stage base, Stage st) {
+            if (st.frozen) return "una de ellas no es un SELECT editable";
+            if (!st.from.replace("\"", "").trim().equalsIgnoreCase(table)) return "una de ellas lee otra tabla o un JOIN";
+            if (!st.union.isEmpty() || !st.groupBy.isEmpty()) return "una de ellas agrupa o anexa filas";
+            if (!base.union.isEmpty() || !base.groupBy.isEmpty()) return "el SELECT principal agrupa o anexa filas";
+            if (st.items.stream().anyMatch(i -> i.comment != null)) return "una de ellas lleva comentarios";
+            boolean needsPlain = !st.where.isEmpty() || !st.qualify.isEmpty() || st.distinct;
+            if (needsPlain && base.windowed()) return "el SELECT principal usa funciones de ventana";
+            if (!st.where.isEmpty() && !base.qualify.isEmpty()) return "el SELECT principal ya quita duplicados";
+            if (!st.qualify.isEmpty() && (!base.qualify.isEmpty() || !base.orderBy.isEmpty())) return "el orden de duplicados y ordenación no se puede conservar";
+            if (!st.orderBy.isEmpty() && base.distinct) return "el SELECT principal usa DISTINCT";
+            if (st.distinct && !base.orderBy.isEmpty()) return "el SELECT principal ya ordena";
+            if (!st.qualify.isEmpty() && base.distinct) return "el SELECT principal usa DISTINCT";
+            if (st.windowed() && (!base.qualify.isEmpty() || base.distinct)) return "una de ellas usa funciones de ventana sobre filas ya filtradas";
+            long stars = st.items.stream().filter(i -> i.star).count();
+            if (stars > 1 || st.items.stream().anyMatch(i -> i.star && !"*".equals(i.expr))) return "una de ellas usa alias de tabla";
+            if (stars == 1 && !st.items.get(0).star) return "una de ellas coloca «*» tras otros campos";
+            List<String> where = new ArrayList<>();
+            for (String w : st.where) where.add(subst(w, base));
+            String qualify = st.qualify.isEmpty() ? "" : subst(st.qualify, base);
+            String order = st.orderBy.isEmpty() ? "" : subst(st.orderBy, base);
+            List<Item> items = new ArrayList<>();
+            for (Item i : st.items) {
+                if (i.star) continue;
+                items.add(new Item(subst(i.expr, base), i.name));
+            }
+            if (stars == 1) base.items.addAll(items);
+            else { base.items = items; base.starCols = new ArrayList<>(); }
+            base.where.addAll(where);
+            if (!qualify.isEmpty()) base.qualify = qualify;
+            if (!order.isEmpty()) base.orderBy = order + (base.orderBy.isEmpty() ? "" : ", " + base.orderBy);
+            if (st.distinct) base.distinct = true;
+            return null;
         }
 
         void step(String type, Map<String, Object> p) {
@@ -362,13 +727,13 @@ public final class ScriptSqlEdit {
                     if (col == null || to == null || to.isBlank()) throw new IllegalArgumentException("Falta la columna o el nombre nuevo.");
                     to = to.strip();
                     if (!to.equals(col) && cols().contains(to)) throw new IllegalArgumentException("Ya existe una columna llamada «" + to + "».");
-                    Stage g = inline(); Item it = find(g, col); it.name = to; dirty(g);
+                    Stage g = edit(); Item it = find(g, col); it.name = to; dirty(g);
                     known.set(known.indexOf(col), to);
                     return;
                 }
                 case "drop": case "keep": {
                     List<String> names = reqList(p, "columns", "al menos una columna");
-                    Stage g = inline(); expand(g);
+                    Stage g = edit(); expand(g);
                     for (String n : names) find(g, n);
                     boolean drop = "drop".equals(type);
                     g.items.removeIf(i -> !i.star && i.comment == null && names.contains(i.name) == drop);
@@ -378,7 +743,7 @@ public final class ScriptSqlEdit {
                 }
                 case "reorder": {
                     List<String> first = reqList(p, "columns", "las columnas a mover");
-                    Stage g = inline(); expand(g);
+                    Stage g = edit(); expand(g);
                     List<Item> ordered = new ArrayList<>();
                     for (String n : first) ordered.add(find(g, n));
                     for (Item i : g.items) if (!ordered.contains(i)) ordered.add(i);
@@ -398,22 +763,22 @@ public final class ScriptSqlEdit {
                         case "datetime" -> "TIMESTAMP"; case "boolean" -> "BOOLEAN";
                         default -> throw new IllegalArgumentException("Tipo de dato inválido: «" + t + "».");
                     };
-                    Stage g = inline(); Item it = find(g, col);
+                    Stage g = edit(); Item it = find(g, col);
                     it.expr = "CAST(" + it.expr + " AS " + sqlType + ")"; dirty(g);
                     return;
                 }
-                case "trim": { Stage g = inline(); wrap(g, list(p, "columns"), e -> "TRIM(" + e + ")"); return; }
+                case "trim": { Stage g = edit(); wrap(g, list(p, "columns"), e -> "TRIM(" + e + ")"); return; }
                 case "case": {
                     String mode = str(p, "mode") == null ? "upper" : str(p, "mode");
                     if ("title".equals(mode)) throw new Unsupported("«Cada palabra en mayúscula» no está disponible en el script: el motor SQL no tiene INITCAP. Usa mayúsculas o minúsculas.");
                     String fn = "lower".equals(mode) ? "LOWER" : "UPPER";
-                    Stage g = inline(); wrap(g, list(p, "columns"), e -> fn + "(" + e + ")");
+                    Stage g = edit(); wrap(g, list(p, "columns"), e -> fn + "(" + e + ")");
                     return;
                 }
                 case "replace": {
                     String find = str(p, "find"), with = str(p, "with") == null ? "" : str(p, "with"), mode = str(p, "mode") == null ? "exact" : str(p, "mode");
                     if (find == null) throw new IllegalArgumentException("Falta el texto a buscar.");
-                    Stage g = inline();
+                    Stage g = edit();
                     wrap(g, list(p, "columns"), e -> switch (mode) {
                         case "exact" -> "CASE WHEN " + e + " = " + lit(find) + " THEN " + lit(with) + " ELSE " + e + " END";
                         case "contains" -> "REPLACE(" + e + ", " + lit(find) + ", " + lit(with) + ")";
@@ -425,7 +790,8 @@ public final class ScriptSqlEdit {
                 case "fill": {
                     String mode = str(p, "mode") == null ? "constant" : str(p, "mode");
                     List<String> columns = reqList(p, "columns", "las columnas a rellenar");
-                    Stage g = inline();
+                    Stage g = edit();
+                    if (!"constant".equals(mode) && (!g.qualify.isEmpty() || !g.orderBy.isEmpty() || g.distinct)) g = wrap();
                     switch (mode) {
                         case "constant": {
                             String v = str(p, "value");
@@ -433,9 +799,9 @@ public final class ScriptSqlEdit {
                             wrap(g, columns, e -> "COALESCE(" + e + ", " + lit(v) + ")");
                             break;
                         }
-                        case "previous": wrap(g, columns, e -> "COALESCE(" + e + ", LAST_VALUE(" + e + " IGNORE NULLS) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW))"); g.hasWindow = true; break;
-                        case "next": wrap(g, columns, e -> "COALESCE(" + e + ", FIRST_VALUE(" + e + " IGNORE NULLS) OVER (ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING))"); g.hasWindow = true; break;
-                        case "mean": wrap(g, columns, e -> "COALESCE(" + e + ", AVG(" + e + ") OVER ())"); g.hasWindow = true; break;
+                        case "previous": wrap(g, columns, e -> "COALESCE(" + e + ", LAST_VALUE(" + e + " IGNORE NULLS) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW))"); break;
+                        case "next": wrap(g, columns, e -> "COALESCE(" + e + ", FIRST_VALUE(" + e + " IGNORE NULLS) OVER (ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING))"); break;
+                        case "mean": wrap(g, columns, e -> "COALESCE(" + e + ", AVG(" + e + ") OVER ())"); break;
                         default: throw new Unsupported("Rellenar con la «" + mode + "» no se puede escribir en el script; usa un valor fijo, el anterior, el siguiente o el promedio.");
                     }
                     return;
@@ -450,14 +816,17 @@ public final class ScriptSqlEdit {
                 case "dedupe": {
                     List<String> columns = list(p, "columns");
                     if (columns.isEmpty()) {
-                        Stage g = inline();
-                        if (g.hasWindow) g = fresh();
+                        Stage g = edit();
+                        if (g.windowed() || !g.orderBy.isEmpty()) g = wrap();
                         g.distinct = true; dirty(g);
                     } else {
-                        Stage g = fresh();
+                        Stage g = adder();
+                        if (single && (!g.qualify.isEmpty() || g.distinct)) g = wrap();
                         List<String> q = new ArrayList<>();
-                        for (String c : columns) { if (!cols().contains(c)) throw new IllegalArgumentException("No existe la columna «" + c + "»."); q.add(id(c)); }
-                        g.tail = "QUALIFY ROW_NUMBER() OVER (PARTITION BY " + String.join(", ", q) + ") = 1";
+                        for (String c : columns) { if (!cols().contains(c)) throw new IllegalArgumentException("No existe la columna «" + c + "»."); q.add(ref(g, c)); }
+                        // Con un orden anterior, «el primero» de cada grupo es el primero según ese orden.
+                        g.qualify = "ROW_NUMBER() OVER (PARTITION BY " + String.join(", ", q) + (g.orderBy.isEmpty() ? "" : " ORDER BY " + g.orderBy) + ") = 1";
+                        dirty(g);
                     }
                     return;
                 }
@@ -484,8 +853,9 @@ public final class ScriptSqlEdit {
                     String nat = CalculatedFields.nativeOf(expr, cols());
                     List<String> missing = CalculatedFields.missing(nat, cols());
                     if (!missing.isEmpty()) throw new IllegalArgumentException("No existe el campo " + String.join(", ", missing) + " en este punto de los pasos.");
-                    Stage g = fresh();
-                    g.items.add(new Item(ExprLang.nativeToSql(nat), name.strip()));
+                    Stage g = adder();
+                    g.items.add(new Item(subst(ExprLang.nativeToSql(nat), g), name.strip()));
+                    dirty(g);
                     known.add(name.strip());
                     return;
                 }
@@ -494,10 +864,12 @@ public final class ScriptSqlEdit {
                     String name = str(p, "name"), sep = str(p, "separator") == null ? "" : str(p, "separator");
                     if (name == null || name.isBlank()) throw new IllegalArgumentException("Falta el nombre de la columna nueva.");
                     if (cols().contains(name.strip())) throw new IllegalArgumentException("Ya existe una columna llamada «" + name.strip() + "».");
+                    for (String c : columns) if (!cols().contains(c)) throw new IllegalArgumentException("No existe la columna «" + c + "».");
+                    Stage g = adder();
                     List<String> q = new ArrayList<>();
-                    for (String c : columns) { if (!cols().contains(c)) throw new IllegalArgumentException("No existe la columna «" + c + "»."); q.add(id(c)); }
-                    Stage g = fresh();
+                    for (String c : columns) q.add(ref(g, c));
                     g.items.add(new Item("CONCAT_WS(" + lit(sep) + ", " + String.join(", ", q) + ")", name.strip()));
+                    dirty(g);
                     known.add(name.strip());
                     return;
                 }
@@ -507,13 +879,15 @@ public final class ScriptSqlEdit {
                     if (col == null || !cols().contains(col)) throw new IllegalArgumentException("No existe la columna «" + col + "».");
                     if (delim == null || delim.isEmpty()) throw new IllegalArgumentException("Falta el delimitador.");
                     for (String n : names) if (!n.equals(col) && cols().contains(n)) throw new IllegalArgumentException("Ya existe una columna llamada «" + n + "».");
-                    Stage g = fresh(); expand(g);
+                    Stage g = adder(); expand(g);
+                    String src = ref(g, col);
                     int at = -1;
                     for (int i = 0; i < g.items.size(); i++) if (col.equals(g.items.get(i).name)) at = i;
                     g.items.remove(at);
                     List<Item> add = new ArrayList<>();
-                    for (int k = 0; k < names.size(); k++) add.add(new Item("NULLIF(TRIM(SPLIT_PART(" + id(col) + ", " + lit(delim) + ", " + (k + 1) + ")), '')", names.get(k)));
+                    for (int k = 0; k < names.size(); k++) add.add(new Item("NULLIF(TRIM(SPLIT_PART(" + src + ", " + lit(delim) + ", " + (k + 1) + ")), '')", names.get(k)));
                     g.items.addAll(at, add);
+                    dirty(g);
                     int ki = known.indexOf(col); known.remove(ki); known.addAll(ki, names);
                     return;
                 }
@@ -522,8 +896,8 @@ public final class ScriptSqlEdit {
                     List<String> parts = reqList(p, "parts", "las partes de la fecha");
                     if (col == null || !cols().contains(col)) throw new IllegalArgumentException("No existe la columna «" + col + "».");
                     String prefix = str(p, "prefix") == null ? col + "_" : str(p, "prefix");
-                    String d = "CAST(" + id(col) + " AS DATE)";
-                    Stage g = fresh();
+                    Stage g = adder();
+                    String d = "CAST(" + ref(g, col) + " AS DATE)";
                     for (String x : parts) {
                         String e = switch (x) {
                             case "year" -> "YEAR(" + d + ")"; case "month" -> "MONTH(" + d + ")"; case "day" -> "DAY(" + d + ")";
@@ -537,29 +911,37 @@ public final class ScriptSqlEdit {
                         g.items.add(new Item(e, nm));
                         known.add(nm);
                     }
+                    dirty(g);
                     return;
                 }
                 case "sort": {
                     if (!(p.get("keys") instanceof List<?> l) || l.isEmpty()) throw new IllegalArgumentException("Elige al menos una columna para ordenar.");
+                    Stage g = adder();
+                    if (single && g.distinct) g = wrap();
                     List<String> ks = new ArrayList<>();
                     for (Object o : l) {
                         if (!(o instanceof Map<?, ?> m)) throw new IllegalArgumentException("Clave de orden inválida.");
                         String c = String.valueOf(m.get("column"));
                         if (!cols().contains(c)) throw new IllegalArgumentException("No existe la columna «" + c + "».");
-                        ks.add(id(c) + (Boolean.TRUE.equals(m.get("desc")) || "true".equals(String.valueOf(m.get("desc"))) ? " DESC" : " ASC"));
+                        ks.add(ref(g, c) + (Boolean.TRUE.equals(m.get("desc")) || "true".equals(String.valueOf(m.get("desc"))) ? " DESC" : " ASC"));
                     }
-                    Stage g = fresh();
-                    g.tail = "ORDER BY " + String.join(", ", ks);
+                    // Un orden anterior queda como desempate (la ordenación es estable).
+                    g.orderBy = String.join(", ", ks) + (g.orderBy.isEmpty() ? "" : ", " + g.orderBy);
+                    dirty(g);
                     return;
                 }
                 case "group": {
                     List<String> by = list(p, "by");
                     if (!(p.get("aggs") instanceof List<?> l) || l.isEmpty()) throw new IllegalArgumentException("Añade al menos una agregación.");
                     for (String c : by) if (!cols().contains(c)) throw new IllegalArgumentException("No existe la columna «" + c + "».");
-                    Stage g = fresh();
-                    g.items.clear();
-                    List<String> out = new ArrayList<>(by);
-                    for (String c : by) g.items.add(new Item(id(c), c));
+                    Stage g = cur();
+                    if (single) {
+                        boolean simple = !g.frozen && g.union.isEmpty() && g.groupBy.isEmpty() && !g.distinct && g.qualify.isEmpty() && g.orderBy.isEmpty() && !g.windowed();
+                        if (!simple) g = wrap();
+                    } else g = fresh();
+                    List<Item> items = new ArrayList<>();
+                    List<String> out = new ArrayList<>(by), grp = new ArrayList<>();
+                    for (String c : by) { items.add(new Item(ref(g, c), c)); grp.add(ref(g, c)); }
                     for (Object o : l) {
                         if (!(o instanceof Map<?, ?> a)) throw new IllegalArgumentException("Agregación inválida.");
                         String fn = a.get("fn") == null ? "count" : String.valueOf(a.get("fn"));
@@ -572,13 +954,16 @@ public final class ScriptSqlEdit {
                             default -> throw new IllegalArgumentException("Función inválida: «" + fn + "».");
                         };
                         if (star && !"count".equals(fn)) throw new IllegalArgumentException("«" + fn + "» necesita una columna.");
-                        String e = "count_distinct".equals(fn) ? "COUNT(DISTINCT " + id(col) + ")" : call + "(" + (star ? "*" : id(col)) + ")";
+                        String e = "count_distinct".equals(fn) ? "COUNT(DISTINCT " + ref(g, col) + ")" : call + "(" + (star ? "*" : ref(g, col)) + ")";
                         String as = a.get("as") == null || String.valueOf(a.get("as")).isBlank() ? fn + (star ? "" : "_" + col) : String.valueOf(a.get("as")).strip();
                         if (out.contains(as)) throw new IllegalArgumentException("El nombre de salida «" + as + "» está repetido.");
                         out.add(as);
-                        g.items.add(new Item(e, as));
+                        items.add(new Item(e, as));
                     }
-                    if (!by.isEmpty()) { List<String> q = new ArrayList<>(); for (String c : by) q.add(id(c)); g.tail = "GROUP BY " + String.join(", ", q); }
+                    g.items = items;
+                    g.starCols = new ArrayList<>();
+                    g.groupBy = by.isEmpty() ? "" : String.join(", ", grp);
+                    dirty(g);
                     known = out;
                     return;
                 }
@@ -588,11 +973,9 @@ public final class ScriptSqlEdit {
                     String agg = switch (fn) { case "sum" -> "SUM"; case "avg" -> "AVG"; case "min" -> "MIN"; case "max" -> "MAX"; case "count" -> "COUNT"; case "count_distinct" -> "COUNT"; default -> throw new IllegalArgumentException("Función inválida: «" + fn + "»."); };
                     List<String> others = new ArrayList<>();
                     for (String c : cols()) if (!c.equals(col) && !c.equals(vcol)) others.add(id(c));
-                    Stage g = new Stage();
-                    g.frozen = true;
-                    g.raw = "PIVOT " + id(table) + " ON " + id(col) + " USING " + agg + "(" + ("count_distinct".equals(fn) ? "DISTINCT " : "") + id(vcol) + ")"
+                    String tail = " ON " + id(col) + " USING " + agg + "(" + ("count_distinct".equals(fn) ? "DISTINCT " : "") + id(vcol) + ")"
                             + (others.isEmpty() ? "" : " GROUP BY " + String.join(", ", others));
-                    stages.add(g);
+                    reshape("PIVOT", tail, "dinamizada");
                     known = null;
                     return;
                 }
@@ -604,12 +987,10 @@ public final class ScriptSqlEdit {
                     for (String c : columns) { if (!cols().contains(c)) throw new IllegalArgumentException("No existe la columna «" + c + "»."); q.add(id(c)); }
                     for (String c : cols()) if (!columns.contains(c)) keep.add(c);
                     if (keep.contains(nameCol) || keep.contains(valueCol) || nameCol.equals(valueCol)) throw new IllegalArgumentException("Los nombres «" + nameCol + "» y «" + valueCol + "» deben ser distintos de las demás columnas.");
-                    Stage g = new Stage();
-                    g.frozen = true;
-                    g.raw = "UNPIVOT " + id(table) + " ON " + String.join(", ", q) + " INTO NAME " + id(nameCol) + " VALUE " + id(valueCol);
-                    stages.add(g);
+                    reshape("UNPIVOT", " ON " + String.join(", ", q) + " INTO NAME " + id(nameCol) + " VALUE " + id(valueCol), "anulada");
                     keep.add(nameCol); keep.add(valueCol);
                     known = keep;
+                    cur().starCols = new ArrayList<>(keep);
                     return;
                 }
                 case "merge": {
@@ -629,30 +1010,109 @@ public final class ScriptSqlEdit {
                         else for (String w : want) { int i = rc.indexOf(w); if (i < 0) throw new IllegalArgumentException("La tabla «" + with + "» no tiene la columna «" + w + "»."); take.add(i); }
                     }
                     List<String> newNames = PrepareEngine.mergedNames(cols(), rc, take, str(p, "prefix"), with);
-                    Stage g = fresh();
-                    g.items.clear();
-                    g.items.add(Item.star("l.*"));
-                    for (int k = 0; k < take.size(); k++) g.items.add(new Item("r." + id(rc.get(take.get(k))), newNames.get(k)));
-                    List<String> on = new ArrayList<>();
-                    for (int k = 0; k < lk.size(); k++) on.add("l." + id(lk.get(k)) + " = r." + id(rk.get(k)));
-                    g.from = id(table) + " AS l " + join + " " + id(with) + " AS r ON " + String.join(" AND ", on);
-                    if ("anti".equals(kind)) g.where.add("r." + id(rk.get(0)) + " IS NULL");
-                    g.hasJoin = true;
+                    if (!single) { mergeChained(with, lk, rk, join, kind, rc, take, newNames); return; }
+                    Stage g = cur();
+                    boolean fits = !g.frozen && g.union.isEmpty() && g.groupBy.isEmpty() && g.qualify.isEmpty() && !g.distinct && !g.windowed()
+                            && (g.where.isEmpty() || !Set.of("right", "full").contains(kind));
+                    if (!fits) g = wrap();
+                    expand(g);
+                    String al = "m";
+                    for (int k = 1; ; k++) if (!Pattern.compile("(?i)(?<![\\p{L}\\w])m" + k + "(?![\\p{L}\\w])").matcher(g.from).find()) { al = "m" + k; break; }
+                    // La otra tabla entra como subconsulta con solo lo necesario y nombres propios: ninguna columna se vuelve ambigua.
+                    List<String> sel = new ArrayList<>(), on = new ArrayList<>();
+                    for (int k = 0; k < rk.size(); k++) {
+                        sel.add(id(rk.get(k)) + " AS " + id("__clave" + (k + 1)));
+                        on.add(ref(g, lk.get(k)) + " = " + al + "." + id("__clave" + (k + 1)));
+                    }
+                    // Un nombre que el SELECT ya usa sin calificar (p. ej. una columna de origen renombrada) se trae con otro nombre interno.
+                    String before = selectText(g);
+                    for (int k = 0; k < take.size(); k++) {
+                        String src = rc.get(take.get(k)), inner = newNames.get(k);
+                        if (mentions(before, inner) || inner.startsWith("__clave")) inner = "__" + inner;
+                        sel.add(id(src) + (src.equals(inner) ? "" : " AS " + id(inner)));
+                        g.items.add(new Item(al + "." + id(inner), newNames.get(k)));
+                    }
+                    g.from = g.from + "\n" + join + " (\n    SELECT " + String.join(", ", sel) + "\n    FROM " + id(with) + "\n) AS " + al + " ON " + String.join(" AND ", on);
+                    if ("anti".equals(kind)) g.where.add(al + "." + id("__clave1") + " IS NULL");
+                    dirty(g);
                     known.addAll(newNames);
+                    return;
+                }
+                case "map": {
+                    // «Mapear valores» (ApplyMap de Qlik): LEFT JOIN a una fila por clave dentro del mismo SELECT; nunca multiplica filas.
+                    String col = str(p, "column"), with = env.tableName(str(p, "with_table")), key = str(p, "key"), val = str(p, "value");
+                    boolean replace = Boolean.TRUE.equals(p.get("replace")) || "true".equals(String.valueOf(p.get("replace")));
+                    String as = replace ? col : str(p, "as");
+                    if (col == null || !cols().contains(col)) throw new IllegalArgumentException("No existe la columna «" + col + "».");
+                    List<String> rc = env.columnsOf(with);
+                    if (key == null || val == null || !rc.contains(key) || !rc.contains(val))
+                        throw new IllegalArgumentException("La tabla «" + with + "» no tiene la columna clave o la de valor elegidas.");
+                    if (as == null || as.isBlank()) throw new IllegalArgumentException("Falta el nombre de la columna nueva.");
+                    as = as.strip();
+                    if (!replace && cols().contains(as)) throw new IllegalArgumentException("Ya existe una columna llamada «" + as + "».");
+                    if (!single) throw new Unsupported("«Mapear valores» en una tabla de conexión no se puede escribir en el script: su SELECT va entero al origen.");
+                    Stage g = cur();
+                    boolean fits = !g.frozen && g.union.isEmpty() && g.groupBy.isEmpty() && g.qualify.isEmpty() && !g.distinct && !g.windowed();
+                    if (!fits) g = wrap();
+                    String al = "m";
+                    for (int k = 1; ; k++) if (!Pattern.compile("(?i)(?<![\\p{L}\\w])m" + k + "(?![\\p{L}\\w])").matcher(g.from).find()) { al = "m" + k; break; }
+                    MappingSql.Result m = MappingSql.translate(ref(g, col), with, key, val, str(p, "default"), as, al);
+                    if (replace) find(g, col).expr = m.expression();
+                    else { expand(g); g.items.add(new Item(m.expression(), as)); known.add(as); }
+                    g.from = g.from + "\n" + m.join();
+                    dirty(g);
                     return;
                 }
                 case "append": {
                     String with = env.tableName(str(p, "with_table"));
                     List<String> rc = env.columnsOf(with);
-                    Stage g = new Stage();
-                    g.frozen = true;
-                    g.raw = "SELECT * FROM " + id(table) + "\nUNION ALL BY NAME\nSELECT * FROM " + id(with);
-                    stages.add(g);
+                    if (single) {
+                        Stage g = cur();
+                        if (g.frozen || !g.orderBy.isEmpty()) g = wrap();
+                        g.union = (g.union.isEmpty() ? "" : g.union + "\n") + "UNION ALL BY NAME\nSELECT * FROM " + id(with);
+                        dirty(g);
+                    } else {
+                        Stage g = new Stage();
+                        g.frozen = true;
+                        g.raw = "SELECT * FROM " + id(table) + "\nUNION ALL BY NAME\nSELECT * FROM " + id(with);
+                        stages.add(g);
+                    }
                     for (String c : rc) if (!cols().contains(c)) known.add(c);
                     return;
                 }
                 default: throw new Unsupported("El paso «" + type + "» no se puede escribir en el script.");
             }
+        }
+
+        /** Dinamizar / anular dinamización: el SELECT actual pasa a ser el origen de la sentencia PIVOT / UNPIVOT del mismo bloque. */
+        private void reshape(String kw, String tail, String alias) {
+            if (!single) {
+                Stage g = new Stage();
+                g.frozen = true;
+                g.raw = kw + " " + id(table) + tail;
+                stages.add(g);
+                return;
+            }
+            Stage g = cur();
+            String sel = selectText(g);
+            Stage n = new Stage();
+            n.stmt = g.stmt; n.replace = g.replace;
+            n.from = "(\n    " + kw + " (\n" + indent(sel, 8) + "\n    )" + tail + "\n) AS " + alias;
+            n.items.add(Item.star("*"));
+            stages.set(stages.size() - 1, n);
+        }
+
+        /** Combinar con conexión: sentencia aparte {@code CREATE OR REPLACE … LEFT JOIN}, como antes. */
+        private void mergeChained(String with, List<String> lk, List<String> rk, String join, String kind, List<String> rc, List<Integer> take, List<String> newNames) {
+            Stage g = fresh();
+            g.items.clear();
+            g.items.add(Item.star("l.*"));
+            for (int k = 0; k < take.size(); k++) g.items.add(new Item("r." + id(rc.get(take.get(k))), newNames.get(k)));
+            List<String> on = new ArrayList<>();
+            for (int k = 0; k < lk.size(); k++) on.add("l." + id(lk.get(k)) + " = r." + id(rk.get(k)));
+            g.from = id(table) + " AS l " + join + " " + id(with) + " AS r ON " + String.join(" AND ", on);
+            if ("anti".equals(kind)) g.where.add("r." + id(rk.get(0)) + " IS NULL");
+            known.addAll(newNames);
         }
     }
 

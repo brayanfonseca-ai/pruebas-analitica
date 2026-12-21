@@ -76,10 +76,21 @@ public final class PrepareEngine {
     public record StepIssue(String stepId, String message) {}
 
     public static final Set<String> TYPES = Set.of("set_type", "rename", "drop", "keep", "reorder", "trim", "case", "replace", "fill",
-            "drop_nulls", "dedupe", "filter", "split", "concat", "calc", "date_parts", "sort", "group", "unpivot", "pivot", "merge", "append");
+            "drop_nulls", "dedupe", "filter", "split", "concat", "calc", "date_parts", "sort", "group", "unpivot", "pivot", "merge", "map", "append");
+
+    /*
+     * Parámetros por tipo de paso: {id, type, enabled, params}. Los de «Combinar»:
+     *  - merge: {with_table, left_keys[], right_keys[], kind: left|inner|full|right|anti, columns[]?, prefix?}
+     *    (puede multiplicar filas si la clave se repite en la otra tabla).
+     *  - map (Mapear valores, ApplyMap de Qlik): {column, with_table, key, value, as, default?, replace?}
+     *    column = clave en esta tabla; key/value = columnas del mapa; as = columna nueva (o, con replace=true,
+     *    se sustituye column); default = valor sin coincidencia (vacío si no se indica). Nunca cambia el número
+     *    de filas: con claves repetidas en el mapa usa la primera con valor.
+     *  - append: {with_table}.
+     */
 
     /** Pasos que necesitan DuckDB/SQL de otra forma o que no se pueden traducir (se usa para tablas big data). */
-    public static boolean needsOtherTables(String type) { return "merge".equals(type) || "append".equals(type); }
+    public static boolean needsOtherTables(String type) { return "merge".equals(type) || "map".equals(type) || "append".equals(type); }
 
     /* ====================================================================================================== */
     /* Construcción del pipeline                                                                              */
@@ -346,6 +357,7 @@ public final class PrepareEngine {
             }
             case "pivot": return pivot(f, p);
             case "merge": return merge(f, p, ctx);
+            case "map": return mapValues(f, p, ctx);
             case "append": return append(f, p, ctx);
             default: throw new StepError("Tipo de paso desconocido: «" + type + "».");
         }
@@ -971,6 +983,50 @@ public final class PrepareEngine {
             used.add(cand);
             out.add(cand);
         }
+        return out;
+    }
+
+    /**
+     * Mapear valores (equivale a {@code MAPPING LOAD} + {@code ApplyMap} de Qlik): busca el valor de {@code column} en la
+     * columna {@code key} de la tabla {@code with_table} y trae su columna {@code value}. Nunca multiplica filas: si la clave
+     * se repite en el mapa se usa la primera con valor; sin coincidencia queda {@code default} (vacío si no se indica).
+     * Con {@code replace} el resultado sustituye a {@code column}; si no, se agrega la columna {@code as}.
+     */
+    private static Flow mapValues(Flow f, Map<String, Object> p, Ctx ctx) {
+        String col = req(p, "column", "la columna clave de esta tabla");
+        String with = req(p, "with_table", "la tabla de mapeo");
+        String key = req(p, "key", "la columna clave de la tabla de mapeo");
+        String value = req(p, "value", "la columna de valor de la tabla de mapeo");
+        boolean replace = Boolean.TRUE.equals(p.get("replace")) || "true".equalsIgnoreCase(str(p, "replace"));
+        String dflt = str(p, "default");
+        if (dflt != null && dflt.isEmpty()) dflt = null;
+        int ci = f.idx(col);
+        String as = replace ? col : newName(f, str(p, "as"), "el nombre de la columna nueva");
+        Flow right = ctx.open(with);
+        int[] ki = { right.idx(key) };
+        int vi = right.idx(value);
+        Map<String, String> lookup = new HashMap<>();
+        while (right.it.hasNext()) {
+            String[] r = right.it.next();
+            String k = joinKey(r, ki);
+            String v = vi < r.length ? r[vi] : null;
+            if (k != null && !blank(v)) lookup.putIfAbsent(k, v);
+        }
+        int[] one = { ci };
+        final String def = dflt;
+        int n = f.cols.size();
+        List<String> cols = new ArrayList<>(f.cols);
+        if (!replace) cols.add(as);
+        Flow out = f.derive(cols, map(f.it, r -> {
+            String k = joinKey(r, one);
+            String v = k == null ? null : lookup.get(k);
+            if (v == null) v = def;
+            String[] base = r.length >= n ? r : grow(r, n - r.length);
+            String[] o = replace ? base : grow(base, 1);
+            if (replace) o[ci] = v; else o[n] = v;
+            return o;
+        }));
+        if (replace) { out.types.remove(col); out.errs.remove(col); }
         return out;
     }
 

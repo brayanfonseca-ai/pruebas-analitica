@@ -215,10 +215,12 @@ public class QueryController {
     private void addCalculated(String appId, Map<String, DataFrame> loaded, QuerySpec spec) {
         StringBuilder blob = new StringBuilder();
         if (spec.selections() != null) spec.selections().keySet().forEach(k -> blob.append('\u0001').append(k));
-        for (var d : java.util.Arrays.asList(spec.dimension(), spec.dimension2(), spec.detail()))
+        List<io.datasense.model.AppModels.FieldRef> refs = new java.util.ArrayList<>(java.util.Arrays.asList(spec.dimension(), spec.dimension2(), spec.detail()));
+        if (spec.dimensions() != null) refs.addAll(spec.dimensions());
+        for (var d : refs)
             if (d != null) blob.append('\u0001').append(d.field());
         if (spec.measures() != null) for (var m : spec.measures()) blob.append('\u0001').append(m.field()).append(m.formula()).append(m.parts());
-        addCalculated(appId, loaded, blob.toString(), spec.dimension(), spec.dimension2(), spec.detail());
+        addCalculated(appId, loaded, blob.toString(), refs.toArray(new io.datasense.model.AppModels.FieldRef[0]));
     }
 
     private void addCalculated(String appId, Map<String, DataFrame> loaded, String blob, io.datasense.model.AppModels.FieldRef... refs) {

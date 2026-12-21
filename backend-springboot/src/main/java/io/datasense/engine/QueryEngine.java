@@ -94,8 +94,20 @@ public final class QueryEngine {
 
         boolean sameTable = measures.stream().allMatch(m -> java.util.Objects.equals(m.table(), m0.table()));
 
-        // --- Dos dimensiones en una sola consulta (tabla dinámica, cuadrícula, Sankey) ---
         String base = tables.containsKey(m0.table()) ? m0.table() : spec.dimension() == null ? null : spec.dimension().table();
+
+        // --- Tabla con dimensiones encadenadas: una fila por combinación y una columna por dimensión ---
+        if (spec.chained() && sameTable) {
+            DataFrame f = df;
+            for (FieldRef d : spec.dimensions()) {
+                if (d == null) continue;
+                f = withDim(tables, f, base, d, spec.selections(), pairs);
+                if (f == null) return new QueryResult(List.of(), List.of(), null, List.of());
+            }
+            return aggregateChain(f, applySelections(f, spec.selections()), spec, measures, effectiveTypes, displays);
+        }
+
+        // --- Dos dimensiones en una sola consulta (tabla dinámica, cuadrícula, Sankey) ---
         if (spec.dimension() != null && spec.dimension2() != null && sameTable) {
             DataFrame f = withDim(tables, df, base, spec.dimension(), spec.selections(), pairs);
             if (f != null) f = withDim(tables, f, base, spec.dimension2(), spec.selections(), pairs);
@@ -194,6 +206,65 @@ public final class QueryEngine {
         }
         List<Double> firstValues = series.isEmpty() ? List.of() : series.get(0).values();
         return new QueryResult(labels, firstValues, null, series);
+    }
+
+    /** Máximo de filas (combinaciones de dimensiones) que devuelve una tabla encadenada. */
+    static final int MAX_CHAIN_ROWS = 50_000;
+
+    /**
+     * Tabla con N dimensiones encadenadas: agrupa por la combinación de todas y agrega cada medida.
+     * {@code dimension_labels[k][fila]} trae el valor de la dimensión k; {@code labels} repite el de la primera;
+     * {@code series[m].values[fila]} es la medida m. Pasado {@link #MAX_CHAIN_ROWS} se trunca y se avisa.
+     */
+    private static QueryResult aggregateChain(DataFrame df, boolean[] keep, QuerySpec spec, List<MeasureSpec> measures,
+                                              Map<String, Map<String, String>> effectiveTypes,
+                                              Map<String, Map<String, String>> displays) {
+        List<FieldRef> dims = spec.dimensions().stream().filter(java.util.Objects::nonNull).toList();
+        int[] di = new int[dims.size()];
+        for (int k = 0; k < di.length; k++) {
+            di[k] = df.indexOf(dims.get(k).field());
+            if (di[k] < 0) return new QueryResult(List.of(), List.of(), null, List.of());
+        }
+        LinkedHashMap<String, IntBuf> groups = new LinkedHashMap<>();
+        List<String[]> keys = new ArrayList<>();
+        Map<String, Integer> order = new HashMap<>();
+        boolean truncated = false;
+        List<List<String>> rows = df.rows();
+        StringBuilder sb = new StringBuilder();
+        for (int r = 0; r < rows.size(); r++) {
+            if (!keep[r]) continue;
+            sb.setLength(0);
+            for (int k = 0; k < di.length; k++) sb.append(cell(rows.get(r), di[k])).append('\u0001');
+            String key = sb.toString();
+            IntBuf b = groups.get(key);
+            if (b == null) {
+                if (groups.size() >= MAX_CHAIN_ROWS) { truncated = true; continue; }
+                b = new IntBuf();
+                groups.put(key, b);
+                String[] vals = new String[di.length];
+                for (int k = 0; k < di.length; k++) vals[k] = cell(rows.get(r), di[k]);
+                keys.add(vals);
+            }
+            b.add(r);
+        }
+        List<int[]> groupRows = new ArrayList<>(groups.size());
+        for (IntBuf b : groups.values()) groupRows.add(b.toArray());
+        List<List<Object>> dimLabels = new ArrayList<>();
+        for (int k = 0; k < di.length; k++) {
+            List<Object> col = new ArrayList<>(keys.size());
+            for (String[] v : keys) col.add(v[k]);
+            dimLabels.add(col);
+        }
+        List<SeriesOut> series = new ArrayList<>();
+        for (MeasureSpec m : measures) {
+            List<Double> values = new ArrayList<>(groupRows.size());
+            for (int[] g : groupRows) values.add(aggregate(df, g, m, effectiveTypes));
+            series.add(new SeriesOut(seriesLabel(m, displays), values));
+        }
+        Map<String, Object> warning = truncated
+                ? Map.of("code", "truncated", "message", "La tabla tiene más de " + MAX_CHAIN_ROWS + " combinaciones; se muestran las primeras. Filtra con una selección.")
+                : null;
+        return new QueryResult(new ArrayList<>(dimLabels.get(0)), series.get(0).values(), null, series, null, null, null, warning, dimLabels);
     }
 
     /**
@@ -713,6 +784,8 @@ public final class QueryEngine {
         List<String> dims = new ArrayList<>();
         if (spec.dimension() != null && tables.containsKey(spec.dimension().table())) dims.add(spec.dimension().table());
         if (spec.dimension2() != null && tables.containsKey(spec.dimension2().table())) dims.add(spec.dimension2().table());
+        if (spec.chained()) for (FieldRef d : spec.dimensions())
+            if (d != null && tables.containsKey(d.table())) dims.add(d.table());
         Set<String> bad = new java.util.LinkedHashSet<>();
         for (String d : dims) for (MeasureSpec m : measures)
             if (tables.containsKey(m.table()) && !connected(pairs, m.table(), d)) { bad.add(m.table()); bad.add(d); }

@@ -1471,7 +1471,18 @@ export async function render(mount, ctx) {
             .then((x) => spec.measures.map((_, i) => x.values?.[i] ?? null)).catch(() => null);
           if (tokens.get(o.id) !== token) return;
         }
-        renderTable(body, p, result, totals, { onSelect, selectedValues, dimLabel: itemLabel(p.dims[0]), measureLabels: p.measures.map(itemLabel) });
+        const chainFields = r === "table" ? dimFields.map((d) => d.field) : [];
+        const chained = chainFields.length >= 2 && !!result.dimension_labels;
+        renderTable(body, p, result, totals, {
+          onSelect: chained ? null : onSelect, selectedValues, dimLabel: itemLabel(p.dims[0]), measureLabels: p.measures.map(itemLabel),
+          dimLabels: p.dims.map(itemLabel),
+          onSelectDim: chained && !st.edit ? (k, v) => toggleSelection(chainFields[k], v) : null,
+          selectedByDim: chained ? chainFields.map((f) => st.selections[f] || []) : [],
+          note: result.warning?.message || "",
+        });
+        if (chainFields.length >= 2 && !result.dimension_labels) {
+          body.querySelector(".ho-table-wrap")?.insertAdjacentHTML("afterbegin", `<div class="ho-table-note">Con consulta directa o big data la tabla solo muestra la primera dimensión.</div>`);
+        }
         return;
       }
       if (r === "treemap") { renderTreemap(body, p, result); return; }
@@ -2684,7 +2695,7 @@ export async function render(mount, ctx) {
       const role = roleLabel(def, isMeasure ? "measures" : "dims", i);
       return `
         <details class="ho-item" data-kind="${kind}" data-i="${i}">
-          <summary><span class="ho-item-grip" data-grip title="Arrastrar para reordenar">⋮⋮</span><span class="ho-item-role">${esc(role)}</span><span class="ho-item-name ${r ? "" : "err"}">${esc(itemLabel(item))}</span></summary>
+          <summary><span class="ho-item-grip" data-grip title="Arrastrar para reordenar">⋮⋮</span><span class="ho-item-role">${esc(role)}</span><span class="ho-item-name ${r ? "" : "err"}">${esc(itemLabel(item))}</span>${def.type === "table" && !isMeasure && p.dims.length > 1 ? `<span class="ho-item-mv"><button type="button" class="ho-mini" data-item-up title="Subir (columna a la izquierda)" ${i === 0 ? "disabled" : ""}>▲</button><button type="button" class="ho-mini" data-item-down title="Bajar (columna a la derecha)" ${i === p.dims.length - 1 ? "disabled" : ""}>▼</button></span>` : ""}</summary>
           <div class="ho-item-body">
             ${item.source === "master" ? `<p class="ho-p-hint">Guardada en Medidas y dimensiones${r ? "" : " · eliminada: quítela o reemplácela"}.</p>` : ""}
             ${item.source === "expr" ? `<p class="ho-p-hint">Expresión: <code>${esc(item.expression)}</code></p>` : ""}
@@ -2730,6 +2741,7 @@ export async function render(mount, ctx) {
     const altRow = (kind, item, i) => `
       <div class="ho-alt" data-alt-kind="${kind}" data-alt-i="${i}">
         <span class="ho-alt-name ${resolveItem(item) ? "" : "err"}">${esc(itemLabel(item))}</span>
+        ${def.type === "table" && kind === "dimension" && p.dims.length < def.roles.dims.max ? `<button class="ho-mini" data-alt-col title="Convertir en columna de la tabla">＋ columna</button>` : ""}
         <button class="ho-mini" data-alt-use title="Usar ahora (intercambiar con la principal)">⇄</button>
         <button class="ho-mini" data-alt-del title="Quitar alternativa">✕</button>
       </div>`;
@@ -2755,7 +2767,7 @@ export async function render(mount, ctx) {
               <div class="ho-role-sublabel">${kind === "measure" ? "Medidas alternativas" : "Dimensiones alternativas"}</div>
               ${alts.map((it, i) => altRow(kind, it, i)).join("")}
               <button class="ho-add-btn ghost" data-add-alt="${kind}">Añadir alternativa</button>
-              <p class="ho-p-hint">Quien analice la hoja podrá intercambiarlas desde el menú del objeto.</p>
+              <p class="ho-p-hint">${def.type === "table" && kind === "dimension" ? "Opcional. No son columnas: para mostrar más dimensiones a la vez use «Añadir» en Dimensiones. " : ""}Quien analice la hoja podrá intercambiarlas desde el menú del objeto.</p>
             </div>` : ""}
         </div>`;
     };
@@ -3106,6 +3118,14 @@ export async function render(mount, ctx) {
         updateObjProps(obj, () => { list.splice(i, 1); });
         rerenderPane();
       });
+      // Tabla: subir / bajar una dimensión (columna) con los botones; el orden de la lista es el de las columnas.
+      [["[data-item-up]", -1], ["[data-item-down]", 1]].forEach(([sel, step]) => d.querySelector(sel)?.addEventListener("click", (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const j = i + step;
+        if (j < 0 || j >= list.length) return;
+        updateObjProps(obj, () => { const [m] = list.splice(i, 1); list.splice(j, 0, m); });
+        rerenderPane();
+      }));
       // Reordenar arrastrando por el "grip".
       const grip = d.querySelector("[data-grip]");
       if (grip) wireItemReorder(grip, d, obj, kind);
@@ -3120,6 +3140,13 @@ export async function render(mount, ctx) {
       const mainKey = kind === "measure" ? "measures" : "dims";
       row.querySelector("[data-alt-del]")?.addEventListener("click", () => {
         updateObjProps(obj, () => { (p[altKey] || []).splice(i, 1); }, { rerender: false });
+        rerenderPane();
+      });
+      row.querySelector("[data-alt-col]")?.addEventListener("click", () => {
+        updateObjProps(obj, () => {
+          const [alt] = (p[altKey] || []).splice(i, 1);
+          if (alt && p[mainKey].length < def.roles.dims.max) p[mainKey].push(alt);
+        });
         rerenderPane();
       });
       row.querySelector("[data-alt-use]")?.addEventListener("click", () => {
@@ -3394,7 +3421,7 @@ export async function render(mount, ctx) {
         const { res } = await fetchData();
         if (!host.isConnected) return;
         host.innerHTML = "";
-        if (res.labels) renderTable(host, { ...o.props, look: { ...(o.props.look || {}), totals: false } }, res, null, { dimLabel, measureLabels });
+        if (res.labels) renderTable(host, { ...o.props, look: { ...(o.props.look || {}), totals: false } }, res, null, { dimLabel, measureLabels, dimLabels: o.props.dims.map(itemLabel) });
         else host.innerHTML = `<table class="ho-table"><tr><th>${esc(measureLabels[0] || "Valor")}</th></tr><tr><td>${esc(fmt(res.value))}</td></tr></table>`;
       } catch (e) { host.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
     };
@@ -3404,7 +3431,10 @@ export async function render(mount, ctx) {
       try {
         const { res } = await fetchData();
         const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-        const rows = res.labels
+        const dl = res.dimension_labels;
+        const rows = dl && dl.length >= 2
+          ? [[...o.props.dims.slice(0, dl.length).map(itemLabel), ...measureLabels], ...dl[0].map((_, i) => [...dl.map((c) => c[i]), ...res.series.map((s) => s.values[i])])]
+          : res.labels
           ? [[dimLabel, ...measureLabels], ...res.labels.map((l, i) => [l, ...res.series.map((s) => s.values[i])])]
           : [[measureLabels[0] || "Valor"], [res.value]];
         const csv = "\uFEFF" + rows.map((r) => r.map(q).join(";")).join("\r\n");

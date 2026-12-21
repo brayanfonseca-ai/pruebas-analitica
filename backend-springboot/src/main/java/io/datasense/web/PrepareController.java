@@ -194,7 +194,7 @@ public class PrepareController {
                 }
             });
         } catch (ScriptSqlEdit.Unsupported | IllegalArgumentException | io.datasense.engine.Expressions.ExpressionError e) { throw bad(e.getMessage()); }
-        if (a.text().equals(before)) { prep.clearSteps(appId, tableId); return Map.of("rows", rowCount(appId, tableId, false) == null ? 0 : rowCount(appId, tableId, false), "columns", cols.size(), "duration_ms", 0, "script_changed", false); }
+        if (a.text().equals(before)) { prep.clearSteps(appId, tableId); return Map.of("rows", rowCount(appId, tableId, false) == null ? 0 : rowCount(appId, tableId, false), "columns", cols.size(), "duration_ms", 0, "script_changed", false, "warnings", a.warnings()); }
         io.datasense.auth.UserRecord user = io.datasense.auth.AccessService.current(request);
         PrepareRepository.Row saved0 = prep.row(tableId).orElse(null);
         if (legacy) prep.clearSteps(appId, tableId);   // la tabla vuelve a partir de su bloque del script
@@ -218,6 +218,7 @@ public class PrepareController {
         out.put("columns", tables.listColumns(tableId).size());
         out.put("duration_ms", System.currentTimeMillis() - t0);
         out.put("script_changed", true);
+        out.put("warnings", a.warnings());
         out.put("version", saved.get("version"));
         out.put("message", body.get("message"));
         return out;

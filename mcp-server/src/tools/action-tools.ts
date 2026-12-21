@@ -117,7 +117,7 @@ export const actionTools: ContextTool[] = [
     name: "run_query",
     title: "Ejecutar query / agregacion",
     description:
-      "Ejecuta una query de agregacion sobre TODO el dataset (en el motor, sin traer filas). Sin 'dimension' -> KPI escalar en QueryResult.value; con 'dimension' -> labels + series. Cada medida es {table, field, agg} (sum|count|avg|min|max, default sum) o {expression} con una medida SQL simple o COMPUESTA (SUM(x), COUNT(DISTINCT x), COUNT(*) FILTER (WHERE …), 100.0 * a / b; la sintaxis anterior tambien sirve): el tool la valida con POST /expressions/parse y envia formula+parts. POST /api/v1/apps/{appId}/query con QuerySpec.",
+      "Ejecuta una query de agregacion sobre TODO el dataset (en el motor, sin traer filas). Sin 'dimension' -> KPI escalar en QueryResult.value; con 'dimension' -> labels + series; con 'dimensions' (2-8, tabla con dimensiones encadenadas) -> dimension_labels[k][fila] + series. Cada medida es {table, field, agg} (sum|count|avg|min|max, default sum) o {expression} con una medida SQL simple o COMPUESTA (SUM(x), COUNT(DISTINCT x), COUNT(*) FILTER (WHERE …), 100.0 * a / b; la sintaxis anterior tambien sirve): el tool la valida con POST /expressions/parse y envia formula+parts. POST /api/v1/apps/{appId}/query con QuerySpec.",
     inputShape: runQueryShape,
     handler: async (args) => {
       const measures = [];
@@ -125,6 +125,10 @@ export const actionTools: ContextTool[] = [
       const spec: Record<string, unknown> = { measures };
       if (args.dimension !== undefined) spec.dimension = args.dimension;
       if (args.dimension2 !== undefined) spec.dimension2 = args.dimension2;
+      if (args.dimensions !== undefined) {
+        spec.dimensions = args.dimensions;
+        if (spec.dimension === undefined) spec.dimension = (args.dimensions as unknown[])[0];
+      }
       if (args.chart_type !== undefined) spec.chart_type = args.chart_type;
       if (args.selections !== undefined) spec.selections = args.selections;
       return toToolText(await post(`${appPath(args.appId)}/query`, spec));
@@ -201,7 +205,7 @@ export const actionTools: ContextTool[] = [
     name: "create_sheet",
     title: "Crear hoja / dashboard",
     description:
-      "Crea una hoja (dashboard) con objetos de visualizacion. 'objects' admite tipo kpi|bar|pie|line|table|filterpane… con dimension y measure = {field,agg} | {expression:'fx'} (medida simple o COMPUESTA: Count([A]) / Count([B]) * 100, Sum(If(...)), Count(DISTINCT [x]); el tool la valida con /expressions/parse) | {source:'master', masterId}, y x,y,w,h en una rejilla de 24 columnas (sin solapes). 'dimension' es un campo o una lista (pivot, gridchart, sankey, orgchart, boxplot, distribution y mekko admiten 2; filterpane 4). Maximo de medidas por objeto (las de mas se descartan): table 5; bar, line, radar 3; kpi, combo, scatter, mekko 2; filterpane y objetos de diseno 0; el resto 1. Devuelve 201 SheetOut. POST /api/v1/apps/{appId}/sheets con {title,description,objects,props}.",
+      "Crea una hoja (dashboard) con objetos de visualizacion. 'objects' admite tipo kpi|bar|pie|line|table|filterpane… con dimension y measure = {field,agg} | {expression:'fx'} (medida simple o COMPUESTA: Count([A]) / Count([B]) * 100, Sum(If(...)), Count(DISTINCT [x]); el tool la valida con /expressions/parse) | {source:'master', masterId}, y x,y,w,h en una rejilla de 24 columnas (sin solapes). 'dimension' es un campo o una lista (pivot, gridchart, sankey, orgchart, boxplot, distribution y mekko admiten 2; filterpane 4; table hasta 8 dimensiones ENCADENADAS: cada una es una columna, en el orden de la lista). Maximo de medidas por objeto (las de mas se descartan): table 5; bar, line, radar 3; kpi, combo, scatter, mekko 2; filterpane y objetos de diseno 0; el resto 1. Devuelve 201 SheetOut. POST /api/v1/apps/{appId}/sheets con {title,description,objects,props}.",
     inputShape: createSheetShape,
     handler: async (args) => {
       const body: Record<string, unknown> = {};

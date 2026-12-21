@@ -10,6 +10,8 @@
 .pp-goto input { width: 76px; height: 26px; padding: 0 6px; border: 1px solid var(--ds-border); border-radius: 6px; background: var(--ds-surface); color: var(--ds-text); }
 .pp-ic { width: 16px; height: 16px; flex: none; }
 .pp-muted { color: var(--ds-muted); font-size: .82rem; margin: 0; }
+.pp-match { margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; font-size: .84rem; background: var(--ds-accent-soft); color: var(--ds-text); border: 1px solid var(--ds-border); }
+.pp-match.warn { border-color: #d97706; background: rgba(217, 119, 6, .1); }
 .pp-pad { padding: 12px 14px; }
 .pp-link { font-size: .78rem; font-weight: 600; color: var(--ds-accent); text-decoration: underline; }
 html[data-theme="dark"] .pp-link { color: var(--ds-a-hi); }

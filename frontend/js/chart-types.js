@@ -222,7 +222,8 @@ const DEFS = [
   },
   {
     type: "table", label: "Tabla simple", icon: "table", group: "viz", available: true, render: "table",
-    roles: { dims: { min: 1, max: 1, labels: ["Columna"] }, measures: { min: 1, max: 5, labels: ["Columna"] } },
+    // Dimensiones ENCADENADAS: cada una es una columna más de la tabla (Dimensión 1, 2, 3…). Las alternativas son aparte.
+    roles: { dims: { min: 1, max: 8, numbered: true, labels: ["Dimensión"] }, measures: { min: 1, max: 5, labels: ["Columna"] } },
     size: { w: 12, h: 6 }, axes: false, legend: false, presentation: ["totals"],
   },
 
@@ -340,6 +341,7 @@ export const getType = (type) => DEFS.find((d) => d.type === type) || null;
 export function roleLabel(def, kind, index) {
   const r = def.roles[kind];
   if (!r || !r.labels.length) return kind === "dims" ? "Dimensión" : "Medida";
+  if (r.numbered) return `${r.labels[Math.min(index, r.labels.length - 1)]} ${index + 1}`;
   return r.labels[Math.min(index, r.labels.length - 1)];
 }
 

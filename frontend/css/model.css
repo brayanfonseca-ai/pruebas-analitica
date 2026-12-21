@@ -150,3 +150,31 @@
 .xl-pick .q-modal-foot { align-items: center; }
 .xl-foot-note { margin-right: auto; font-size: 12.5px; color: var(--q-muted); }
 .xl-foot-note.bad { color: #b54848; }
+
+/* «Seleccionar datos» del libro: se ajusta a la ventana (cuerpo con scroll propio, pie siempre visible) */
+.q-modal-backdrop.xl-pick-bd { padding: 16px; box-sizing: border-box; }
+.q-modal.xl-pick { width: min(96vw, 980px); max-width: 100%; max-height: 92vh; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; }
+.xl-pick .q-modal-head, .xl-pick .q-modal-foot { flex: none; }
+.xl-pick .q-modal-foot { flex-wrap: wrap; }
+.xl-pick .q-modal-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; }
+.xl-pick .q-modal-body > * { min-width: 0; }
+.xl-pick-file { overflow-wrap: anywhere; }
+.xl-sheets { max-height: min(210px, 28vh); max-width: 100%; }
+.xl-sheets-tbl { table-layout: auto; }
+.xl-sheets-tbl input.xl-name { min-width: 110px; }
+.xl-pick-scroll { max-height: min(320px, 32vh); max-width: 100%; overflow: auto; }
+.xl-pick-tbl { width: max-content; min-width: 100%; }
+@media (max-width: 900px) {
+  .xl-sheets-bar { flex-direction: column; align-items: flex-start; }
+  .xl-sheets { max-height: none; overflow: visible; border: 0; }
+  .xl-sheets-tbl, .xl-sheets-tbl tbody { display: block; width: 100%; }
+  .xl-sheets-tbl thead { display: none; }
+  .xl-sheets-tbl tbody tr { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto; gap: 6px 10px; align-items: center; padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--q-border); border-radius: 6px; }
+  .xl-sheets-tbl td { display: block; padding: 0; border: 0; min-width: 0; }
+  .xl-sheets-tbl td:nth-child(5), .xl-sheets-tbl td:nth-child(6) { grid-column: 1 / -1; }
+  .xl-sheets-tbl td:nth-child(6)::before { content: "Fila de encabezados"; display: block; font-size: 11px; color: var(--q-muted); margin-bottom: 2px; }
+  .xl-sheets-tbl td:nth-child(5)::before { content: "Nombre de la tabla"; display: block; font-size: 11px; color: var(--q-muted); margin-bottom: 2px; }
+  .xl-sheets-tbl input.xl-name { width: 100%; min-width: 0; box-sizing: border-box; }
+  .xl-sheets-tbl input.xl-hdr { width: 100%; box-sizing: border-box; }
+  .xl-pick-controls { flex-direction: column; align-items: stretch; }
+}

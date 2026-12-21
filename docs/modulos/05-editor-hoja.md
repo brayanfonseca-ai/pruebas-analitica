@@ -24,6 +24,18 @@ El modo **edición** de la Hoja: construir el dashboard arrastrando gráficos, c
 `backend: web/SheetController.java`, `repo/SheetRepository.java`, `repo/SheetObjectNormalizer.java`.
 
 
+## Tabla simple: dimensiones encadenadas
+
+En el objeto **Tabla simple** (`type: "table"`) cada dimensión que se añade es **una columna más** (como en Qlik o Power BI), no una alternativa.
+- **Panel de propiedades**: el bloque *Dimensiones* muestra «Dimensión 1», «Dimensión 2», «Dimensión 3»… (hasta 8). «Añadir» agrega la siguiente columna; cada una se reordena con ▲/▼ (o arrastrando la manija ⋮⋮) y se quita con «Eliminar». El orden de la lista es el de las columnas.
+- **Dimensiones alternativas**: siguen en su bloque aparte y son opcionales (intercambio en vivo desde el menú del objeto). En la tabla, una alternativa tiene el botón «＋ columna» para convertirla en columna.
+- **Formato guardado**: `props.dims` es la lista de columnas y `props.altDims` las alternativas. Las hojas antiguas con una sola dimensión se ven igual que antes.
+- **Consulta**: `buildQuery` (`hoja-render.js`) envía, con 2 o más dimensiones, `dimensions: [{table, field, expr?}, …]` además de `dimension` (= la 1.ª). `QueryEngine.aggregateChain` agrupa por la combinación de todas y responde `dimension_labels[k][fila]` + `series[m].values[fila]` (una fila por combinación; más de 50 000 se truncan con `warning`). Las dimensiones de otras tablas llegan por el camino de relaciones del modelo (`withDim`).
+- **Render**: `renderChainedTable` pinta una columna por dimensión, la fila de totales y ordena por la 1.ª dimensión, luego la 2.ª… (o por la medida si el orden del objeto lo pide). En análisis, un clic en una celda de dimensión selecciona ese valor. «Ver datos» y «Descargar CSV» exportan todas las columnas.
+- **Límites**: las tablas en consulta directa (Athena) o big data no admiten todavía dimensiones encadenadas; la tabla muestra solo la 1.ª dimensión con un aviso.
+- **Normalizador**: `SheetObjectNormalizer` acepta hasta 8 dimensiones en `table` (`dimension: ['Region','Categoria','Canal']` desde el MCP).
+- **MCP**: `create_sheet`/`update_sheet` con `dimension` como lista para `table`; `run_query` con `dimensions` (2-8).
+
 ## Dimensiones calculadas
 
 Una dimensión ya no tiene que ser un campo: puede ser una **expresión por fila**.
