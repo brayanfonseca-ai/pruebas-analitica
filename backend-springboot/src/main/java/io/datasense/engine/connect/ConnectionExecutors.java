@@ -32,9 +32,11 @@ public class ConnectionExecutors {
         register(new HttpExecutor("webfile"));
         register(new HttpExecutor("rest"));
 
+        // OneDrive y SharePoint (Microsoft 365) vía Microsoft Graph: un mismo ejecutor, dos conectores.
+        register(new MsGraphExecutor("onedrive"));
+        register(new MsGraphExecutor("sharepoint"));
+
         // Conectores implementados sin credenciales/driver disponibles: error honesto.
-        stub("onedrive", "credenciales OAuth de Microsoft Graph y registro de app");
-        stub("sharepoint", "credenciales OAuth de Microsoft Graph y registro de app");
         stub("gdrive", "credenciales OAuth de Google y registro de app");
         stub("gcs", "credenciales de servicio de Google Cloud");
         stub("azureblob", "cadena de conexión/credenciales de Azure Storage");

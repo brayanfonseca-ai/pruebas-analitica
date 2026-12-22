@@ -181,7 +181,7 @@ const EXTRACTION = {
   table: z.string().optional().describe("Tabla (SQL/Athena)."),
   database: z.string().optional().describe("Base (Athena)."),
   query: z.string().optional().describe("Consulta SQL propia (reemplaza 'table')."),
-  key: z.string().optional().describe("Objeto S3 (CSV/xlsx)."),
+  key: z.string().optional().describe("Archivo de una conexion de archivos: objeto S3 (CSV/xlsx) o, en OneDrive/SharePoint (Microsoft 365), la ruta del archivo desde la raiz de la unidad (ej. Documentos/Datos/ventas.xlsx; el campo 'name' de browse_connection). Formatos: csv, tsv, txt, xlsx, xlsm, xlsb, xls."),
   mode: z.enum(["all", "partial", "sample", "big", "direct"]).optional().describe("all = todo sin limite (max 200.000 filas; en Athena usa big); partial = primeras 'limit' filas (default); sample = 'limit' filas aleatorias; big = (Athena y SQL Server, tambien via gateway) tabla completa por segmentos sin LIMIT: con preview_connection devuelve el script big data (marca #bigdata) y la carga se hace con start_big_load (load_connection lo rechaza); direct = (solo Athena) CONSULTA DIRECTA: no se descargan filas, load_connection registra solo el esquema (campos, tipos, particiones) y cada consulta (run_query, get_field_values, objetos de hoja) se ejecuta como SQL de agregacion en Athena; con preview_connection devuelve el script con la marca #directquery."),
   limit: z.number().optional().describe("Cantidad de filas para partial/sample (default 1000)."),
   tableName: z.string().optional().describe("Nombre de la tabla destino."),
@@ -233,9 +233,12 @@ export const platformTools: ContextTool[] = [
   {
     name: "browse_connection",
     title: "Explorar una conexion",
-    description: "Explora objetos de una conexion. Athena: sin 'database' lista bases; con 'database' lista tablas con columnas. JDBC: tablas/vistas. S3: archivos CSV/Excel bajo 'prefix'. POST /api/v1/connections/{connId}/browse.",
-    inputShape: { connId: id("Id de la conexion."), database: z.string().optional().describe("Base (Athena)."), prefix: z.string().optional().describe("Prefijo/carpeta (S3).") },
-    handler: async (a) => toToolText(await post(`/api/v1/connections/${E(a.connId)}/browse`, pick(a, ["database", "prefix"]))),
+    description: "Explora objetos de una conexion. Athena: sin 'database' lista bases; con 'database' lista tablas con columnas. JDBC: tablas/vistas. S3: archivos CSV/Excel bajo 'prefix'. OneDrive/SharePoint: carpetas y archivos (CSV/TSV/TXT/Excel) de la carpeta 'path' (vacia = carpeta inicial de la conexion o raiz de la unidad); devuelve {level:'folder', drive, path, parent, root, items:[{name (ruta completa = key), label, folder, type, size, modified}]}. POST /api/v1/connections/{connId}/browse.",
+    inputShape: {
+      connId: id("Id de la conexion."), database: z.string().optional().describe("Base (Athena)."), prefix: z.string().optional().describe("Prefijo/carpeta (S3)."),
+      path: z.string().optional().describe("Carpeta a listar, relativa a la raiz de la unidad (OneDrive/SharePoint)."),
+    },
+    handler: async (a) => toToolText(await post(`/api/v1/connections/${E(a.connId)}/browse`, pick(a, ["database", "prefix", "path"]))),
   },
   {
     name: "preview_connection",
@@ -404,6 +407,60 @@ export const platformTools: ContextTool[] = [
       const config = pick(a, ["gatewayId", "host", "database", "port", "authType", "domain", "username", "password", "encrypt", "trustServerCertificate"]);
       return toToolText(await post("/api/v1/connections", { name: a.name, connector: "sqlserver", space: a.space, config }));
     },
+  },
+  /* ---- OneDrive / SharePoint (Microsoft 365, Microsoft Graph) ---- */
+  {
+    name: "create_onedrive_connection",
+    title: "Crear una conexion OneDrive / SharePoint (Microsoft 365)",
+    description: "Crea una conexion a OneDrive o SharePoint con una aplicacion registrada en Microsoft Entra ID (OAuth2 client credentials; permisos de aplicacion Files.Read.All y Sites.Read.All con consentimiento de administrador). connector 'onedrive': indica de quien es el OneDrive con userPrincipalName (correo), driveId o siteUrl (basta uno; prioridad driveId > siteUrl > usuario). connector 'sharepoint': siteUrl (https://<empresa>.sharepoint.com/sites/<sitio>) y library opcional (nombre de la biblioteca; vacio = la principal). 'folder' opcional limita todo a esa carpeta. clientSecret es el VALOR del secreto de cliente; se guarda en el servidor y la API lo devuelve enmascarado. Formatos que se pueden cargar: csv, tsv, txt, xlsx, xlsm, xlsb, xls (max 100 MB por archivo). Despues: test_onedrive_connection, browse_onedrive y load_onedrive_file. Devuelve 201 con la conexion. POST /api/v1/connections con connector 'onedrive' | 'sharepoint'.",
+    inputShape: {
+      name: id("Nombre de la conexion."),
+      connector: z.enum(["onedrive", "sharepoint"]).optional().describe("onedrive (defecto) o sharepoint."),
+      tenantId: id("ID de directorio (Tenant ID, GUID o dominio .onmicrosoft.com)."),
+      clientId: id("ID de aplicacion (Client ID, GUID)."),
+      clientSecret: id("Valor del secreto de cliente (no su ID)."),
+      userPrincipalName: z.string().optional().describe("Correo (UPN) del dueño del OneDrive."),
+      driveId: z.string().optional().describe("Drive ID (b!...). Tiene prioridad sobre usuario y sitio."),
+      siteUrl: z.string().optional().describe("URL del sitio de SharePoint (https://<empresa>.sharepoint.com/sites/<sitio>)."),
+      library: z.string().optional().describe("Biblioteca de documentos del sitio (vacio = la principal)."),
+      folder: z.string().optional().describe("Carpeta inicial; si se indica, solo se explora y carga lo que cuelga de ella."),
+      space: z.string().optional().describe("Espacio."),
+    },
+    handler: async (a) => {
+      const config = pick(a, ["tenantId", "clientId", "clientSecret", "userPrincipalName", "driveId", "siteUrl", "library", "folder"]);
+      return toToolText(await post("/api/v1/connections", { name: a.name, connector: a.connector ?? "onedrive", space: a.space, config }));
+    },
+  },
+  {
+    name: "test_onedrive_connection",
+    title: "Probar una conexion OneDrive / SharePoint",
+    description: "Prueba REAL contra Microsoft Graph: pide el token, resuelve la unidad y lista la carpeta inicial. Dos formas: con 'connId' (conexion ya guardada; usa su config del servidor: POST /api/v1/connections/{connId}/browse) o con los campos de la conexion sin guardar (POST /api/v1/connections/test). Devuelve {ok, message, details?}; los errores de Entra/Graph (secreto invalido, falta consentimiento de administrador, 429 con Retry-After...) llegan como {ok:false, message} en español.",
+    inputShape: {
+      connId: z.string().optional().describe("Id de una conexion guardada. Si se indica, se ignoran los demas campos."),
+      connector: z.enum(["onedrive", "sharepoint"]).optional().describe("onedrive (defecto) o sharepoint."),
+      tenantId: z.string().optional(), clientId: z.string().optional(), clientSecret: z.string().optional(),
+      userPrincipalName: z.string().optional(), driveId: z.string().optional(), siteUrl: z.string().optional(),
+      library: z.string().optional(), folder: z.string().optional(),
+    },
+    handler: async (a) => {
+      if (a.connId) return toToolText(await post(`/api/v1/connections/${E(a.connId)}/browse`, {}));
+      const config = pick(a, ["tenantId", "clientId", "clientSecret", "userPrincipalName", "driveId", "siteUrl", "library", "folder"]);
+      return toToolText(await post("/api/v1/connections/test", { connector: a.connector ?? "onedrive", config }));
+    },
+  },
+  {
+    name: "browse_onedrive",
+    title: "Explorar carpetas y archivos de OneDrive / SharePoint",
+    description: "Lista las subcarpetas y los archivos cargables (CSV/TSV/TXT/Excel) de una carpeta de una conexion OneDrive/SharePoint. 'path' vacio = carpeta inicial de la conexion (o la raiz de la unidad). Devuelve {ok, level:'folder', drive, path, parent, root, items:[{name (ruta completa: usala como 'key' en load_onedrive_file), label, folder, type, size, modified}]}. Equivale a browse_connection con path. POST /api/v1/connections/{connId}/browse con {path}.",
+    inputShape: { connId: id("Id de la conexion OneDrive/SharePoint."), path: z.string().optional().describe("Carpeta relativa a la raiz de la unidad, ej. Documentos/Datos.") },
+    handler: async (a) => toToolText(await post(`/api/v1/connections/${E(a.connId)}/browse`, pick(a, ["path"]))),
+  },
+  {
+    name: "load_onedrive_file",
+    title: "Cargar un archivo de OneDrive / SharePoint como tabla",
+    description: "Descarga un archivo (csv, tsv, txt, xlsx, xlsm, xlsb, xls; max 100 MB) de la conexion y lo materializa como tabla del modelo de 'appId', igual que un archivo subido (primera hoja, primera fila = encabezado). 'key' es la ruta completa desde la raiz de la unidad (el 'name' de browse_onedrive). Si la tabla ya existe la reemplaza. Devuelve {ok, message, table:{id,name,rows,fields}, replaced, script}. Equivale a load_connection con key. POST /api/v1/apps/{appId}/connections/{connId}/load.",
+    inputShape: { ...appId, connId: id("Id de la conexion OneDrive/SharePoint."), key: id("Ruta del archivo, ej. Documentos/Datos/ventas.xlsx."), tableName: z.string().optional().describe("Nombre de la tabla destino (defecto: nombre del archivo sin extension).") },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/connections/${E(a.connId)}/load`, pick(a, ["key", "tableName"]))),
   },
   {
     name: "get_connection_share_targets",

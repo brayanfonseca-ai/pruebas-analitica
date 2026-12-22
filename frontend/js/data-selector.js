@@ -18,7 +18,8 @@ import { connectorTile } from "./connections.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const SQL_CONNECTORS = ["athena", "postgres", "mysql", "mariadb", "sqlserver", "oracle", "redshift", "odbc", "rds"];
-const BROWSABLE = [...SQL_CONNECTORS, "s3"];
+const M365 = ["onedrive", "sharepoint"];                 // archivos en Microsoft 365: se explora por carpetas
+const BROWSABLE = [...SQL_CONNECTORS, "s3", ...M365];
 const TYPES = [["auto", "Automático"], ["text", "Texto"], ["integer", "Entero"], ["decimal", "Decimal"], ["date", "Fecha"]];
 const TYPE_ICON = { auto: "Auto", text: "ABC", integer: "123", decimal: "1.2", date: "Fecha" };
 const TEXT_OPS = [["none", "Sin cambio"], ["trim", "Recortar espacios"], ["upper", "MAYÚSCULAS"], ["lower", "minúsculas"]];
@@ -38,8 +39,10 @@ export function openDataSelector(conn, host) {
   const TRANSFORM_UI = false;
   const isSql = SQL_CONNECTORS.includes(conn.connector);
   const canBrowse = BROWSABLE.includes(conn.connector);
-  const isS3 = conn.connector === "s3";
+  const isM365 = M365.includes(conn.connector);
+  const isS3 = conn.connector === "s3" || isM365;          // conectores de ARCHIVOS: el objeto se envía como «key»
   const st = {
+    path: "", parent: null, root: "", drive: "",           // carpeta actual (solo Microsoft 365)
     database: conn.config?.database || "", object: "", items: [], mode: isSql ? "partial" : "all", limit: 1000,
     useQuery: false, query: "", target: "",
     raw: null, nulls: {}, out: null, warnings: [], tErr: null, script: "", sql: "",
@@ -71,7 +74,7 @@ export function openDataSelector(conn, host) {
         <div class="ed-ds-conn">${connectorTile(conn.connector)}<div><strong>${esc(conn.name)}</strong>
           <em>${esc(host.label(conn.connector))}${conn.app_name ? " · " + esc(conn.app_name) : ""}</em></div></div>
         ${conn.connector === "athena" ? `<label class="ed-field"><span>Base de datos</span><select id="dsDb"><option>${esc(st.database || "Cargando…")}</option></select></label>` : ""}
-        ${isS3 ? `<label class="ed-field"><span>Prefijo (carpeta)</span><input id="dsPrefix" placeholder="carpeta/" value="${esc(conn.config?.prefix || "")}" /></label>` : ""}
+        ${isS3 && !isM365 ? `<label class="ed-field"><span>Prefijo (carpeta)</span><input id="dsPrefix" placeholder="carpeta/" value="${esc(conn.config?.prefix || "")}" /></label>` : ""}
         ${canBrowse ? `<input class="ed-ad-search" id="dsFilter" placeholder="${isS3 ? "Buscar archivo" : "Buscar tabla"}" />
           <div class="ed-ds-list" id="dsList" role="listbox" aria-label="Objetos disponibles"><p class="ed-muted">Cargando objetos…</p></div>`
           : `<p class="ed-muted">Este conector no permite explorar objetos.</p>`}
@@ -161,16 +164,20 @@ export function openDataSelector(conn, host) {
     const box = q("#dsList");
     if (!box) return;
     const f = (q("#dsFilter")?.value || "").toLowerCase();
-    const items = st.items.filter((it) => !f || it.name.toLowerCase().includes(f));
-    if (!st.items.length) { box.innerHTML = `<p class="ed-muted">No hay objetos disponibles.</p>`; return; }
+    const items = st.items.filter((it) => !f || (it.label || it.name).toLowerCase().includes(f));
+    const crumb = isM365 ? crumbHtml() : "";
+    if (!st.items.length) { box.innerHTML = crumb + `<p class="ed-muted">${isM365 ? "Esta carpeta no tiene subcarpetas ni archivos CSV/Excel." : "No hay objetos disponibles."}</p>`; bindNav(box); return; }
     // Cada fila: casilla (marca la tabla para cargarla) + nombre (clic = vista previa de esa tabla).
-    box.innerHTML = `<div class="ed-ds-pickbar"><span>${st.picked.size ? `${st.picked.size} marcada${st.picked.size === 1 ? "" : "s"}` : "Marca las que quieras cargar"}</span>
+    box.innerHTML = crumb + `<div class="ed-ds-pickbar"><span>${st.picked.size ? `${st.picked.size} marcada${st.picked.size === 1 ? "" : "s"}` : "Marca las que quieras cargar"}</span>
         <span><button type="button" class="ed-ds-link" data-pick="all">Todas las visibles</button><button type="button" class="ed-ds-link" data-pick="none">Ninguna</button></span></div>`
-      + items.slice(0, 400).map((it) => `
+      + items.slice(0, 400).map((it) => it.folder ? `
+      <div class="ed-ds-item" role="option" aria-selected="false">
+        <button type="button" class="ed-ds-item-btn ed-ds-folder" data-folder="${esc(it.name)}" title="Abrir la carpeta ${esc(it.label || it.name)}">
+        <span class="ed-ds-item-n">${esc(it.label || it.name)}</span><span class="ed-ds-item-m">Carpeta</span></button></div>` : `
       <div class="ed-ds-item ${it.name === st.object ? "active" : ""} ${st.picked.has(it.name) ? "picked" : ""}" role="option" aria-selected="${it.name === st.object}">
         <input type="checkbox" class="ed-ds-pick" data-pick-obj="${esc(it.name)}" ${st.picked.has(it.name) ? "checked" : ""} aria-label="Cargar ${esc(it.name)}">
         <button type="button" class="ed-ds-item-btn" data-obj="${esc(it.name)}" title="Ver vista previa de ${esc(it.name)}">
-        <span class="ed-ds-item-n">${esc(it.name)}</span><span class="ed-ds-item-m">${it.columns ? `${it.columns.length} campos` : esc(it.type || "")}</span></button></div>`).join("")
+        <span class="ed-ds-item-n">${esc(it.label || it.name)}</span><span class="ed-ds-item-m">${it.columns ? `${it.columns.length} campos` : esc(it.type || "")}</span></button></div>`).join("")
       + (items.length > 400 ? `<p class="ed-muted">Mostrando 400 de ${items.length}; filtra para acotar.</p>` : "") + (!items.length ? `<p class="ed-muted">Sin coincidencias.</p>` : "");
     box.querySelectorAll("[data-obj]").forEach((b) => b.addEventListener("click", () => {
       st.object = b.dataset.obj; q("#dsObject").value = st.object;
@@ -184,8 +191,29 @@ export function openDataSelector(conn, host) {
       if (cb.checked && !st.object) box.querySelector(`[data-obj="${CSS.escape(cb.dataset.pickObj)}"]`)?.click();
     }));
     box.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", () => {
-      if (b.dataset.pick === "all") items.slice(0, 400).forEach((it) => st.picked.add(it.name)); else st.picked.clear();
+      if (b.dataset.pick === "all") files.slice(0, 400).forEach((it) => st.picked.add(it.name)); else st.picked.clear();
       drawList(); updateButtons();
+    }));
+    bindNav(box);
+  }
+  /** Ruta de carpetas de Microsoft 365: los tramos por encima de la carpeta raíz de la conexión no se pueden abrir. */
+  function crumbHtml() {
+    const rootLen = (st.root || "").split("/").filter(Boolean).length;
+    const parts = (st.path || "").split("/").filter(Boolean);
+    const btn = (label, p) => `<button type="button" class="ed-ds-link" data-nav="${esc(p)}">${esc(label)}</button>`;
+    const out = [rootLen === 0 && parts.length ? btn(st.drive || "Inicio", "") : `<span>${esc(st.drive || "Inicio")}</span>`];
+    parts.forEach((seg, i) => {
+      const p = parts.slice(0, i + 1).join("/");
+      out.push(i + 1 >= rootLen && i + 1 < parts.length ? btn(seg, p) : `<span>${esc(seg)}</span>`);
+    });
+    const up = st.parent !== null && st.parent !== undefined ? `<button type="button" class="ed-ds-link" data-nav="${esc(st.parent)}" title="Subir un nivel">‹ Subir</button> ` : "";
+    return `<div class="ed-ds-crumb">${up}${out.join(" › ")}</div>`;
+  }
+  function bindNav(box) {
+    box.querySelectorAll("[data-nav],[data-folder]").forEach((b) => b.addEventListener("click", () => {
+      st.path = b.dataset.nav !== undefined ? b.dataset.nav : b.dataset.folder;
+      if (q("#dsFilter")) q("#dsFilter").value = "";
+      loadTables();
     }));
   }
   /** Tablas que se cargarán: una consulta SQL propia es una sola; si no, las marcadas (o la que se escribió a mano). */
@@ -217,8 +245,9 @@ export function openDataSelector(conn, host) {
     } catch (e) { box.innerHTML = `<p class="ed-ds-err">${esc(e.message)}</p>`; return null; }
   }
   async function loadTables() {
-    const r = await browse(conn.connector === "athena" ? { database: st.database } : isS3 ? { prefix: q("#dsPrefix")?.value.trim() || "" } : {});
+    const r = await browse(conn.connector === "athena" ? { database: st.database } : isM365 ? { path: st.path } : isS3 ? { prefix: q("#dsPrefix")?.value.trim() || "" } : {});
     if (!r) return;
+    if (isM365) { st.path = r.path || ""; st.parent = r.parent ?? null; st.root = r.root || ""; st.drive = r.drive || ""; }
     st.items = r.items || [];
     drawList();
   }

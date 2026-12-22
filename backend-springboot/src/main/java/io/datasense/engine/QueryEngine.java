@@ -373,8 +373,15 @@ public final class QueryEngine {
         if (numericAgg && !"number".equals(effectiveType(df, m, effectiveTypes)) && !Profiler.hasNumeric(df.rows(), measIdx)) {
             agg = "count";
         }
-        if ("count".equals(agg)) return rowIdx.length;
         List<List<String>> rows = df.rows();
+        if ("count".equals(agg)) {
+            // Recuento de VALORES del campo (como Count(campo) en Qlik): las celdas vacías no cuentan, igual que en
+            // Promedio. Sin campo conocido, el número de filas.
+            if (measIdx < 0) return rowIdx.length;
+            long n = 0;
+            for (int r : rowIdx) { String raw = cell(rows.get(r), measIdx); if (raw != null && !raw.isBlank()) n++; }
+            return n;
+        }
         double sum = 0, min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
         long count = 0;
         for (int r : rowIdx) {

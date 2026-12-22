@@ -150,10 +150,10 @@ public final class LoadScripts {
             sb.append("SQL ").append(sqlFor(connector, config, params)).append(";\n");
             return sb.toString();
         }
-        if ("s3".equals(connector)) {
+        if (Set.of("s3", "onedrive", "sharepoint").contains(connector)) {
             String key = AwsSupport.str(params.get("key"));
             if (key.isBlank()) key = AwsSupport.str(params.get("object"));
-            boolean xlsx = key.toLowerCase().endsWith(".xlsx");
+            boolean xlsx = key.toLowerCase().endsWith(".xlsx") || key.toLowerCase().endsWith(".xlsm");
             sb.append(head).append(fields)
               .append("\nFROM [lib://").append(connName).append("/").append(key).append("]\n")
               .append(xlsx ? "(ooxml, embedded labels)" : "(txt, utf8, embedded labels, delimiter is ',', msq)")

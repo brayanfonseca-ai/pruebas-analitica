@@ -106,6 +106,8 @@ public class GlobalConnectionController {
         List<String> missing = ConnectionController.missingFields(connector, config);
         if (!missing.isEmpty())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Faltan campos obligatorios: " + String.join(", ", missing));
+        String invalid = ConnectionController.invalidConfig(connector, config);
+        if (invalid != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid);
         String gwErr = gatewayError(req, connector, config);
         if (gwErr != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, gwErr);
         return repo.create(me(req).id(), name, connector, str(body.get("space")), str(body.get("description")), config);

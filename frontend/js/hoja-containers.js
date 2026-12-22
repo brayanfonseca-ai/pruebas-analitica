@@ -159,7 +159,8 @@ export function renderContainerBody(body, o, h) {
           });
         }
         b.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (h.edit) h.select(o.id); });
-        b.addEventListener("click", () => { if (o.props.activeTab !== i) { o.props.activeTab = i; paintBar(); paintPane(); h.save(); } });
+        // Cambiar de pestaña en vista es navegación del lector: solo en edición se guarda como pestaña inicial.
+        b.addEventListener("click", () => { if (o.props.activeTab !== i) { o.props.activeTab = i; paintBar(); paintPane(); if (h.edit) h.save(); } });
         bar.appendChild(b);
       });
     };

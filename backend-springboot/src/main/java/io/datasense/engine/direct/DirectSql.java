@@ -135,7 +135,10 @@ final class DirectSql {
         boolean known = field != null && m.columns().contains(field);
         String type = effectiveTypes == null ? null : effectiveTypes.get(field);
         if (type == null || type.isBlank()) type = known ? m.type(field) : "text";
-        if (agg.equals("count") || !known) return "CAST(COUNT(*) AS DOUBLE)";
+        if (!known) return "CAST(COUNT(*) AS DOUBLE)";
+        // Recuento de valores no vacíos del campo (como en Qlik y en el motor en memoria).
+        String nonBlank = "CAST(COUNT(NULLIF(TRIM(CAST(" + ident(field) + " AS VARCHAR)), '')) AS DOUBLE)";
+        if (agg.equals("count")) return nonBlank;
         String col = num(m, field);
         String sql = switch (agg) {
             case "avg" -> "COALESCE(AVG(" + col + "), 0)";
@@ -145,12 +148,12 @@ final class DirectSql {
         };
         // Campo de texto (p. ej. una columna string de Athena con números): se agregan sus valores numéricos, como en
         // Qlik; solo si no tiene ningún número en todo el resultado (texto puro) se cuenta.
-        return "number".equals(type) ? sql : numericOrCount(col, sql);
+        return "number".equals(type) ? sql : numericOrCount(col, sql, nonBlank);
     }
 
-    /** {@code sql} si el campo tiene algún valor numérico en la consulta; si es texto puro, el recuento de filas. */
-    static String numericOrCount(String col, String sql) {
-        return "CASE WHEN SUM(COUNT(" + col + ")) OVER () = 0 THEN CAST(COUNT(*) AS DOUBLE) ELSE " + sql + " END";
+    /** {@code sql} si el campo tiene algún valor numérico en la consulta; si es texto puro, su recuento de valores. */
+    static String numericOrCount(String col, String sql, String count) {
+        return "CASE WHEN SUM(COUNT(" + col + ")) OVER () = 0 THEN " + count + " ELSE " + sql + " END";
     }
 
     private static String composite(Meta m, MeasureSpec ms) {

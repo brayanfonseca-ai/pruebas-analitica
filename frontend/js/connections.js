@@ -20,7 +20,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
    type: text | password | number | select | checkbox
    --------------------------------------------------------------------------- */
 const F = (name, label, opts = {}) => ({ name, label, type: opts.type || "text", required: !!opts.required,
-  placeholder: opts.placeholder || "", options: opts.options || null, value: opts.value, help: opts.help, min: opts.min, max: opts.max });
+  placeholder: opts.placeholder || "", options: opts.options || null, value: opts.value, help: opts.help, min: opts.min, max: opts.max, html: opts.html });
 
 const AWS_AUTH = [
   F("authType", "Autenticación", { type: "select", options: [["default","Credenciales por defecto"],["iam","Credenciales IAM"]], value: "default" }),
@@ -31,6 +31,23 @@ const AWS_AUTH = [
 const OAUTH = [ F("authType", "Autenticación", { type: "select", options: [["oauth","OAuth 2.0"],["token","Token de acceso"]], value: "oauth" }),
   F("accessToken", "Token de acceso", { type: "password" }) ];
 
+// Microsoft 365 (OneDrive / SharePoint) vía Microsoft Graph: aplicación registrada en Microsoft Entra ID.
+const M365_GUIDE = `<details class="cn-guide"><summary>Cómo registrar la aplicación en Azure (Microsoft Entra ID)</summary>
+  <ol>
+    <li>Entra al <b>portal de Azure</b> → <b>Microsoft Entra ID</b> → <b>Registros de aplicaciones</b> → <b>Nuevo registro</b>. Ponle un nombre (por ejemplo «PROTHEO») y deja «Solo esta organización».</li>
+    <li>En la página <b>Información general</b> copia el <b>Id. de aplicación (cliente)</b> y el <b>Id. de directorio (inquilino)</b>.</li>
+    <li><b>Certificados y secretos</b> → <b>Nuevo secreto de cliente</b> → copia el <b>Valor</b> (solo se muestra una vez; no uses el «Id. de secreto»).</li>
+    <li><b>Permisos de API</b> → <b>Agregar un permiso</b> → <b>Microsoft Graph</b> → <b>Permisos de aplicación</b> → marca <b>Files.Read.All</b> y <b>Sites.Read.All</b> (con <b>Sites.Selected</b> limitas el acceso a sitios concretos).</li>
+    <li>Pulsa <b>Conceder consentimiento de administrador</b> (necesita un administrador global). Sin este paso Microsoft responde 403.</li>
+    <li>Rellena el formulario. «Probar conexión» comprueba el token, la unidad y la carpeta.</li>
+  </ol>
+  <p>PROTHEO solo lee archivos (CSV, TSV, TXT y Excel). El secreto se guarda en el servidor y la interfaz nunca lo vuelve a mostrar (aparece enmascarado).</p></details>`;
+const M365_APP = [
+  F("tenantId", "ID de directorio (Tenant ID)", { required: true, placeholder: "00000000-0000-0000-0000-000000000000", help: "También sirve el dominio, por ejemplo empresa.onmicrosoft.com." }),
+  F("clientId", "ID de aplicación (Client ID)", { required: true, placeholder: "00000000-0000-0000-0000-000000000000" }),
+  F("clientSecret", "Secreto de cliente (Client Secret)", { type: "password", required: true, help: "El valor del secreto, no su ID." }),
+];
+
 export const CONNECTORS = {
   "Almacenamiento en la nube": [
     { id: "s3", name: "Amazon S3", icon: "s3", fields: [
@@ -39,12 +56,19 @@ export const CONNECTORS = {
       F("prefix", "Prefijo / carpeta", { placeholder: "datos/ventas/" }), ...AWS_AUTH,
     ]},
     { id: "onedrive", name: "Microsoft OneDrive", icon: "cloud", fields: [
-      F("driveId", "Drive / Usuario", { placeholder: "me/drive o drive-id" }),
-      F("folder", "Carpeta", { placeholder: "/Documentos/Datos" }), ...OAUTH,
+      F("guide", "", { type: "note", html: M365_GUIDE }),
+      ...M365_APP,
+      F("userPrincipalName", "Usuario (OneDrive personal de la organización)", { placeholder: "ana@empresa.com", help: "Correo del dueño del OneDrive. Alternativa: Drive ID o URL de un sitio de SharePoint (basta uno de los tres)." }),
+      F("driveId", "Drive ID (opcional)", { placeholder: "b!AbC…", help: "Si lo indicas, tiene prioridad sobre el usuario." }),
+      F("siteUrl", "URL del sitio de SharePoint (opcional)", { placeholder: "https://empresa.sharepoint.com/sites/datos" }),
+      F("folder", "Carpeta inicial", { placeholder: "Documentos/Datos", help: "Opcional. Si la indicas, solo se podrá explorar y cargar lo que cuelga de ella." }),
     ]},
     { id: "sharepoint", name: "Microsoft SharePoint", icon: "cloud", fields: [
-      F("siteUrl", "URL del sitio", { required: true, placeholder: "https://org.sharepoint.com/sites/datos" }),
-      F("library", "Biblioteca de documentos", { placeholder: "Documentos compartidos" }), ...OAUTH,
+      F("guide", "", { type: "note", html: M365_GUIDE }),
+      ...M365_APP,
+      F("siteUrl", "URL del sitio", { required: true, placeholder: "https://empresa.sharepoint.com/sites/datos" }),
+      F("library", "Biblioteca de documentos", { placeholder: "Documents", help: "Vacío = la biblioteca principal del sitio." }),
+      F("folder", "Carpeta inicial", { placeholder: "General/Datos", help: "Opcional. Si la indicas, solo se podrá explorar y cargar lo que cuelga de ella." }),
     ]},
     { id: "gdrive", name: "Google Drive", icon: "cloud", fields: [
       F("folderId", "ID de carpeta", { placeholder: "1AbC…" }), ...OAUTH,
@@ -174,7 +198,7 @@ export const connectorById = (id) => allConnectors().find((c) => c.id === id) ||
    El resto guarda la configuración, pero al probar/cargar responde con un aviso honesto
    («Vista previa»): no finge conectarse.
    --------------------------------------------------------------------------- */
-export const READY = new Set(["s3", "athena", "postgres", "mysql", "mariadb", "sqlserver", "oracle", "redshift", "webfile", "rest"]);
+export const READY = new Set(["s3", "athena", "postgres", "mysql", "mariadb", "sqlserver", "oracle", "redshift", "webfile", "rest", "onedrive", "sharepoint"]);
 export const isReady = (id) => READY.has(id);
 
 export const PROVIDERS = [
@@ -274,6 +298,7 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
         <select id="${id}" data-field="${f.name}">${f.options.map(([v, l]) => `<option value="${esc(v)}" ${String(val) === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
         ${f.help ? `<small class="cn-help">${esc(f.help)}</small>` : ""}</label>`;
     }
+    if (f.type === "note") return `<div class="cn-wide">${f.html}</div>`;
     if (f.type === "gateway") {
       // Las opciones se cargan al abrir el formulario (GET /gateways).
       return `<label class="ed-field cn-wide"><span>${esc(f.label)}</span>
@@ -334,6 +359,15 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
     const empty = (v) => String(v ?? "").trim() === "";
     const missing = current.fields.find((f) => f.required && f.type !== "checkbox" && empty(config[f.name]));
     if (missing) return bad(missing.name, `Falta «${missing.label}».`);
+    if (current.id === "onedrive" && empty(config.userPrincipalName) && empty(config.driveId) && empty(config.siteUrl))
+      return bad("userPrincipalName", "Indica de quién es el OneDrive: el correo del usuario, un Drive ID o la URL de un sitio de SharePoint.");
+    if (current.id === "onedrive" || current.id === "sharepoint") {
+      const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!/^[A-Za-z0-9][A-Za-z0-9.-]{1,253}$/.test(config.tenantId)) return bad("tenantId", "El Tenant ID debe ser un GUID (o un dominio como empresa.onmicrosoft.com).");
+      if (!guid.test(config.clientId)) return bad("clientId", "El Client ID debe ser un GUID como 00000000-0000-0000-0000-000000000000.");
+      if (!empty(config.siteUrl) && !/^https:\/\/[A-Za-z0-9-]+\.sharepoint\.com(\/.*)?$/.test(config.siteUrl.trim()))
+        return bad("siteUrl", "La URL del sitio debe ser https://<empresa>.sharepoint.com/sites/<sitio>.");
+    }
     if (current.id === "sqlserver") {
       const host = String(config.host);
       if (/\s/.test(host) || /[/]|:\/\//.test(host)) return bad("host", "El servidor debe ser un nombre o una IP, sin espacios, «http://» ni barras. Ejemplos: 10.0.0.5, SERVIDOR\\INSTANCIA, servidor,1435.");
@@ -398,6 +432,10 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
       const config = collect(m);
       const problem = validate(m, config);
       if (problem) { setStatus(problem, false); return; }
+      if (editing && (current.id === "onedrive" || current.id === "sharepoint") && config.clientSecret === "••••••") {
+        setStatus("El secreto guardado está oculto. Para probarlo, guarda los cambios y usa el botón «Probar» de la tarjeta, o escribe el secreto otra vez.", false);
+        return;
+      }
       const viaGw = current.id === "sqlserver" && config.gatewayId;
       testBtn.disabled = createBtn.disabled = true;
       setStatus(viaGw ? "Probando a través del gateway… (puede tardar hasta 30 s)" : "Probando… (puede tardar hasta 15 s)", true);

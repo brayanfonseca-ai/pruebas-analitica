@@ -48,15 +48,18 @@ public class ConnectionController {
     private final TableStore store;
 
     // Campos requeridos por conector (según la documentación de Qlik).
-    private static final Map<String, List<String>> REQUIRED = Map.of(
-            "athena", List.of("awsRegion", "dataSource", "database", "workgroup"),
-            "s3", List.of("bucket", "awsRegion"),
-            "redshift", List.of("host", "port", "database"),
-            "postgres", List.of("host", "port", "database"),
-            "mysql", List.of("host", "port", "database"),
-            "sqlserver", List.of("host", "database"), // puerto opcional: 1433 por defecto o el de la instancia nombrada
-            "odbc", List.of("dsn"),
-            "rest", List.of("url")
+    private static final Map<String, List<String>> REQUIRED = Map.ofEntries(
+            Map.entry("athena", List.of("awsRegion", "dataSource", "database", "workgroup")),
+            Map.entry("s3", List.of("bucket", "awsRegion")),
+            Map.entry("redshift", List.of("host", "port", "database")),
+            Map.entry("postgres", List.of("host", "port", "database")),
+            Map.entry("mysql", List.of("host", "port", "database")),
+            Map.entry("sqlserver", List.of("host", "database")), // puerto opcional: 1433 por defecto o el de la instancia nombrada
+            Map.entry("odbc", List.of("dsn")),
+            Map.entry("rest", List.of("url")),
+            // Microsoft 365 (Graph): la unidad (usuario, Drive ID o sitio) se valida en MsGraphClient.Conn.from.
+            Map.entry("onedrive", List.of("tenantId", "clientId", "clientSecret")),
+            Map.entry("sharepoint", List.of("tenantId", "clientId", "clientSecret"))
     );
 
     public ConnectionController(AppRepository apps, ConnectionRepository repo,
@@ -97,6 +100,8 @@ public class ConnectionController {
         List<String> missing = missingFields(connector, config);
         if (!missing.isEmpty())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Faltan campos obligatorios: " + String.join(", ", missing));
+        String invalid = invalidConfig(connector, config);
+        if (invalid != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid);
         String gid = str(config.get("gatewayId")).trim();
         if (!gid.isBlank()) {
             try { gatewayService.requireOwned(AccessService.current(req).id(), gid); }
@@ -307,6 +312,13 @@ public class ConnectionController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo el dueño de la conexión puede eliminarla.");
         repo.delete(connId);
         return ResponseEntity.noContent().build();
+    }
+
+    /** Validación de formato propia de cada conector al crear (hoy Microsoft 365). {@code null} si es válida. */
+    static String invalidConfig(String connector, Map<String, Object> config) {
+        if ("onedrive".equals(connector) || "sharepoint".equals(connector))
+            return io.datasense.engine.connect.MsGraphExecutor.validate(connector, config);
+        return null;
     }
 
     static List<String> missingFields(String connector, Map<String, Object> config) {

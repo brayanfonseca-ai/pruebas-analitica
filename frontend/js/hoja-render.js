@@ -119,6 +119,24 @@ function shape(result) {
   return { labels, series };
 }
 
+/**
+ * Índice de color estable de un valor de dimensión: la primera vez que se ve un campo, sus valores reciben índices en
+ * orden alfabético; los valores nuevos toman el siguiente libre. Así un valor mantiene su color al filtrar u ordenar,
+ * y dos gráficos con la misma dimensión usan los mismos colores.
+ */
+const VALUE_COLORS = new Map();
+function valueColorIndex(key, allLabels, value) {
+  let m = VALUE_COLORS.get(key);
+  if (!m) {
+    m = new Map();
+    [...allLabels].map(String).sort((a, b) => a.localeCompare(b, "es", { numeric: true })).forEach((l) => { if (!m.has(l)) m.set(l, m.size); });
+    VALUE_COLORS.set(key, m);
+  }
+  const k = String(value);
+  if (!m.has(k)) m.set(k, m.size);
+  return m.get(k);
+}
+
 export function applySortLimit(result, props) {
   const { labels, series } = shape(result);
   let idx = labels.map((_, i) => i);
@@ -134,15 +152,15 @@ export function applySortLimit(result, props) {
     }
   } else if (by === "measure") {
     idx.sort((a, b) => sign * ((series[0].values[a] ?? 0) - (series[0].values[b] ?? 0)));
-  } else if (by === "auto" && props._autoSortMeasure) {
-    idx.sort((a, b) => (series[0].values[b] ?? 0) - (series[0].values[a] ?? 0));
   } else if ((!by || by === "auto") && labels.length > 1) {
     // Sin orden elegido, como en Qlik: una dimensión de fechas (AAAA-MM-DD…) o de números va en orden ascendente
-    // (antes quedaba en el orden de carga y la línea de tiempo saltaba de un mes a otro).
+    // (antes quedaba en el orden de carga y la línea de tiempo saltaba de un mes a otro). En barras y tarta, una
+    // dimensión de texto va por la medida de mayor a menor (_autoSortMeasure).
     const iso = labels.every((l) => l == null || /^\d{4}-\d{2}(-\d{2})?/.test(String(l)));
     const num = !iso && labels.every((l) => l == null || (String(l).trim() !== "" && Number.isFinite(Number(l))));
     if (iso) idx.sort((a, b) => String(labels[a] ?? "").localeCompare(String(labels[b] ?? "")));
     else if (num) idx.sort((a, b) => Number(labels[a]) - Number(labels[b]));
+    else if (props._autoSortMeasure && series.length) idx.sort((a, b) => (series[0].values[b] ?? 0) - (series[0].values[a] ?? 0));
   }
   const limit = Number(props.addons?.limit) || 0;
   if (limit > 0) idx = idx.slice(0, limit);
@@ -255,7 +273,9 @@ function shapesPlugin(addons, horizontal) {
    Gráficos Chart.js
    -------------------------------------------------------------------------- */
 export function renderChart(host, def, props, rawResult, { onSelect, selectedValues = [] } = {}) {
-  const data = applySortLimit(rawResult, props);
+  // Barras y tarta sin orden elegido: por la medida, de mayor a menor (como en Qlik).
+  const autoMeasure = (def.type === "bar" || def.type === "pie") && (!props.sort?.by || props.sort.by === "auto");
+  const data = applySortLimit(rawResult, autoMeasure ? { ...props, _autoSortMeasure: true } : props);
   const look = props.look || {};
   const canvas = document.createElement("canvas");
   host.innerHTML = "";
@@ -267,6 +287,9 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
   const horizontal = look.orientation === "horizontal" && def.type !== "pie";
   const pal = paletteOf(look.palette);
   const dimColor = (i) => pal[i % pal.length];
+  // Color por VALOR de la dimensión (como en Qlik): cada valor conserva su color al seleccionar u ordenar.
+  const colorKey = props.dims?.[0] ? `${props.dims[0].table || ""}|${props.dims[0].field || props.dims[0].masterId || ""}` : "";
+  const valColor = (i) => pal[valueColorIndex(colorKey, rawResult.labels || [], data.labels[i]) % pal.length];
   const fs = { small: 10, normal: 11, large: 13 }[look.fontSize] || 11;   // «Tamaño de letra»
   // Estilos de texto (Aspecto → Estilos): cada uno sobrescribe el tamaño general si está definido.
   const ff = look.fontFamily && look.fontFamily !== "auto" ? look.fontFamily : undefined;
@@ -296,7 +319,8 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
       const base = dimColor(si);
       return {
         label: s.label, data: s.values,
-        backgroundColor: withAlpha(base, 0.2), borderColor: base, borderWidth: 2, pointBackgroundColor: base,
+        backgroundColor: withAlpha(base, 0.2), borderColor: base, borderWidth: 2,
+        pointBackgroundColor: data.labels.map((_, i) => withAlpha(base, dim(i))), pointRadius: 4, pointHoverRadius: 6,
       };
     });
   } else if (def.type === "mekko") {
@@ -309,7 +333,7 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
     datasets = [{
       data: data.series[0].values,
       // Por defecto, por dimensión (como en Qlik); «Un solo color» (byDimension === false) pinta todos los sectores igual.
-      backgroundColor: data.labels.map((_, i) => withAlpha(look.byDimension === false ? themeColor(look.color) : dimColor(i), dim(i))),
+      backgroundColor: data.labels.map((_, i) => withAlpha(look.byDimension === false ? themeColor(look.color) : valColor(i), dim(i))),
       borderColor: "#fff",
       borderWidth: 1,
     }];
@@ -346,14 +370,17 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
         data: values,
         backgroundColor: isLine
           ? withAlpha(base, look.lineStyle === "area" ? 0.25 : 1)
-          : data.labels.map((_, i) => withAlpha(look.byDimension && data.series.length === 1 ? dimColor(i) : base, dim(i))),
+          : data.labels.map((_, i) => withAlpha(look.byDimension && data.series.length === 1 ? valColor(i) : base, dim(i))),
         borderColor: base,
         borderWidth: isLine ? 2 : 0,
         fill: isLine && look.lineStyle === "area",
-        pointRadius: isLine ? (look.points ? 3 : 0) : undefined,
+        // Con un solo valor (p. ej. una fecha seleccionada) no hay línea que trazar: se dibuja el punto.
+        pointRadius: isLine ? (look.points || data.labels.length === 1 ? 3 : 0) : undefined,
         pointHoverRadius: isLine ? 4 : undefined,
         spanGaps: isLine && look.missing === "connect",
         tension: 0.3,
+        // Suavizado monótono: la curva no baja del mínimo ni sube del máximo reales entre dos puntos.
+        cubicInterpolationMode: isLine ? "monotone" : undefined,
         borderRadius: isLine ? 0 : 3,
         maxBarThickness: isLine ? undefined : 48,
       };
@@ -373,7 +400,14 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
     return _finishChart(canvas, { type: "radar", data: { labels: viewLabels, datasets },
       options: { responsive: true, maintainAspectRatio: false,
         plugins: { legend: { display: showLegend, labels: { boxWidth: 10, font: fnt(legFs), color: tx.leg } } },
-        scales: { r: { ticks: { font: fnt(axFs - 1), color: tx.ax }, pointLabels: { font: fnt(axFs), color: tx.ax } } } } });
+        // Eje radial desde 0 (como en Qlik): si no, una serie pequeña se ve diminuta junto a otra grande.
+        scales: { r: { beginAtZero: true, ticks: { font: fnt(axFs - 1), color: tx.ax, backdropColor: "rgba(255,255,255,.75)", callback: (v) => fmtShort(v, mF(0)) }, pointLabels: { font: fnt(axFs), color: tx.ax } } },
+        // Clic en un vértice: selecciona ese valor de la dimensión (selección asociativa).
+        onClick: (evt, elements) => {
+          if (!onSelect || !elements.length) return;
+          const v = data.labels[elements[0].index];
+          setTimeout(() => onSelect(v), 0);
+        } } });
   }
   // Rango del eje de valores (Eje Y → Rango): mínimo y máximo personalizados.
   const valueRange = {};
@@ -420,7 +454,8 @@ export function renderChart(host, def, props, rawResult, { onSelect, selectedVal
       cutout: def.type === "pie" && look.donut ? "55%" : undefined,
       scales: axisScales,
       plugins: {
-        legend: { display: !!showLegend, position: ["bottom", "right", "left", "top"].includes(look.legendPos) ? look.legendPos : "top", labels: { boxWidth: 10, font: fnt(legFs), color: tx.leg } },
+        // La leyenda sigue el orden de las medidas del panel (en el combinado, `order` invertía barra y línea).
+        legend: { display: !!showLegend, position: ["bottom", "right", "left", "top"].includes(look.legendPos) ? look.legendPos : "top", labels: { boxWidth: 10, font: fnt(legFs), color: tx.leg, sort: (a, b) => a.datasetIndex - b.datasetIndex } },
         tooltip: {
           enabled: look.tooltip !== false,
           ...(def.type === "line" || def.type === "combo" ? { mode: "index", intersect: false } : {}),
@@ -650,7 +685,7 @@ export function renderTable(host, props, result, totals, { onSelect, selectedVal
   if (!result.dimension_labels && !(props.dims || []).length && (result.values || []).length) {
     const heads = result.values.map((_, i) => measureLabels[i] || props.measures[i]?.label || `Medida ${i + 1}`);
     const fm = result.values.map((_, i) => props.measures[i]?.fmt);
-    const c1 = (v, f) => (typeof v === "number" && (!f || f === "auto") && Math.abs(v) >= 100 ? NF_INT.format(v) : fmtAs(v, f));
+    const c1 = (v, f) => (typeof v === "number" && (!f || f === "auto") && Math.abs(v) >= 100 && Number.isInteger(v) ? NF_INT.format(v) : fmtAs(v, f));
     host.innerHTML = `
       <div class="ho-table-wrap">
         <table class="ho-table"><thead><tr>${heads.map((h) => `<th class="num">${esc(h)}</th>`).join("")}</tr></thead>
@@ -663,7 +698,7 @@ export function renderTable(host, props, result, totals, { onSelect, selectedVal
   const heads = data.series.map((s, i) => measureLabels[i] || props.measures[i]?.label || s.label || `Medida ${i + 1}`);
   const mFmt = data.series.map((_, i) => props.measures[i]?.fmt); // formato por medida
   // Automático: enteros sin decimales a partir de 100; los demás con 2 como máximo.
-  const cell = (v, f) => (typeof v === "number" && (!f || f === "auto") && Math.abs(v) >= 100 ? NF_INT.format(v) : fmtAs(v, f));
+  const cell = (v, f) => (typeof v === "number" && (!f || f === "auto") && Math.abs(v) >= 100 && Number.isInteger(v) ? NF_INT.format(v) : fmtAs(v, f));
   const showTotals = props.look?.totals !== false && totals;
   host.innerHTML = `
     <div class="ho-table-wrap">
@@ -674,7 +709,7 @@ export function renderTable(host, props, result, totals, { onSelect, selectedVal
           ${data.labels.map((l, i) => `
             <tr data-i="${i}" class="${selectedValues.includes(l) ? "sel" : ""}">
               <td>${esc(fmtDim(l, props.dims?.[0]?.fmt))}</td>
-              ${data.series.map((s, mi) => `<td class="num">${esc(cell(s.values[i], mFmt[mi]))}</td>`).join("")}
+              ${data.series.map((s, mi) => `<td class="num" data-v="${esc(s.values[i] ?? "")}">${esc(cell(s.values[i], mFmt[mi]))}</td>`).join("")}
             </tr>`).join("")}
         </tbody>
       </table>
@@ -683,6 +718,7 @@ export function renderTable(host, props, result, totals, { onSelect, selectedVal
     host.querySelectorAll("tbody tr[data-i]").forEach((tr) =>
       tr.addEventListener("click", () => onSelect(data.labels[Number(tr.dataset.i)])));
   }
+  wireHeaderSort(host);
   return null;
 }
 
@@ -708,7 +744,8 @@ function renderChainedTable(host, props, result, totals, { dimLabels, measureLab
 
   const heads = series.map((s, i) => measureLabels[i] || props.measures[i]?.label || s.label || `Medida ${i + 1}`);
   const mFmt = series.map((_, i) => props.measures[i]?.fmt);
-  const cell = (v, f) => (typeof v === "number" && (!f || f === "auto") && Math.abs(v) >= 100 ? NF_INT.format(v) : fmtAs(v, f));
+  // Enteros grandes con separador de miles; un promedio con decimales los conserva (antes 114,70 se veía «115»).
+  const cell = (v, f) => (typeof v === "number" && (!f || f === "auto") && Math.abs(v) >= 100 && Number.isInteger(v) ? NF_INT.format(v) : fmtAs(v, f));
   const showTotals = props.look?.totals !== false && totals && series.length > 0; // sin medidas no hay fila de totales
   const dimHeads = cols.map((_, k) => dimLabels[k] || props.dims[k]?.label || `Dimensión ${k + 1}`);
   const clickable = !!onSelectDim;
@@ -722,7 +759,7 @@ function renderChainedTable(host, props, result, totals, { dimLabels, measureLab
           ${idx.map((i) => `
             <tr>
               ${cols.map((c, k) => `<td data-dk="${k}" data-i="${i}" class="${clickable ? "ho-pick" : ""} ${(selectedByDim[k] || []).includes(c[i]) ? "sel" : ""}">${esc(fmtDim(c[i], props.dims?.[k]?.fmt))}</td>`).join("")}
-              ${series.map((s, mi) => `<td class="num">${esc(cell(s.values[i], mFmt[mi]))}</td>`).join("")}
+              ${series.map((s, mi) => `<td class="num" data-v="${esc(s.values[i] ?? "")}">${esc(cell(s.values[i], mFmt[mi]))}</td>`).join("")}
             </tr>`).join("")}
         </tbody>
       </table>
@@ -731,7 +768,35 @@ function renderChainedTable(host, props, result, totals, { dimLabels, measureLab
     host.querySelectorAll("td[data-dk]").forEach((td) =>
       td.addEventListener("click", () => { const k = Number(td.dataset.dk); onSelectDim(k, cols[k][Number(td.dataset.i)]); }));
   }
+  wireHeaderSort(host);
   return null;
+}
+
+/**
+ * Orden por columna al hacer clic en el encabezado (como en Qlik): 1.º clic descendente en medidas y ascendente en
+ * dimensiones, 2.º clic al revés. Ordena las filas ya dibujadas; la fila de totales queda arriba.
+ */
+function wireHeaderSort(host) {
+  const table = host.querySelector("table.ho-table");
+  if (!table) return;
+  const ths = [...table.querySelectorAll("thead th")];
+  ths.forEach((th, ci) => {
+    th.classList.add("ho-sortable");
+    th.title = "Ordenar por esta columna";
+    th.addEventListener("click", () => {
+      const num = th.classList.contains("num");
+      const prev = th.dataset.dir;
+      const dir = prev ? (prev === "asc" ? "desc" : "asc") : num ? "desc" : "asc";
+      ths.forEach((t) => { delete t.dataset.dir; t.classList.remove("asc", "desc"); });
+      th.dataset.dir = dir; th.classList.add(dir);
+      const body = table.querySelector("tbody");
+      const rows = [...body.querySelectorAll("tr")].filter((r) => !r.classList.contains("ho-total"));
+      const key = (r) => { const td = r.children[ci]; if (!td) return ""; if (num) { const v = Number(td.dataset.v ?? String(td.textContent).replace(/\./g, "").replace(",", ".")); return Number.isFinite(v) ? v : -Infinity; } return td.textContent; };
+      const sgn = dir === "asc" ? 1 : -1;
+      rows.sort((a, b) => { const x = key(a), y = key(b); return sgn * (num ? x - y : String(x).localeCompare(String(y), "es", { numeric: true })); });
+      rows.forEach((r) => body.appendChild(r));
+    });
+  });
 }
 
 /* --------------------------------------------------------------------------
@@ -779,6 +844,15 @@ export function renderFilterPane(host, lists, { onToggle, interactive, onSearch 
       });
     });
     search.addEventListener("mousedown", (e) => e.stopPropagation());
+    // Enter: selecciona los valores que coinciden con la búsqueda (como en Qlik).
+    search.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || !interactive) return;
+      e.preventDefault();
+      const q = search.value.trim().toLowerCase();
+      if (!q) return;
+      const hits = l.values.filter((v) => v.state !== "selected" && String(fmt(v.value)).toLowerCase().includes(q));
+      hits.forEach((v) => onToggle(l.field, v.value));
+    });
     // En modo compacto, el encabezado despliega/oculta la lista (como en Qlik con poco ancho).
     listEl.querySelector(".ho-fp-head").addEventListener("click", (e) => {
       if (!root.classList.contains("compact") || e.target.closest(".ho-fp-search")) return;
@@ -875,8 +949,24 @@ function squarify(areas, x, y, w, h) {
   return out;
 }
 
+/**
+ * Selección asociativa en los gráficos HTML/SVG: cada elemento con `data-selv` selecciona ese valor al hacer clic
+ * (como en Qlik) y, si hay valores seleccionados en ese campo, los demás se atenúan.
+ */
+function wireSel(host, selector, { onSelect, selectedValues = [] } = {}) {
+  const sel = (selectedValues || []).map(String);
+  host.querySelectorAll(selector).forEach((el) => {
+    const v = el.dataset.selv;
+    if (v == null) return;
+    if (sel.length && !sel.includes(v)) el.classList.add("ho-sel-off");
+    if (!onSelect) return;
+    el.classList.add("ho-sel-on");
+    el.addEventListener("click", (e) => { e.stopPropagation(); onSelect(v); });
+  });
+}
+
 /* --- Treemap / bloques --- */
-export function renderTreemap(host, props, result) {
+export function renderTreemap(host, props, result, opts = {}) {
   const d = applySortLimit(result, props);
   const vals = d.series[0].values.map((v) => Math.max(0, Number(v) || 0));
   const total = vals.reduce((a, b) => a + b, 0) || 1;
@@ -894,36 +984,56 @@ export function renderTreemap(host, props, result) {
   box.innerHTML = items.map((it, k) => {
     const pct = (it.v / total) * 100, r = rects[k];
     const small = r.w < 9 || r.h < 9;
-    return `<div class="ho-tm-cell" style="position:absolute;left:${r.x}%;top:${r.y}%;width:${r.w}%;height:${r.h}%;box-sizing:border-box;border:1px solid rgba(255,255,255,.65);background:${col(it.i)}" title="${esc(it.l)}: ${esc(show(it.v))} (${pctTxt(pct)})">
+    return `<div class="ho-tm-cell" data-selv="${esc(it.l)}" style="position:absolute;left:${r.x}%;top:${r.y}%;width:${r.w}%;height:${r.h}%;box-sizing:border-box;border:1px solid rgba(255,255,255,.65);background:${col(it.i)}" title="${esc(it.l)}: ${esc(show(it.v))} (${pctTxt(pct)})">
       ${small ? "" : `<span>${esc(it.l)}</span><small>${props.look?.valueLabels !== false ? `${esc(show(it.v))} · ${pctTxt(pct)}` : pctTxt(pct)}</small>`}</div>`;
   }).join("");
+  wireSel(box, ".ho-tm-cell", opts);
   return null;
 }
 
 /* --- Heatmap / cuadrícula (2 dimensiones + 1 medida) --- */
-export function renderHeatmap(host, matrix) {
+export function renderHeatmap(host, matrix, opts = {}) {
   // matrix: {xs, ys, grid: {`y|x`: value}, max}
   const { xs, ys, grid, max } = matrix;
   // Aspecto → Color del objeto: la intensidad de cada celda es ese color con más o menos opacidad (antes, verde fijo).
   const base = matrix.color ? themeColor(matrix.color) : "#0a8f3c";
-  host.innerHTML = `<div class="ho-heatmap"><table><thead><tr><th></th>${xs.map((x) => `<th>${esc(x)}</th>`).join("")}</tr></thead>
-    <tbody>${ys.map((y) => `<tr><th>${esc(y)}</th>${xs.map((x) => {
+  // Escala de color entre el mínimo y el máximo (como en Qlik): con valores parecidos, desde 0 todo salía del mismo tono.
+  const vals = Object.values(grid).filter((v) => v != null).map(Number);
+  const min = vals.length ? Math.min(...vals) : 0;
+  const span = (max - min) || 1;
+  const selX = (opts.selectedX || []).map(String), selY = (opts.selectedY || []).map(String);
+  const off = (x, y) => (selX.length && !selX.includes(x)) || (selY.length && !selY.includes(y));
+  host.innerHTML = `<div class="ho-heatmap"><table><thead><tr><th></th>${xs.map((x) => `<th class="ho-hm-x" data-selv="${esc(x)}">${esc(x)}</th>`).join("")}</tr></thead>
+    <tbody>${ys.map((y) => `<tr><th class="ho-hm-y" data-selv="${esc(y)}">${esc(y)}</th>${xs.map((x) => {
       const v = grid[`${y}|${x}`];
-      const a = v == null ? 0 : 0.15 + 0.85 * (v / (max || 1));
-      return `<td style="background:${v == null ? "transparent" : withAlpha(base, a)}" title="${esc(y)} · ${esc(x)}: ${fmt(v)}">${v == null ? "" : fmt(v)}</td>`;
+      const t = v == null ? 0 : (v - min) / span;
+      const a = v == null ? 0 : 0.12 + 0.88 * t;
+      const ink = t > 0.55 ? "#fff" : "inherit";   // texto legible sobre el color intenso
+      return `<td class="ho-hm-c" data-x="${esc(x)}" data-y="${esc(y)}" style="background:${v == null ? "transparent" : withAlpha(base, a)};color:${ink};${off(x, y) ? "opacity:.35;" : ""}" title="${esc(y)} · ${esc(x)}: ${fmt(v)}">${v == null ? "" : fmt(v)}</td>`;
     }).join("")}</tr>`).join("")}</tbody></table></div>`;
+  wireSel(host, ".ho-hm-x", { onSelect: opts.onSelectX, selectedValues: opts.selectedX });
+  wireSel(host, ".ho-hm-y", { onSelect: opts.onSelectY, selectedValues: opts.selectedY });
+  // Clic en una celda: selecciona su valor en las dos dimensiones.
+  if (opts.onSelectX && opts.onSelectY) host.querySelectorAll(".ho-hm-c").forEach((td) => {
+    td.classList.add("ho-sel-on");
+    td.addEventListener("click", () => { opts.onSelectX(td.dataset.x); opts.onSelectY(td.dataset.y); });
+  });
   return null;
 }
 
 /* --- Funnel / embudo --- */
-export function renderFunnel(host, props, result) {
-  const d = applySortLimit(result, props);
+/** Props con orden automático por la medida (mayor primero) cuando el objeto no tiene un orden elegido (como en Qlik). */
+const autoByMeasure = (props) => (!props.sort?.by || props.sort.by === "auto" ? { ...props, _autoSortMeasure: true } : props);
+
+export function renderFunnel(host, props, result, opts = {}) {
+  const d = applySortLimit(result, autoByMeasure(props));
   const vals = d.series[0].values.map((v) => Number(v) || 0);
   const max = Math.max(...vals, 1);
   const col = _cOf(props);
   host.innerHTML = `<div class="ho-funnel">${d.labels.map((l, i) => `
-    <div class="ho-funnel-row"><span class="ho-funnel-label">${esc(l)}</span>
+    <div class="ho-funnel-row" data-selv="${esc(l)}"><span class="ho-funnel-label">${esc(l)}</span>
       <span class="ho-funnel-bar" style="width:${(vals[i] / max) * 100}%; background:${col(i)}">${props.look?.valueLabels !== false ? esc(fmtAs(vals[i], props.measures?.[0]?.fmt)) : ""}</span></div>`).join("")}</div>`;
+  wireSel(host, ".ho-funnel-row", opts);
   return null;
 }
 
@@ -1096,7 +1206,7 @@ export function renderMekko(host, props, data, { onSelect, selectedValues = [] }
 }
 
 /* --- Boxplot (resumen por grupo calculado por el motor: min/q1/med/q3/max) --- */
-export function renderBoxplot(host, stats) {
+export function renderBoxplot(host, stats, opts = {}) {
   // stats: items [{label, count, min, q1, med, q3, max, wl, wh, outliers[]}] (cuartiles reales del servidor), {lo, hi, fmt}
   const { items, lo, hi, fmt: mode } = stats;
   if (!items.length) { host.innerHTML = `<div class="ho-obj-msg">Sin datos.</div>`; return null; }
@@ -1104,11 +1214,13 @@ export function renderBoxplot(host, stats) {
   const pos = (v) => ((v - lo) / span) * 100;
   const show = (v) => fmtAs(v, mode);
   // Los bigotes llegan hasta el dato más lejano dentro de 1,5×IQR; lo que queda fuera se dibuja como punto (atípico).
-  host.innerHTML = `<div class="ho-box-wrap"><div class="ho-box-axis"><span>${esc(show(hi))}</span><span>${esc(show(lo))}</span></div>
+  // Eje con marcas intermedias «redondas» (antes solo el máximo y el mínimo).
+  const ticks = niceTicks(lo, hi, 6).filter((t) => t >= lo - span * 1e-9 && t <= hi + span * 1e-9);
+  host.innerHTML = `<div class="ho-box-wrap"><div class="ho-box-axis" style="position:relative">${ticks.map((t) => `<span style="position:absolute;right:4px;bottom:calc(20px + ${pos(t) / 100} * (100% - 20px));transform:translateY(50%)">${esc(fmtShort(t, mode))}</span>`).join("")}</div>
     <div class="ho-box">${items.map((b) => {
       const wl = b.wl ?? b.min, wh = b.wh ?? b.max;
       return `
-    <div class="ho-box-col" title="${esc(b.label)} (${esc(fmt(b.count))} valores)  min ${esc(show(b.min))} · Q1 ${esc(show(b.q1))} · mediana ${esc(show(b.med))} · Q3 ${esc(show(b.q3))} · max ${esc(show(b.max))}${b.outliers.length ? ` · ${b.outliers.length} atípicos` : ""}">
+    <div class="ho-box-col" data-selv="${esc(b.label)}" title="${esc(b.label)} (${esc(fmt(b.count))} valores)  min ${esc(show(b.min))} · Q1 ${esc(show(b.q1))} · mediana ${esc(show(b.med))} · Q3 ${esc(show(b.q3))} · max ${esc(show(b.max))}${b.outliers.length ? ` · ${b.outliers.length} atípicos` : ""}">
       <div class="ho-box-plot">
         <div class="ho-box-whisker" style="bottom:${pos(wl)}%; height:${pos(wh) - pos(wl)}%"></div>
         <div class="ho-box-iqr" style="bottom:${pos(b.q1)}%; height:${Math.max(1, pos(b.q3) - pos(b.q1))}%"></div>
@@ -1116,11 +1228,12 @@ export function renderBoxplot(host, stats) {
         ${b.outliers.map((v) => `<div class="ho-box-out" style="bottom:${pos(v)}%" title="${esc(show(v))}"></div>`).join("")}
       </div><span>${esc(b.label)}</span></div>`;
     }).join("")}</div></div>`;
+  wireSel(host, ".ho-box-col", opts);
   return null;
 }
 
 /* --- Distribución (como el Distribution plot de Qlik): un punto por valor dentro de cada grupo, sobre un eje común --- */
-export function renderDistribution(host, data) {
+export function renderDistribution(host, data, opts = {}) {
   // data: {groups:[{label, count, min, med, max, points[]}], color, fmt}
   const { groups, color, fmt: mode } = data;
   const all = groups.flatMap((g) => g.points);
@@ -1134,12 +1247,13 @@ export function renderDistribution(host, data) {
   // Jitter vertical determinista (no aleatorio: el dibujo no cambia entre repintados).
   const jit = (i) => ((i * 37) % 17) / 17;
   host.innerHTML = `<div class="ho-dist"${style}>${groups.map((g) => `
-    <div class="ho-dist-row" title="${esc(g.label)}: ${esc(fmt(g.count))} valores · min ${esc(show(g.min))} · mediana ${esc(show(g.med))} · max ${esc(show(g.max))}">
+    <div class="ho-dist-row" data-selv="${esc(g.label)}" title="${esc(g.label)}: ${esc(fmt(g.count))} valores · min ${esc(show(g.min))} · mediana ${esc(show(g.med))} · max ${esc(show(g.max))}">
       <span class="ho-dist-label">${esc(g.label)}</span>
       <div class="ho-dist-track"><div class="ho-dist-med" style="left:${pos(g.med)}%"></div>${g.points.map((v, i) =>
         `<i class="ho-dist-dot" style="left:${pos(v)}%;top:${12 + jit(i) * 76}%" title="${esc(show(v))}"></i>`).join("")}</div>
     </div>`).join("")}
     <div class="ho-dist-axis"><span></span><div><em>${esc(show(lo))}</em><em>${esc(show(hi))}</em></div></div></div>`;
+  wireSel(host, ".ho-dist-row", opts);
   return null;
 }
 
@@ -1153,9 +1267,10 @@ export function renderHistogram(host, values) {
   const counts = new Array(bins).fill(0);
   nums.forEach((v) => { const i = Math.min(bins - 1, Math.floor((v - lo) / w)); counts[i]++; });
   const max = Math.max(...counts, 1);
-  host.innerHTML = `<div class="ho-hist">${counts.map((c, i) => `
-    <div class="ho-hist-col" title="[${fmt(lo + i * w)}, ${fmt(lo + (i + 1) * w)}): ${c}"><div class="ho-hist-bar" style="height:${(c / max) * 100}%"></div></div>`).join("")}</div>
-    <div class="ho-hist-axis"><span>${fmt(lo)}</span><span>${fmt(hi)}</span></div>`;
+  // Recuento encima de cada barra y, debajo, el límite inferior de cada intervalo (antes solo el mínimo y el máximo).
+  host.innerHTML = `<div class="ho-hist-wrap"><div class="ho-hist">${counts.map((c, i) => `
+    <div class="ho-hist-col" title="[${fmt(lo + i * w)}, ${fmt(lo + (i + 1) * w)}): ${c}"><small class="ho-hist-n">${c || ""}</small><div class="ho-hist-bar" style="height:calc(${c / max} * (100% - 14px))"></div></div>`).join("")}</div>
+    <div class="ho-hist-axis">${counts.map((_, i) => `<span>${i % Math.ceil(bins / 6) === 0 ? esc(fmtShort(lo + i * w)) : ""}</span>`).join("")}<span>${esc(fmtShort(hi))}</span></div></div>`;
   return null;
 }
 
@@ -1179,40 +1294,101 @@ export function renderGauge(host, props, scalar) {
 }
 
 /* --- Bullet --- */
-export function renderBullet(host, props, result) {
-  const d = applySortLimit(result, props);
+export function renderBullet(host, props, result, opts = {}) {
+  const d = applySortLimit(result, autoByMeasure(props));
   const vals = d.series[0].values.map((v) => Number(v) || 0);
   const max = Math.max(...vals, 1);
   host.innerHTML = `<div class="ho-bullet">${d.labels.map((l, i) => `
-    <div class="ho-bullet-row"><span class="ho-bullet-label">${esc(l)}</span>
+    <div class="ho-bullet-row" data-selv="${esc(l)}"><span class="ho-bullet-label">${esc(l)}</span>
       <div class="ho-bullet-track"><div class="ho-bullet-fill" style="width:${(vals[i] / max) * 100}%; background:${esc(props.look?.color || _PAL[0])}"></div></div>
       <span class="ho-bullet-val">${esc(fmtAs(vals[i], props.measures?.[0]?.fmt))}</span></div>`).join("")}</div>`;
+  wireSel(host, ".ho-bullet-row", opts);
   return null;
 }
 
 /* --- Sankey (2 dims + medida): origen -> destino --- */
-export function renderSankey(host, flows) {
+/**
+ * Sankey (como el de Qlik): columna de nodos de origen a la izquierda y de destino a la derecha, cada nodo con altura
+ * proporcional a su flujo total, unidos por bandas cuyo grosor es el flujo. Clic en un nodo de origen o de destino:
+ * selecciona ese valor en su campo (opts.onSelectFrom / onSelectTo).
+ */
+export function renderSankey(host, flows, opts = {}) {
   // flows: [{from, to, value}]
-  const nodes = [...new Set(flows.flatMap((f) => [f.from, f.to]))];
-  host.innerHTML = `<div class="ho-sankey">${flows.map((f) => {
-    const w = Math.max(2, Math.min(28, f.value / (flows[0]?.value || 1) * 10));
-    return `<div class="ho-sankey-row" title="${esc(f.from)} → ${esc(f.to)}: ${fmt(f.value)}">
-      <span class="ho-sk-node">${esc(f.from)}</span><span class="ho-sk-link" style="height:${w}px"></span><span class="ho-sk-node">${esc(f.to)}</span><em>${fmt(f.value)}</em></div>`;
-  }).join("")}</div>`;
-  return null;
+  const fl = flows.filter((f) => f.from !== "" && f.to !== "" && Number(f.value) > 0);
+  if (!fl.length) { host.innerHTML = `<div class="ho-obj-msg">Sin datos.</div>`; return null; }
+  const sum = (arr, key) => { const m = new Map(); arr.forEach((f) => m.set(f[key], (m.get(f[key]) || 0) + Number(f.value))); return [...m.entries()].sort((a, b) => b[1] - a[1]); };
+  const left = sum(fl, "from"), right = sum(fl, "to");
+  const total = fl.reduce((a, f) => a + Number(f.value), 0) || 1;
+  const pal = _PAL;
+  host.innerHTML = `<div class="ho-sankey2"></div>`;
+  const box = host.firstElementChild;
+  const draw = () => {
+    // Se mide el contenedor real del dibujo (no el cuerpo del objeto, que incluye relleno): así nada se sale.
+    const W = Math.max(200, box.clientWidth), H = Math.max(120, box.clientHeight);
+    const pad = 6, nodeW = 12, gap = 6, labW = Math.min(140, W * 0.22);
+    const x0 = labW, x1 = W - labW - nodeW;
+    const place = (list) => {
+      const free = H - pad * 2 - gap * (list.length - 1);
+      let y = pad; const pos = new Map();
+      list.forEach(([k, v]) => { const h = Math.max(2, (v / total) * free); pos.set(k, { y, h, off: 0 }); y += h + gap; });
+      return { pos, scale: free / total };
+    };
+    const L = place(left), R = place(right);
+    const colorOf = new Map(left.map(([k], i) => [k, pal[i % pal.length]]));
+    const selFrom = (opts.selectedFrom || []).map(String), selTo = (opts.selectedTo || []).map(String);
+    const off = (on, k) => on.length && !on.includes(k);
+    const out = [];
+    // Bandas: de mayor a menor dentro de cada nodo para que no se crucen de más.
+    [...fl].sort((a, b) => b.value - a.value).forEach((f) => {
+      const a = L.pos.get(f.from), b = R.pos.get(f.to);
+      const th = Math.max(1, Number(f.value) * L.scale), thR = Math.max(1, Number(f.value) * R.scale);
+      const ya = a.y + a.off + th / 2, yb = b.y + b.off + thR / 2; a.off += th; b.off += thR;
+      const mx = (x0 + nodeW + x1) / 2;
+      const dimmed = off(selFrom, f.from) || off(selTo, f.to);
+      out.push(`<path d="M${x0 + nodeW},${ya} C${mx},${ya} ${mx},${yb} ${x1},${yb}" fill="none" stroke="${colorOf.get(f.from)}" stroke-opacity="${dimmed ? 0.12 : 0.4}" stroke-width="${Math.max(th, thR)}"><title>${esc(f.from)} → ${esc(f.to)}: ${esc(fmt(f.value))}</title></path>`);
+    });
+    const nodes = (list, P, x, side) => list.map(([k, v]) => {
+      const p = P.pos.get(k), dimmed = off(side === "from" ? selFrom : selTo, k);
+      const tx = side === "from" ? x - 6 : x + nodeW + 6, anchor = side === "from" ? "end" : "start";
+      return `<g class="ho-sk-n" data-side="${side}" data-selv="${esc(k)}" opacity="${dimmed ? 0.35 : 1}">
+        <rect x="${x}" y="${p.y}" width="${nodeW}" height="${p.h}" fill="${side === "from" ? colorOf.get(k) : "#5b6b85"}"><title>${esc(k)}: ${esc(fmt(v))}</title></rect>
+        <text x="${tx}" y="${p.y + p.h / 2 + 4}" text-anchor="${anchor}" style="font-size:11px" fill="currentColor">${esc(k)} <tspan fill-opacity=".6">${esc(fmtShort(v))}</tspan></text></g>`;
+    }).join("");
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Diagrama de Sankey">${out.join("")}${nodes(left, L, x0, "from")}${nodes(right, R, x1, "to")}</svg>`;
+    host.querySelectorAll(".ho-sk-n").forEach((g) => {
+      const cb = g.dataset.side === "from" ? opts.onSelectFrom : opts.onSelectTo;
+      if (!cb) return;
+      g.style.cursor = "pointer";
+      g.addEventListener("click", () => cb(g.dataset.selv));
+    });
+  };
+  draw();
+  let ro = null, lw = host.clientWidth, lh = host.clientHeight;
+  if (typeof ResizeObserver !== "undefined") {
+    ro = new ResizeObserver(() => { if (host.clientWidth !== lw || host.clientHeight !== lh) { lw = host.clientWidth; lh = host.clientHeight; draw(); } });
+    ro.observe(host);
+  }
+  return () => ro?.disconnect();
 }
 
 /* --- Pivot (2 dims + medida) --- */
-export function renderPivot(host, pivot) {
-  const { rows, cols, grid, rowLabel, fmt: mode } = pivot;
-  host.innerHTML = `<div class="ho-table-wrap"><table class="ho-table"><thead><tr><th>${esc(rowLabel)}</th>${cols.map((c) => `<th class="num">${esc(c)}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map((r) => `<tr><td>${esc(r)}</td>${cols.map((c) => `<td class="num">${esc(fmtAs(grid[`${r}|${c}`], mode))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+export function renderPivot(host, pivot, opts = {}) {
+  const { rows, cols, grid, rowLabel, fmt: mode, rowTotals, colTotals, total } = pivot;
+  const hasTot = !!(rowTotals && colTotals);
+  host.innerHTML = `<div class="ho-table-wrap"><table class="ho-table"><thead><tr><th>${esc(rowLabel)}</th>${cols.map((c) => `<th class="num ho-pv-c" data-selv="${esc(c)}">${esc(c)}</th>`).join("")}${hasTot ? `<th class="num">Total</th>` : ""}</tr></thead>
+    <tbody>${hasTot ? `<tr class="ho-total"><td>Totales</td>${cols.map((c) => `<td class="num">${esc(fmtAs(colTotals[c], mode))}</td>`).join("")}<td class="num">${esc(fmtAs(total, mode))}</td></tr>` : ""}
+    ${rows.map((r) => `<tr><td class="ho-pv-r" data-selv="${esc(r)}">${esc(r)}</td>${cols.map((c) => `<td class="num">${esc(fmtAs(grid[`${r}|${c}`], mode))}</td>`).join("")}${hasTot ? `<td class="num"><b>${esc(fmtAs(rowTotals[r], mode))}</b></td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+  // Clic en una fila o en una columna: selecciona ese valor en su dimensión (selección asociativa).
+  wireSel(host, ".ho-pv-r", { onSelect: opts.onSelectRow, selectedValues: opts.selectedRows });
+  wireSel(host, ".ho-pv-c", { onSelect: opts.onSelectCol, selectedValues: opts.selectedCols });
   return null;
 }
 
 /* --- Orgchart / red (2 dims: nodo, padre) --- */
-export function renderOrg(host, pairs) {
-  // Agrupa hijos por padre y pinta niveles simples.
+export function renderOrg(host, pairs0, opts = {}) {
+  // Agrupa hijos por padre y pinta niveles simples. Un nodo vacío (nulo) no se dibuja.
+  const pairs = pairs0.filter(([n, p]) => n !== "" && n != null && n !== p);
+  if (!pairs.length) { host.innerHTML = `<div class="ho-obj-msg">Sin datos.</div>`; return null; }
   const children = {};
   const all = new Set();
   pairs.forEach(([node, parent]) => { all.add(node); (children[parent] = children[parent] || []).push(node); });
@@ -1220,9 +1396,68 @@ export function renderOrg(host, pairs) {
   const extParents = [...new Set(pairs.map(([, p]) => p).filter((p) => p != null && p !== "" && !all.has(p)))];
   const orphans = [...new Set(pairs.filter(([, p]) => p == null || p === "").map(([n]) => n))];
   const seedRoots = extParents.length || orphans.length ? [...extParents, ...orphans] : [...new Set(pairs.map(([, p]) => p))].slice(0, 1);
-  const node = (n, depth) => `<div class="ho-org-node" style="margin-left:${depth * 18}px">${esc(n)}</div>${depth > 12 ? "" : (children[n] || []).map((c) => node(c, depth + 1)).join("")}`;
+  // Las raíces externas (padres que no son nodos) se seleccionan en el campo padre; los nodos, en el campo nodo.
+  const ext = new Set(extParents);
+  const seen = new Set();
+  const node = (n, depth) => {
+    if (seen.has(n) || depth > 12) return "";   // ciclo o jerarquía demasiado profunda
+    seen.add(n);
+    return `<div class="ho-org-node" data-side="${ext.has(n) ? "parent" : "node"}" data-selv="${esc(n)}" style="margin-left:${depth * 18}px">${esc(n)}</div>${(children[n] || []).map((c) => node(c, depth + 1)).join("")}`;
+  };
   host.innerHTML = `<div class="ho-org">${seedRoots.map((r) => node(r, 0)).join("")}</div>`;
+  wireSel(host, '.ho-org-node[data-side="node"]', { onSelect: opts.onSelect, selectedValues: opts.selectedValues });
+  wireSel(host, '.ho-org-node[data-side="parent"]', { onSelect: opts.onSelectParent, selectedValues: opts.selectedParents });
   return null;
+}
+
+/**
+ * Gráfico de red (como el de Qlik): un nodo por valor de origen o destino y una arista por cada par con datos, con
+ * grosor según la medida. Disposición en círculo (determinista). Clic en un nodo: selecciona ese valor en el campo
+ * donde aparece (origen si está en él; si no, destino).
+ */
+export function renderNetwork(host, edges0, opts = {}) {
+  const edges = edges0.filter((e) => e.from !== "" && e.to !== "" && e.from != null && e.to != null);
+  if (!edges.length) { host.innerHTML = `<div class="ho-obj-msg">Sin datos.</div>`; return null; }
+  const fromSet = new Set(edges.map((e) => e.from));
+  const names = [...new Set(edges.flatMap((e) => [e.from, e.to]))].slice(0, 80);
+  const maxW = Math.max(...edges.map((e) => Math.abs(Number(e.value) || 0)), 1);
+  const deg = new Map(); edges.forEach((e) => { deg.set(e.from, (deg.get(e.from) || 0) + 1); deg.set(e.to, (deg.get(e.to) || 0) + 1); });
+  const selF = (opts.selectedFrom || []).map(String), selT = (opts.selectedTo || []).map(String);
+  host.innerHTML = `<div class="ho-network"></div>`;
+  const box = host.firstElementChild;
+  const draw = () => {
+    const W = Math.max(200, box.clientWidth), H = Math.max(140, box.clientHeight);
+    const cx = W / 2, cy = H / 2, r = Math.max(30, Math.min(W, H) / 2 - 40);
+    const P = new Map(names.map((n, i) => { const a = (i / names.length) * Math.PI * 2 - Math.PI / 2; return [n, { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), a }]; }));
+    const lines = edges.filter((e) => P.has(e.from) && P.has(e.to)).map((e) => {
+      const a = P.get(e.from), b = P.get(e.to);
+      return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#7d8ea3" stroke-opacity=".55" stroke-width="${1 + 5 * Math.abs(Number(e.value) || 0) / maxW}"><title>${esc(e.from)} → ${esc(e.to)}: ${esc(fmt(e.value))}</title></line>`;
+    }).join("");
+    const nodes = names.map((n) => {
+      const p = P.get(n), side = fromSet.has(n) ? "from" : "to";
+      const sel = side === "from" ? selF : selT, other = side === "from" ? selT : selF;
+      const dimmed = (sel.length && !sel.includes(n)) || (!sel.length && other.length && !other.includes(n) && !edges.some((e) => (other.includes(e.from) && e.to === n) || (other.includes(e.to) && e.from === n)));
+      const rr = 5 + Math.min(8, (deg.get(n) || 1) * 1.5);
+      const right = Math.cos(p.a) >= 0;
+      return `<g class="ho-net-n" data-side="${side}" data-selv="${esc(n)}" opacity="${dimmed ? 0.35 : 1}">
+        <circle cx="${p.x}" cy="${p.y}" r="${rr}" fill="${side === "from" ? _PAL[0] : _PAL[1]}" stroke="#fff" stroke-width="1.5"><title>${esc(n)}</title></circle>
+        <text x="${p.x + (right ? rr + 4 : -rr - 4)}" y="${p.y + 4}" text-anchor="${right ? "start" : "end"}" style="font-size:11px" fill="currentColor">${esc(n)}</text></g>`;
+    }).join("");
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Gráfico de red">${lines}${nodes}</svg>`;
+    host.querySelectorAll(".ho-net-n").forEach((g) => {
+      const cb = g.dataset.side === "from" ? opts.onSelectFrom : opts.onSelectTo;
+      if (!cb) return;
+      g.style.cursor = "pointer";
+      g.addEventListener("click", () => cb(g.dataset.selv));
+    });
+  };
+  draw();
+  let ro = null, lw = host.clientWidth, lh = host.clientHeight;
+  if (typeof ResizeObserver !== "undefined") {
+    ro = new ResizeObserver(() => { if (host.clientWidth !== lw || host.clientHeight !== lh) { lw = host.clientWidth; lh = host.clientHeight; draw(); } });
+    ro.observe(host);
+  }
+  return () => ro?.disconnect();
 }
 
 /* --- Mapa: Leaflet (CDN, como Chart.js) con burbujas por ubicación + leyenda + lista con barras --- */
@@ -1310,13 +1545,16 @@ export function renderMap(host, props, result, { onSelect, selectedValues = [] }
 }
 
 /* --- Nube de palabras --- */
-export function renderWordcloud(host, result, props) {
+export function renderWordcloud(host, result, props, opts = {}) {
   const d = applySortLimit(result, { sort: { by: "measure", dir: "desc" }, look: {} });
   const _c = _cOf(props);   // Aspecto → Colores / Paleta (sin props: paleta base)
   const vals = d.series[0].values.map((v) => Number(v) || 0);
   const max = Math.max(...vals, 1);
-  host.innerHTML = `<div class="ho-cloud">${d.labels.map((l, i) => `
-    <span class="ho-cloud-word" style="font-size:calc(${12 + (vals[i] / max) * 30}px * var(--ho-fs, 1)); color:${_c(i)}" title="${esc(l)}: ${fmt(vals[i])}">${esc(l)}</span>`).join(" ")}</div>`;
+  // El valor nulo de la dimensión (etiqueta vacía) no es una palabra.
+  const words = d.labels.map((l, i) => ({ l, v: vals[i], i })).filter((w) => w.l != null && String(w.l).trim() !== "");
+  host.innerHTML = `<div class="ho-cloud">${words.map(({ l, v, i }) => `
+    <span class="ho-cloud-word" data-selv="${esc(l)}" style="font-size:calc(${12 + (v / max) * 30}px * var(--ho-fs, 1)); color:${_c(i)}" title="${esc(l)}: ${fmt(v)}">${esc(l)}</span>`).join(" ")}</div>`;
+  wireSel(host, ".ho-cloud-word", opts);
   return null;
 }
 

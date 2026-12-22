@@ -317,8 +317,9 @@ function insightLines(rows, agg, mLabel, dimName, h, d) {
   const out = [];
   const total = rows.reduce((s, r) => s + r.v, 0);
   const additive = agg === "sum" || agg === "count";
-  out.push(additive ? `${b(mLabel)} suma ${b(nf(total))} entre ${rows.length} valores de ${esc(dimName)}.`
-    : `${b(mLabel)} promedia ${b(nf(total / rows.length))} entre ${rows.length} valores de ${esc(dimName)}.`);
+  const among = rows.length === 1 ? `en ${esc(rows[0].l)}` : `entre ${rows.length} valores de ${esc(dimName)}`;
+  out.push(additive ? `${b(mLabel)}: ${b(nf(total))} en total ${among}.`
+    : `${b(mLabel)} promedia ${b(nf(total / rows.length))} ${among}.`);
   const max = rows.reduce((m, r) => (r.v > m.v ? r : m)), min = rows.reduce((m, r) => (r.v < m.v ? r : m));
   const share = (r) => (additive && total > 0 ? ` (${nf((r.v / total) * 100)} % del total)` : "");
   if (rows.length > 1) {

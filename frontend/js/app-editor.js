@@ -1075,6 +1075,7 @@ export async function render(mount, ctx) {
     const cfg = c.config || {};
     if (c.connector === "athena") return [cfg.database, cfg.workgroup, cfg.awsRegion].filter(Boolean).join(" · ");
     if (c.connector === "s3") return ["s3://" + (cfg.bucket || ""), cfg.prefix].filter(Boolean).join("/");
+    if (c.connector === "onedrive" || c.connector === "sharepoint") return [cfg.userPrincipalName || cfg.siteUrl || cfg.driveId, cfg.folder].filter(Boolean).join(" › ");
     if (cfg.host) return `${cfg.host}${cfg.port ? ":" + cfg.port : ""}${cfg.database ? "/" + cfg.database : ""}`;
     return cfg.url || cfg.dsn || c.space || "";
   }

@@ -148,7 +148,8 @@ Uso del disco y de la memoria en producción: [despliegue-produccion.md](../desp
 - **Verificados en vivo** (con credenciales del usuario, `us-east-2`): **S3** (carga real de tablas) y **Athena** (consulta real). Conexión de trabajo: **Athena Vigia Analytics PRD** (app *Athena (AWS)*) — catálogo `AwsDataCatalog`, base `vigia_datalake_database_analytics_prd`, workgroup `vigia-data-lake-dl-datalake-workgroup-prd` (su ubicación de resultados en S3 la impone el workgroup; el workgroup `primary` no tiene ubicación configurada). Probado: exploración de 13 bases y 79 tablas, vista previa, carga de `analytics_vehiculos`, recarga desde el script y uso de la conexión desde otra app.
 - **SQL Server**: verificado contra un SQL Server 2022 real en Docker, directo y vía gateway (ver «SQL Server» más abajo).
 - **Reales, pendientes de un servidor accesible**: el resto de bases JDBC (Postgres, MySQL, Oracle…; el intento de conexión es real).
-- **Implementados, pendientes de credenciales/registro de app**: OneDrive, BigQuery, Snowflake, etc. (devuelven error claro, no éxito fingido).
+- **OneDrive / SharePoint**: ejecutor real con Microsoft Graph, probado contra un Graph simulado; falta la prueba con un registro de app real de Azure (ver [29](./29-onedrive-sharepoint.md)).
+- **Implementados, pendientes de credenciales/registro de app**: Google Drive, BigQuery, Snowflake, etc. (devuelven error claro, no éxito fingido).
 
 ## Seguridad
 Credenciales AWS desde `~/.aws` (nunca en el repo). Secretos enmascarados en la API. La base de datos con las conexiones (`data/`) está excluida de git.
@@ -185,7 +186,7 @@ Las rutas `/apps/{id}/connections…` siguen como alias de compatibilidad (el ed
 
 ### Pantalla
 `frontend/pages/conexiones.html` + `js/conexiones.js`, con tres pestañas: **Mis conexiones** (agrupadas por proveedor, con distintivos Tuya/Compartida por, probar, editar, compartir, eliminar), **Catálogo de conectores** y **Conectar un agente** (bloque `mcp.json` para usar el MCP de PROTHEO).
-El catálogo (`js/connections.js`) se organiza por proveedor: **AWS**, **Microsoft**, **Google**, **Bases de datos**, **APIs y archivos web** e **IA y agentes (MCP)**. Con ejecutor real (**Disponible**): s3, athena, postgres, mysql, mariadb, sqlserver, oracle, redshift, webfile, rest. El resto guarda la configuración pero responde con un aviso honesto al probar/cargar (**Vista previa**).
+El catálogo (`js/connections.js`) se organiza por proveedor: **AWS**, **Microsoft**, **Google**, **Bases de datos**, **APIs y archivos web** e **IA y agentes (MCP)**. Con ejecutor real (**Disponible**): s3, athena, postgres, mysql, mariadb, sqlserver, oracle, redshift, webfile, rest, onedrive y sharepoint (Microsoft Graph, ver [29](./29-onedrive-sharepoint.md)). El resto guarda la configuración pero responde con un aviso honesto al probar/cargar (**Vista previa**).
 
 ### MCP
 `create_connection`, `test_connection`, `update_connection`, `delete_connection`, `get_connection_share_targets`, `share_connection`, `list_all_connections`,

@@ -63,6 +63,10 @@
 .cn-check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; grid-column: 1 / -1; }
 .cn-req { color: #b54848; margin-left: 2px; }
 .cn-help { display: block; font-size: 0.72rem; color: var(--q-muted); margin-top: 3px; }
+.cn-guide { border: 1px solid var(--q-border); border-radius: 6px; padding: 8px 12px; font-size: .8rem; background: var(--ds-accent-soft, #e8ebf7); }
+.cn-guide summary { cursor: pointer; font-weight: 600; }
+.cn-guide ol { margin: 8px 0 4px; padding-left: 20px; display: grid; gap: 4px; }
+.cn-guide p { margin: 6px 0 0; color: var(--q-muted); }
 .cn-back { border: none; background: none; color: var(--q-green-dark); cursor: pointer; font-size: 0.82rem; padding: 0; margin-bottom: 8px; }
 .cn-back:hover { text-decoration: underline; }
 .cn-status { min-height: 1.2em; margin-top: 10px; font-size: 0.85rem; }

@@ -22,7 +22,7 @@ import { setVars, putVar, dropVar, substDeep } from "./hoja-vars.js";
 import {
   buildQuery, mergeSelections, renderChart, renderKpi, renderTable, renderFilterPane, renderText,
   renderTreemap, renderHeatmap, renderFunnel, renderWaterfall, renderMekko, renderBoxplot, renderDistribution, renderHistogram,
-  renderGauge, renderBullet, renderSankey, renderPivot, renderOrg, renderMap, renderWordcloud,
+  renderGauge, renderBullet, renderSankey, renderPivot, renderOrg, renderNetwork, renderMap, renderWordcloud,
   renderNote, renderButton, renderDivider, renderContainer, renderImage, renderVideo, renderNavMenu,
   esc, fmt,
 } from "./hoja-render.js";
@@ -259,6 +259,13 @@ export async function render(mount, ctx) {
     st.history = [];
     st.future = [];
     if (sheet) localStorage.setItem(LS("last"), sheet.id);
+    // La URL refleja la hoja abierta (al recargar se vuelve a ella, no a la del enlace inicial).
+    if (sheet && !ctx.embed) {
+      try {
+        const u = new URL(location.href);
+        if (u.searchParams.has("sheet") && u.searchParams.get("sheet") !== sheet.id) { u.searchParams.set("sheet", sheet.id); history.replaceState(history.state, "", u); }
+      } catch { /* URL no editable (p. ej. about:blank) */ }
+    }
     // Uso de los tableros: cuenta la hoja abierta (las incrustadas tienen su propio contador en Embedding).
     if (sheet && !ctx.embed) api.recordView(ctx.appId, sheet.id);
     if (st.sheet) {
@@ -933,7 +940,8 @@ export async function render(mount, ctx) {
     return disp;
   }
 
-  function itemLabel(item) { return item.label || defaultLabel(item); }
+  // Sin ítem (p. ej. la dimensión 1 de una tabla de solo medidas) no hay rótulo: antes lanzaba «reading 'label'».
+  function itemLabel(item) { return item ? item.label || defaultLabel(item) : ""; }
 
   /** Medida fx de una sola agregación sobre un campo (Sum([Ventas])): su agregación se puede cambiar desde la lista. */
   function simpleAggExpr(item) {
@@ -1312,7 +1320,11 @@ export async function render(mount, ctx) {
         if (tokens.get(o.id) !== token) return;
         // labels son los valores distintos; expandimos por su conteo para el histograma.
         const raw = [];
-        (res.labels || []).forEach((lab, i) => { const n = res.values[i] || 0; for (let k = 0; k < n; k++) raw.push(Number(lab)); });
+        // Un valor vacío o no numérico no es 0: se descarta (antes los vacíos inflaban el primer intervalo).
+        (res.labels || []).forEach((lab, i) => {
+          if (lab == null || String(lab).trim() === "" || !Number.isFinite(Number(String(lab).replace(",", "")))) return;
+          const n = res.values[i] || 0; for (let k = 0; k < n; k++) raw.push(Number(String(lab).replace(",", "")));
+        });
         renderHistogram(body, raw);
         return;
       }
@@ -1379,12 +1391,27 @@ export async function render(mount, ctx) {
           if (val == null) return;
           xs.add(String(xl)); ys.add(String(yv)); grid[`${yv}|${xl}`] = val; if (val > max) max = val;
         }));
-        if (r === "heatmap") renderHeatmap(body, { xs: [...xs], ys: [...ys], grid, max, color: p.look?.color });
+        // Orden alfabético (y numérico/fechas) de filas y columnas, como en Qlik; no el orden de carga.
+        const cmpL = (a, b) => a.localeCompare(b, "es", { numeric: true });
+        const xsS = [...xs].sort(cmpL), ysS = [...ys].sort(cmpL);
+        const fx = dimFields[0].field, fy = dimFields[1].field;
+        const pick = (f) => (!st.edit ? (v) => toggleSelection(f, v) : null);
+        if (r === "heatmap") renderHeatmap(body, { xs: xsS, ys: ysS, grid, max, color: p.look?.color },
+          { onSelectX: pick(fx), onSelectY: pick(fy), selectedX: st.selections[fx] || [], selectedY: st.selections[fy] || [] });
         else {
           // Tabla dinámica: la 1.ª dimensión («Fila») va en filas y la 2.ª («Columna») en columnas.
           const byRow = {};
           for (const yv of ys) for (const xl of xs) byRow[`${xl}|${yv}`] = grid[`${yv}|${xl}`];
-          renderPivot(body, { rows: [...xs], cols: [...ys], grid: byRow, rowLabel: itemLabel(p.dims[0]), fmt: p.measures[0]?.fmt });
+          // Totales por fila y columna: sumas de las celdas, válidas solo para Suma y Recuento (aditivas).
+          const additive = ["sum", "count"].includes(meas?.agg || "sum") && !meas?.formula;
+          let tots = {};
+          if (additive && p.look?.totals !== false) {
+            const rowTotals = {}, colTotals = {}; let total = 0;
+            for (const xl of xsS) for (const yv of ysS) { const v = Number(byRow[`${xl}|${yv}`]) || 0; rowTotals[xl] = (rowTotals[xl] || 0) + v; colTotals[yv] = (colTotals[yv] || 0) + v; total += v; }
+            tots = { rowTotals, colTotals, total };
+          }
+          renderPivot(body, { rows: xsS, cols: ysS, grid: byRow, rowLabel: itemLabel(p.dims[0]), fmt: p.measures[0]?.fmt, ...tots },
+            { onSelectRow: pick(fx), onSelectCol: pick(fy), selectedRows: st.selections[fx] || [], selectedCols: st.selections[fy] || [] });
         }
         return;
       }
@@ -1397,11 +1424,30 @@ export async function render(mount, ctx) {
           measures: [{ table: dimFields[0].table, field: dimFields[0].field, agg: "count" }], selections: sel,
         });
         if (tokens.get(o.id) !== token) return;
+        const f0 = dimFields[0].field, f1 = dimFields[1].field;
+        const pick = (f) => (!st.edit ? (v) => toggleSelection(f, v) : null);
+        if (o.type === "network") {
+          // Red: una arista por cada par (origen, destino) con datos; no un árbol de un solo padre por nodo.
+          const edges = [];
+          (res.labels || []).forEach((a, i) => (res.labels2 || []).forEach((b, j) => {
+            const v = res.matrix?.[0]?.[i]?.[j];
+            if (v) edges.push({ from: String(a), to: String(b), value: v });
+          }));
+          const nd = renderNetwork(body, edges, {
+            onSelectFrom: pick(f0), onSelectTo: pick(f1),
+            selectedFrom: st.selections[f0] || [], selectedTo: st.selections[f1] || [],
+          });
+          if (nd) cleanups.set(o.id, nd);
+          return;
+        }
         const pairs = (res.labels || []).map((nodeVal, i) => {
           const j = (res.matrix?.[0]?.[i] || []).findIndex((v) => v != null);
           return [String(nodeVal), j >= 0 ? String(res.labels2[j]) : ""];
         });
-        renderOrg(body, pairs);
+        renderOrg(body, pairs, {
+          onSelect: pick(f0), selectedValues: st.selections[f0] || [],
+          onSelectParent: pick(f1), selectedParents: st.selections[f1] || [],
+        });
         return;
       }
 
@@ -1420,7 +1466,13 @@ export async function render(mount, ctx) {
           if (v) flows.push({ from: String(og), to: String(dst), value: v });
         }));
         flows.sort((a, b) => b.value - a.value);
-        renderSankey(body, flows.slice(0, 40));
+        const sf0 = dimFields[0].field, sf1 = dimFields[1].field;
+        const skDestroy = renderSankey(body, flows.slice(0, 60), {
+          onSelectFrom: !st.edit ? (v) => toggleSelection(sf0, v) : null,
+          onSelectTo: !st.edit ? (v) => toggleSelection(sf1, v) : null,
+          selectedFrom: st.selections[sf0] || [], selectedTo: st.selections[sf1] || [],
+        });
+        if (skDestroy) cleanups.set(o.id, skDestroy);
         return;
       }
 
@@ -1438,9 +1490,14 @@ export async function render(mount, ctx) {
           label: String(g.label), count: g.count, min: g.min, q1: g.q1, med: g.median, q3: g.q3, max: g.max,
           mean: g.mean, wl: g.whiskerLow, wh: g.whiskerHigh, outliers: g.outliers || [],
         }));
-        const lo = Math.min(...items.flatMap((b) => [b.min]), 0);
-        const hi = Math.max(...items.flatMap((b) => [b.max]), 1);
-        renderBoxplot(body, { items, lo, hi, fmt: p.measures[0]?.fmt });
+        // Eje según los datos (con un margen), no forzado a 0: si no, las cajas quedan aplastadas arriba.
+        const mn = items.length ? Math.min(...items.map((b) => b.min)) : 0;
+        const mxv = items.length ? Math.max(...items.map((b) => b.max)) : 1;
+        const padv = (mxv - mn) * 0.06 || Math.abs(mxv) * 0.1 || 1;
+        const lo = mn >= 0 && mn - padv < 0 ? 0 : mn - padv, hi = mxv + padv;
+        const bf = dimFields[0].field;
+        renderBoxplot(body, { items, lo, hi, fmt: p.measures[0]?.fmt },
+          { onSelect: !st.edit ? (v) => toggleSelection(bf, v) : null, selectedValues: st.selections[bf] || [] });
         return;
       }
 
@@ -1455,7 +1512,9 @@ export async function render(mount, ctx) {
         const groups = (res.groups || []).slice(0, 30).map((g) => ({
           label: String(g.label), count: g.count, min: g.min, med: g.median, max: g.max, points: g.points || [],
         }));
-        const dnDestroy = renderDistribution(body, { groups, color: p.look?.color, fmt: p.measures[0]?.fmt, basis: res.basis });
+        const df = dimFields[0].field;
+        const dnDestroy = renderDistribution(body, { groups, color: p.look?.color, fmt: p.measures[0]?.fmt, basis: res.basis },
+          { onSelect: !st.edit ? (v) => toggleSelection(df, v) : null, selectedValues: st.selections[df] || [] });
         if (dnDestroy) cleanups.set(o.id, dnDestroy);
         return;
       }
@@ -1489,20 +1548,20 @@ export async function render(mount, ctx) {
         });
         return;
       }
-      if (r === "treemap") { renderTreemap(body, p, result); return; }
-      if (r === "funnel") { renderFunnel(body, p, result); return; }
+      if (r === "treemap") { renderTreemap(body, p, result, { onSelect, selectedValues }); return; }
+      if (r === "funnel") { renderFunnel(body, p, result, { onSelect, selectedValues }); return; }
       if (r === "waterfall") {
         const wfDestroy = renderWaterfall(body, p, result, { onSelect, selectedValues });
         if (wfDestroy) cleanups.set(o.id, wfDestroy);
         return;
       }
-      if (r === "bullet") { renderBullet(body, p, result); return; }
+      if (r === "bullet") { renderBullet(body, p, result, { onSelect, selectedValues }); return; }
       if (r === "map") {
         const mapDestroy = renderMap(body, p, result, { onSelect, selectedValues });
         if (mapDestroy) cleanups.set(o.id, mapDestroy);
         return;
       }
-      if (r === "wordcloud") { renderWordcloud(body, result, p); return; }
+      if (r === "wordcloud") { renderWordcloud(body, result, p, { onSelect, selectedValues }); return; }
 
       // chartjs: barras, línea, área, tarta, dona, combinado, dispersión, radar, mekko
       const destroy = renderChart(body, def, p, result, { onSelect, selectedValues });

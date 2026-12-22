@@ -267,8 +267,10 @@ public class BigTables {
             // Campo de texto con números (mismo criterio que el motor en memoria: la coma es separador de miles).
             String col = number ? "TRY_CAST(" + ident(m.field()) + " AS DOUBLE)"
                     : "TRY_CAST(replace(CAST(" + ident(m.field()) + " AS VARCHAR), ',', '') AS DOUBLE)";
+            // Recuento de valores no vacíos del campo (como en Qlik y en el motor en memoria).
+            String nonBlank = "count(nullif(trim(CAST(" + ident(m.field()) + " AS VARCHAR)), ''))";
             String sql = switch (agg) {
-                case "count" -> "count(*)";
+                case "count" -> nonBlank;
                 case "avg" -> "coalesce(avg(" + col + "),0)";
                 case "min" -> "coalesce(min(" + col + "),0)";
                 case "max" -> "coalesce(max(" + col + "),0)";
@@ -277,7 +279,7 @@ public class BigTables {
             // Suma, Promedio, Mínimo y Máximo sobre un campo de texto usan sus valores numéricos (como en Qlik); solo
             // un campo sin ningún número en todo el resultado (texto puro) se cuenta.
             if (!number && !agg.equals("count"))
-                sql = "CASE WHEN sum(count(" + col + ")) OVER () = 0 THEN count(*) ELSE " + sql + " END";
+                sql = "CASE WHEN sum(count(" + col + ")) OVER () = 0 THEN " + nonBlank + " ELSE " + sql + " END";
             aggs.add(sql);
         }
         return aggs;

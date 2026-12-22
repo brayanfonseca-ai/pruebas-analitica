@@ -35,7 +35,7 @@ public class ConnectionRepository {
     // Claves cuyo valor se enmascara al devolverlas.
     private static final java.util.Set<String> SECRET = java.util.Set.of(
             "secretKey", "sessionToken", "password", "proxyPassword", "accessKeyId", "kmsKey",
-            "accessToken", "apiKey", "authHeader", "token", "sasToken", "serviceAccount");
+            "accessToken", "apiKey", "authHeader", "token", "sasToken", "serviceAccount", "clientSecret");
 
     public ConnectionRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;

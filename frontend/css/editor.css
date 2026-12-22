@@ -141,6 +141,13 @@
   -webkit-mask: center/contain no-repeat; mask: center/contain no-repeat; }
 /* iconos simples por tipo (color sólido con glifo) */
 .cn-ic-athena, .cn-ic-s3, .cn-ic-redshift, .cn-ic-azure { background: #b8902a; }
+/* Microsoft 365 (OneDrive / SharePoint): guía de registro de la app y navegación por carpetas */
+.cn-guide { border: 1px solid var(--q-border, #e3e6ea); border-radius: 6px; padding: 8px 12px; font-size: .8rem; background: var(--ds-accent-soft, #e8ebf7); }
+.cn-guide summary { cursor: pointer; font-weight: 600; }
+.cn-guide ol { margin: 8px 0 4px; padding-left: 20px; display: grid; gap: 4px; }
+.cn-guide p { margin: 6px 0 0; color: var(--q-muted, #6b7280); }
+.ed-ds-crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: .76rem; margin-bottom: 6px; color: var(--q-muted, #6b7280); }
+.ed-ds-folder .ed-ds-item-n::before { content: "▸ "; color: var(--q-muted, #6b7280); }
 .cn-ic-db, .cn-ic-odbc { background: #1f5fbf; }
 .cn-ic-rest { background: #1f5fbf; }
 .cn-ic-ai { background: var(--ds-accent, #0f2a52); }
