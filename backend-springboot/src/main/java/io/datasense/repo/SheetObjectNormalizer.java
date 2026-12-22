@@ -53,7 +53,7 @@ final class SheetObjectNormalizer {
                  "nlinsights", "hline", "navmenu", "video", "datepicker", "text" -> 0;
             case "bar", "line", "radar" -> 3;
             case "kpi", "combo", "scatter", "mekko" -> 2;
-            case "annotationtable", "table" -> 5;
+            case "annotationtable", "table" -> 5; // tabla simple: la medida es opcional (sin medidas = combinaciones distintas)
             default -> 1;
         };
     }

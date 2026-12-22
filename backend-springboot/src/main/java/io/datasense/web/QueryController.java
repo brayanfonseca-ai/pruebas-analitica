@@ -132,6 +132,7 @@ public class QueryController {
      */
     private QueryResult bigQuery(String appId, QuerySpec spec, Map<String, String> idByName,
                                  Map<String, Map<String, String>> effectiveTypes, Map<String, Map<String, String>> displays) {
+        if (spec.chained() || spec.distinctOnly()) return bigChain(appId, spec, idByName, effectiveTypes, displays);
         if (spec.measures() == null || spec.measures().isEmpty()) return null;
         String table = spec.measures().get(0).table();
         if (spec.measures().stream().anyMatch(m -> !java.util.Objects.equals(m.table(), table))) return null;
@@ -142,6 +143,31 @@ public class QueryController {
         try { return big.query(appId, tableId, spec, effectiveTypes.get(table), displays.get(table)); }
         catch (java.sql.SQLException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se pudo consultar la tabla grande: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Tabla simple con varias dimensiones (o sin medidas) sobre una tabla grande: GROUP BY de todas las dimensiones en
+     * DuckDB. Si el objeto mezcla la tabla grande con otra, o usa algo que este motor no resuelve, se avisa con un 400
+     * claro en vez de quitar columnas en silencio. {@code null} = no hay tabla grande: se usa el motor en memoria.
+     */
+    private QueryResult bigChain(String appId, QuerySpec spec, Map<String, String> idByName,
+                                 Map<String, Map<String, String>> effectiveTypes, Map<String, Map<String, String>> displays) {
+        Set<String> refs = new java.util.LinkedHashSet<>();
+        for (var d : spec.chainDims()) if (d.table() != null) refs.add(d.table());
+        if (spec.measures() != null) spec.measures().forEach(m -> { if (m.table() != null) refs.add(m.table()); });
+        String bigTable = null;
+        for (String t : refs) { String id = idByName.get(t); if (id != null && big.isBig(appId, id)) { bigTable = t; break; } }
+        if (bigTable == null) return null;
+        if (refs.size() > 1)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Una tabla grande (Big data) no asocia tablas: este objeto mezcla campos de "
+                    + String.join(" y ", refs.stream().map(s -> "«" + s + "»").toList()) + ". Usa campos de una sola tabla, o carga las tablas en memoria.");
+        String tableId = idByName.get(bigTable);
+        try { return big.query(appId, tableId, spec, effectiveTypes.get(bigTable), displays.get(bigTable)); }
+        catch (java.sql.SQLException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se pudo consultar la tabla grande: " + e.getMessage());
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
     }
 
@@ -183,6 +209,7 @@ public class QueryController {
         if (spec.measures() != null) spec.measures().forEach(m -> { if (m.table() != null) refs.add(m.table()); });
         if (spec.dimension() != null && spec.dimension().table() != null) refs.add(spec.dimension().table());
         if (spec.dimension2() != null && spec.dimension2().table() != null) refs.add(spec.dimension2().table());
+        for (var d : spec.chainDims()) if (d.table() != null) refs.add(d.table());
         String direct = null;
         for (String t : refs) { String id = idByName.get(t); if (id != null && directTables.isDirect(appId, id)) { direct = t; break; } }
         if (direct == null) return null;

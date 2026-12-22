@@ -45,6 +45,23 @@ public final class Profiler {
         return inferFromSample(nonNull);
     }
 
+    /**
+     * ¿La columna {@code c} trae algún valor numérico entre sus primeras SAMPLE no vacías? Sirve para que Suma, Promedio,
+     * Mínimo y Máximo funcionen (como en Qlik) sobre un campo mixto, por ejemplo números con algunos «N/A», que la
+     * inferencia marca como texto: se agregan solo los valores numéricos.
+     */
+    public static boolean hasNumeric(List<List<String>> rows, int c) {
+        if (c < 0) return false;
+        int seen = 0;
+        for (List<String> row : rows) {
+            String v = c < row.size() ? row.get(c) : null;
+            if (v == null || v.isBlank()) continue;
+            if (isNumeric(v)) return true;
+            if (++seen >= SAMPLE) break;
+        }
+        return false;
+    }
+
     private static String inferFromSample(List<String> nonNull) {
         if (nonNull.isEmpty()) return "text";
         int numeric = 0;

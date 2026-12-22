@@ -161,28 +161,14 @@ public class BigTables {
     public QueryResult query(String appId, String tableId, QuerySpec spec, Map<String, String> effectiveTypes,
                              Map<String, String> displays) throws SQLException {
         List<MeasureSpec> measures = spec.measures() == null ? List.of() : spec.measures();
+        if (spec.chained() || spec.distinctOnly()) return chainQuery(appId, tableId, spec, measures, effectiveTypes, displays);
         if (measures.isEmpty() || measures.stream().anyMatch(MeasureSpec::composite)) return null;
         if (spec.dimension() != null && spec.dimension().expr() != null && !spec.dimension().expr().isBlank()) return null;
         Map<String, Object> meta = meta(appId, tableId);
         @SuppressWarnings("unchecked") List<String> cols = (List<String>) meta.getOrDefault("columns", List.of());
         @SuppressWarnings("unchecked") List<String> types = (List<String>) meta.getOrDefault("types", List.of());
 
-        List<String> aggs = new ArrayList<>();
-        for (MeasureSpec m : measures) {
-            String agg = m.agg() == null ? "sum" : m.agg().toLowerCase();
-            String type = effectiveTypes == null ? null : effectiveTypes.get(m.field());
-            if (type == null || type.isBlank()) { int i = cols.indexOf(m.field()); type = i >= 0 && i < types.size() ? types.get(i) : "text"; }
-            boolean numeric = agg.equals("sum") || agg.equals("avg") || agg.equals("min") || agg.equals("max");
-            if (numeric && !"number".equals(type)) agg = "count";
-            String col = "TRY_CAST(" + ident(m.field()) + " AS DOUBLE)";
-            aggs.add(switch (agg) {
-                case "count" -> "count(*)";
-                case "avg" -> "coalesce(avg(" + col + "),0)";
-                case "min" -> "coalesce(min(" + col + "),0)";
-                case "max" -> "coalesce(max(" + col + "),0)";
-                default -> "coalesce(sum(" + col + "),0)";
-            });
-        }
+        List<String> aggs = aggregations(measures, effectiveTypes, cols, types);
         String where = where(spec.selections(), cols);
         String src = source(appId, tableId);
         try (Connection c = connection(); Statement st = c.createStatement()) {
@@ -268,6 +254,95 @@ public class BigTables {
             }
             return new QueryResult(labels, values.get(0), null, series);
         }
+    }
+
+    /** Agregaciones SQL de las medidas simples (sum/avg/min/max sobre un campo no numérico se degradan a count). */
+    private static List<String> aggregations(List<MeasureSpec> measures, Map<String, String> effectiveTypes, List<String> cols, List<String> types) {
+        List<String> aggs = new ArrayList<>();
+        for (MeasureSpec m : measures) {
+            String agg = m.agg() == null ? "sum" : m.agg().toLowerCase();
+            String type = effectiveTypes == null ? null : effectiveTypes.get(m.field());
+            if (type == null || type.isBlank()) { int i = cols.indexOf(m.field()); type = i >= 0 && i < types.size() ? types.get(i) : "text"; }
+            boolean number = "number".equals(type);
+            // Campo de texto con números (mismo criterio que el motor en memoria: la coma es separador de miles).
+            String col = number ? "TRY_CAST(" + ident(m.field()) + " AS DOUBLE)"
+                    : "TRY_CAST(replace(CAST(" + ident(m.field()) + " AS VARCHAR), ',', '') AS DOUBLE)";
+            String sql = switch (agg) {
+                case "count" -> "count(*)";
+                case "avg" -> "coalesce(avg(" + col + "),0)";
+                case "min" -> "coalesce(min(" + col + "),0)";
+                case "max" -> "coalesce(max(" + col + "),0)";
+                default -> "coalesce(sum(" + col + "),0)";
+            };
+            // Suma, Promedio, Mínimo y Máximo sobre un campo de texto usan sus valores numéricos (como en Qlik); solo
+            // un campo sin ningún número en todo el resultado (texto puro) se cuenta.
+            if (!number && !agg.equals("count"))
+                sql = "CASE WHEN sum(count(" + col + ")) OVER () = 0 THEN count(*) ELSE " + sql + " END";
+            aggs.add(sql);
+        }
+        return aggs;
+    }
+
+    /** Máximo de filas (combinaciones de dimensiones) de una tabla con dimensiones encadenadas (igual que el motor en memoria). */
+    private static final int MAX_CHAIN_ROWS = 50_000;
+
+    /**
+     * Tabla simple con N dimensiones sobre todas las filas: GROUP BY de todas las dimensiones (una fila por combinación;
+     * sin medidas equivale a SELECT DISTINCT). Mismo formato que el motor en memoria: {@code dimension_labels[k][fila]}.
+     *
+     * @throws IllegalArgumentException si la consulta usa algo que este motor no resuelve (medidas compuestas, dimensiones
+     *         calculadas o campos que no son de esta tabla): se avisa en vez de quitar columnas en silencio.
+     */
+    private QueryResult chainQuery(String appId, String tableId, QuerySpec spec, List<MeasureSpec> measures,
+                                   Map<String, String> effectiveTypes, Map<String, String> displays) throws SQLException {
+        if (measures.stream().anyMatch(MeasureSpec::composite))
+            throw new IllegalArgumentException("Las medidas compuestas (fx) aún no están disponibles en una tabla con varias dimensiones sobre una tabla grande.");
+        Map<String, Object> meta = meta(appId, tableId);
+        @SuppressWarnings("unchecked") List<String> cols = (List<String>) meta.getOrDefault("columns", List.of());
+        @SuppressWarnings("unchecked") List<String> types = (List<String>) meta.getOrDefault("types", List.of());
+        List<String> dims = new ArrayList<>();
+        for (var d : spec.chainDims()) {
+            if (d.expr() != null && !d.expr().isBlank())
+                throw new IllegalArgumentException("Las dimensiones calculadas no están disponibles sobre tablas grandes: usa un campo de la tabla.");
+            if (!cols.contains(d.field()))
+                throw new IllegalArgumentException("El campo «" + d.field() + "» no está en la tabla grande.");
+            dims.add(d.field());
+        }
+        List<String> aggs = aggregations(measures, effectiveTypes, cols, types);
+        StringBuilder sql = new StringBuilder("SELECT ");
+        StringBuilder pos = new StringBuilder();
+        for (int k = 0; k < dims.size(); k++) {
+            sql.append(k == 0 ? "" : ", ").append("coalesce(CAST(").append(ident(dims.get(k))).append(" AS VARCHAR), '')");
+            pos.append(k == 0 ? "" : ", ").append(k + 1);
+        }
+        for (int i = 0; i < aggs.size(); i++) sql.append(", ").append(aggs.get(i));
+        sql.append(" FROM ").append(source(appId, tableId)).append(where(spec.selections(), cols))
+           .append(" GROUP BY ").append(pos).append(" ORDER BY ").append(pos).append(" LIMIT ").append(MAX_CHAIN_ROWS + 1);
+        List<List<Object>> dimLabels = new ArrayList<>();
+        for (int k = 0; k < dims.size(); k++) dimLabels.add(new ArrayList<>());
+        List<List<Double>> values = new ArrayList<>();
+        for (int i = 0; i < aggs.size(); i++) values.add(new ArrayList<>());
+        boolean truncated = false;
+        try (Connection c = connection(); Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql.toString())) {
+            int n = 0;
+            while (rs.next()) {
+                if (++n > MAX_CHAIN_ROWS) { truncated = true; break; }
+                for (int k = 0; k < dims.size(); k++) dimLabels.get(k).add(rs.getString(k + 1));
+                for (int i = 0; i < aggs.size(); i++) values.get(i).add(rs.getDouble(dims.size() + i + 1));
+            }
+        }
+        List<SeriesOut> series = new ArrayList<>();
+        for (int i = 0; i < measures.size(); i++) {
+            MeasureSpec m = measures.get(i);
+            String label = m.label() != null && !m.label().isBlank() ? m.label()
+                    : displays != null && displays.get(m.field()) != null && !displays.get(m.field()).isBlank() ? displays.get(m.field()) : m.field();
+            series.add(new SeriesOut(label, values.get(i)));
+        }
+        Map<String, Object> warning = truncated
+                ? Map.of("code", "truncated", "message", "La tabla tiene más de " + MAX_CHAIN_ROWS + " combinaciones; se muestran las primeras. Filtra con una selección.")
+                : null;
+        return new QueryResult(new ArrayList<>(dimLabels.get(0)), series.isEmpty() ? List.of() : series.get(0).values(), null, series,
+                null, null, null, warning, dimLabels);
     }
 
     /** Valores distintos de un campo (panel de filtros) sobre todas las filas, con su frecuencia. */

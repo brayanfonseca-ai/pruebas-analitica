@@ -100,16 +100,16 @@ export const runQueryShape = {
     ),
   dimensions: z
     .array(dimensionSchema)
-    .min(2)
+    .min(1)
     .max(8)
     .optional()
     .describe(
-      "Dimensiones ENCADENADAS de una tabla simple (2 a 8): una fila por combinacion. La respuesta trae dimension_labels[k][fila] (valor de la dimension k), labels (= la 1.a) y series[m].values[fila]. Mas de 50 000 combinaciones se truncan con warning. No aplica a tablas big data ni consulta directa (solo usan 'dimension').",
+      "Dimensiones ENCADENADAS de una tabla simple (1 a 8): una fila por combinacion. La respuesta trae dimension_labels[k][fila] (valor de la dimension k), labels (= la 1.a) y series[m].values[fila]. Funciona en tablas en memoria, big data y consulta directa (GROUP BY de todas las dimensiones; las de otra tabla solo en memoria, con el modelo de relaciones; en big data y directa mezclar tablas da un error claro). Mas de 50 000 combinaciones (5 000 en consulta directa) se truncan con warning.",
     ),
   measures: z
     .array(measureSchema)
-    .min(1)
-    .describe("Medidas a calcular (al menos una)."),
+    .optional()
+    .describe("Medidas a calcular. Obligatorias salvo en la tabla simple (chart_type 'table' o con 'dimensions'): sin medidas devuelve las combinaciones distintas de las dimensiones."),
   chart_type: z
     .string()
     .optional()
@@ -148,7 +148,7 @@ const sheetObjectSchema = z
       .string()
       .min(1)
       .describe(
-        "Tipo de objeto. Datos: kpi|bar|line|pie|table|filterpane|combo|scatter|pivot|gauge|histogram|boxplot|treemap(block)|waterfall (ejes, subtotales, colores subida/bajada/total)|mekko (columnas de ancho variable al 100 %, hasta 2 dimensiones y 2 medidas)|funnel|sankey|map (mapa de burbujas por ciudad/departamento/pais)|text… (ver list_chart_types). Machine Learning: ml-clustermap|ml-elbow|ml-silhouette|ml-segments|ml-profile|ml-sizes|ml-actualpred|ml-importance|ml-coefs|ml-roc|ml-confusion|ml-leaderboard|ml-forecast|ml-corr|ml-pca|ml-anomaly|ml-rules|ml-metrics|ml-insights (requieren props.ml={experimentId,runId}; mas facil: add_ml_chart).",
+        "Tipo de objeto. Datos: kpi|bar|line|pie|table (tabla simple: hasta 8 dimensiones encadenadas como columnas en memoria, big data y consulta directa; la medida es OPCIONAL, sin ella muestra las combinaciones distintas)|filterpane|combo|scatter|pivot|gauge|histogram|boxplot|treemap(block)|waterfall (ejes, subtotales, colores subida/bajada/total)|mekko (columnas de ancho variable al 100 %, hasta 2 dimensiones y 2 medidas)|funnel|sankey|map (mapa de burbujas por ciudad/departamento/pais)|text… (ver list_chart_types). Machine Learning: ml-clustermap|ml-elbow|ml-silhouette|ml-segments|ml-profile|ml-sizes|ml-actualpred|ml-importance|ml-coefs|ml-roc|ml-confusion|ml-leaderboard|ml-forecast|ml-corr|ml-pca|ml-anomaly|ml-rules|ml-metrics|ml-insights (requieren props.ml={experimentId,runId}; mas facil: add_ml_chart).",
       ),
     title: z.string().optional().describe("Titulo del objeto."),
     dimension: z

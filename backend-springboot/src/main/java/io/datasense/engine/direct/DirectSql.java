@@ -135,16 +135,22 @@ final class DirectSql {
         boolean known = field != null && m.columns().contains(field);
         String type = effectiveTypes == null ? null : effectiveTypes.get(field);
         if (type == null || type.isBlank()) type = known ? m.type(field) : "text";
-        boolean numericAgg = agg.equals("sum") || agg.equals("avg") || agg.equals("min") || agg.equals("max");
-        if (numericAgg && (!known || !"number".equals(type))) agg = "count";
         if (agg.equals("count") || !known) return "CAST(COUNT(*) AS DOUBLE)";
         String col = num(m, field);
-        return switch (agg) {
+        String sql = switch (agg) {
             case "avg" -> "COALESCE(AVG(" + col + "), 0)";
             case "min" -> "COALESCE(MIN(" + col + "), 0)";
             case "max" -> "COALESCE(MAX(" + col + "), 0)";
             default -> "COALESCE(SUM(" + col + "), 0)";
         };
+        // Campo de texto (p. ej. una columna string de Athena con números): se agregan sus valores numéricos, como en
+        // Qlik; solo si no tiene ningún número en todo el resultado (texto puro) se cuenta.
+        return "number".equals(type) ? sql : numericOrCount(col, sql);
+    }
+
+    /** {@code sql} si el campo tiene algún valor numérico en la consulta; si es texto puro, el recuento de filas. */
+    static String numericOrCount(String col, String sql) {
+        return "CASE WHEN SUM(COUNT(" + col + ")) OVER () = 0 THEN CAST(COUNT(*) AS DOUBLE) ELSE " + sql + " END";
     }
 
     private static String composite(Meta m, MeasureSpec ms) {
@@ -218,6 +224,22 @@ final class DirectSql {
         return "SELECT CAST(" + ident(d1) + " AS VARCHAR) AS \"__l\", CAST(" + ident(d2) + " AS VARCHAR) AS \"__l2\", GROUPING(" + ident(d2)
                 + ") AS \"__g\"" + (measures.isEmpty() ? "" : ", " + select(measures, "x")) + " FROM " + m.from() + f.clause()
                 + " GROUP BY GROUPING SETS ((" + ident(d1) + ", " + ident(d2) + "), (" + ident(d1) + ")) ORDER BY 1, 2 LIMIT " + limit;
+    }
+
+    /**
+     * Tabla simple con N dimensiones: una fila por combinación (GROUP BY de todas). Sin medidas equivale a
+     * {@code SELECT DISTINCT}. Columnas: {@code __d0…__dN-1} y luego las medidas {@code __m0…}.
+     */
+    static String chain(Meta m, List<String> dims, List<String> measures, Filter f, int limit) {
+        StringBuilder sb = new StringBuilder("SELECT ");
+        List<String> pos = new ArrayList<>();
+        for (int k = 0; k < dims.size(); k++) {
+            sb.append(k == 0 ? "" : ", ").append("CAST(").append(ident(dims.get(k))).append(" AS VARCHAR) AS ").append(ident("__d" + k));
+            pos.add(String.valueOf(k + 1));
+        }
+        if (!measures.isEmpty()) sb.append(", ").append(select(measures, "x"));
+        return sb.append(" FROM ").append(m.from()).append(f.clause()).append(" GROUP BY ").append(String.join(", ", pos))
+                .append(" ORDER BY ").append(String.join(", ", pos)).append(" LIMIT ").append(limit).toString();
     }
 
     static String values(Meta m, String field, Filter f, String search, int limit) {

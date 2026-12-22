@@ -84,6 +84,20 @@ public final class AppModels {
         }
         /** Consulta de tabla con varias dimensiones encadenadas (columnas): dos o más {@code dimensions} activan ese modo. */
         public boolean chained() { return dimensions != null && dimensions.size() >= 2; }
+        /** Dimensiones de una tabla: {@code dimensions} si vienen, o la {@code dimension} de siempre. */
+        public List<FieldRef> chainDims() {
+            if (dimensions != null && dimensions.stream().anyMatch(java.util.Objects::nonNull))
+                return dimensions.stream().filter(java.util.Objects::nonNull).toList();
+            return dimension == null ? List.of() : List.of(dimension);
+        }
+        /**
+         * Tabla simple solo con dimensiones (sin medidas): una fila por combinación distinta de valores, como
+         * {@code SELECT DISTINCT}. Solo para {@code chart_type = "table"} o cuando llega {@code dimensions}.
+         */
+        public boolean distinctOnly() {
+            return (measures == null || measures.isEmpty()) && !chainDims().isEmpty()
+                    && (dimensions != null || "table".equals(chart_type));
+        }
     }
 
     /**

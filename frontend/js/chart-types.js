@@ -223,7 +223,9 @@ const DEFS = [
   {
     type: "table", label: "Tabla simple", icon: "table", group: "viz", available: true, render: "table",
     // Dimensiones ENCADENADAS: cada una es una columna más de la tabla (Dimensión 1, 2, 3…). Las alternativas son aparte.
-    roles: { dims: { min: 1, max: 8, numbered: true, labels: ["Dimensión"] }, measures: { min: 1, max: 5, labels: ["Columna"] } },
+    // La medida es opcional (como en Qlik): solo dimensiones = combinaciones distintas. Hace falta al menos 1 dimensión O 1 medida
+    // (ver isComplete).
+    roles: { dims: { min: 0, max: 8, numbered: true, labels: ["Dimensión"] }, measures: { min: 0, max: 5, labels: ["Columna"] } },
     size: { w: 12, h: 6 }, axes: false, legend: false, presentation: ["totals"],
   },
 
@@ -386,5 +388,6 @@ export function defaultProps(type) {
 /** ¿Tiene el objeto los datos mínimos que exige su tipo? */
 export function isComplete(def, props) {
   if (def.noData) return true;
+  if (def.type === "table") return props.dims.length + props.measures.length >= 1; // tabla simple: 1 dimensión O 1 medida
   return props.dims.length >= def.roles.dims.min && props.measures.length >= def.roles.measures.min;
 }

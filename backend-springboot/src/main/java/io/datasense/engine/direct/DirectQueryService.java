@@ -309,13 +309,44 @@ public class DirectQueryService {
 
     public QueryResult query(Meta meta, Map<String, Object> config, QuerySpec spec, Map<String, String> effectiveTypes, Map<String, String> displays) {
         List<MeasureSpec> measures = spec.measures() == null ? List.of() : spec.measures();
-        if (measures.isEmpty()) return new QueryResult(List.of(), List.of(), null, List.of());
-        for (FieldRef d : new FieldRef[]{spec.dimension(), spec.dimension2()})
+        if (measures.isEmpty() && !spec.distinctOnly()) return new QueryResult(List.of(), List.of(), null, List.of());
+        List<FieldRef> all = new ArrayList<>(java.util.Arrays.asList(spec.dimension(), spec.dimension2()));
+        all.addAll(spec.chainDims());
+        for (FieldRef d : all)
             if (d != null && d.expr() != null && !d.expr().isBlank())
                 throw new DirectException(Kind.UNSUPPORTED, "Las dimensiones calculadas no están disponibles en consulta directa: usa un campo de la tabla o carga la tabla en modo Big data.");
         Filter f = DirectSql.where(meta, spec.selections(), null);
         List<String> ms = DirectSql.measures(meta, measures, effectiveTypes);
         long t0 = System.currentTimeMillis();
+
+        // Tabla simple con varias dimensiones (o sin medidas): una fila por combinación, GROUP BY de todas las dimensiones.
+        if (spec.chained() || measures.isEmpty()) {
+            List<String> dims = new ArrayList<>();
+            for (FieldRef d : spec.chainDims()) {
+                if (!meta.columns().contains(d.field()))
+                    throw new DirectException(Kind.UNSUPPORTED, "El campo «" + d.field() + "» no está en la tabla en consulta directa.");
+                dims.add(d.field());
+            }
+            Fetch fe = fetch(meta.connectionId(), config, DirectSql.chain(meta, dims, ms, f, maxRows + 1), maxRows + 1);
+            boolean trunc = fe.result().rows().size() > maxRows;
+            int n = Math.min(maxRows, fe.result().rows().size());
+            List<List<Object>> dimLabels = new ArrayList<>();
+            for (int k = 0; k < dims.size(); k++) dimLabels.add(new ArrayList<>());
+            List<List<Double>> values = new ArrayList<>();
+            for (int i = 0; i < ms.size(); i++) values.add(new ArrayList<>());
+            for (int r = 0; r < n; r++) {
+                List<String> row = fe.result().rows().get(r);
+                for (int k = 0; k < dims.size(); k++) dimLabels.get(k).add(row.get(k) == null ? "" : row.get(k));
+                for (int i = 0; i < ms.size(); i++) values.get(i).add(dbl(row.get(dims.size() + i)));
+            }
+            List<SeriesOut> series = new ArrayList<>();
+            for (int i = 0; i < measures.size(); i++) series.add(new SeriesOut(label(measures.get(i), displays), values.get(i)));
+            Map<String, Object> warning = trunc
+                    ? Map.of("code", "truncated", "message", "Consulta directa: la tabla muestra las primeras " + maxRows + " combinaciones. Filtra con una selección para ver el resto.")
+                    : null;
+            return new QueryResult(new ArrayList<>(dimLabels.get(0)), series.isEmpty() ? List.of() : series.get(0).values(), null, series,
+                    null, null, null, warning, dimLabels).withDirect(info(fe, System.currentTimeMillis() - t0, f, meta, trunc));
+        }
 
         if (spec.dimension() == null) {
             Fetch fe = fetch(meta.connectionId(), config, DirectSql.total(meta, ms, f), 1);

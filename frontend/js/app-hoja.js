@@ -935,6 +935,13 @@ export async function render(mount, ctx) {
 
   function itemLabel(item) { return item.label || defaultLabel(item); }
 
+  /** Medida fx de una sola agregación sobre un campo (Sum([Ventas])): su agregación se puede cambiar desde la lista. */
+  function simpleAggExpr(item) {
+    if (item?.source !== "expr" || item.formula || item.parts || item.calc || !item.table || !item.field) return null;
+    const mt = /^\s*(sum|avg|count|min|max)\s*\(\s*(\[[^\]]+\]|[^\s()[\],]+)\s*\)\s*$/i.exec(item.expression || "");
+    return mt ? { agg: mt[1].toLowerCase(), arg: mt[2] } : null;
+  }
+
   /**
    * Nombre para mostrar de un campo en la barra de filtros: la etiqueta de la dimensión maestra que lo usa, o la
    * etiqueta de la dimensión en algún objeto de la hoja (incluidos los de contenedores); si no hay, el nombre del campo.
@@ -1465,14 +1472,14 @@ export async function render(mount, ctx) {
 
       if (r === "table" || r === "pivot") {
         let totals = null;
-        if (p.look.totals !== false && p.measures.length) {
+        if (p.look.totals !== false && spec.measures.length && dimFields.length) {
           // Una sola consulta sin dimensión devuelve el total de todas las medidas (values[i] = medida i).
           totals = await api.query(ctx.appId, { measures: spec.measures, selections: spec.selections })
             .then((x) => spec.measures.map((_, i) => x.values?.[i] ?? null)).catch(() => null);
           if (tokens.get(o.id) !== token) return;
         }
         const chainFields = r === "table" ? dimFields.map((d) => d.field) : [];
-        const chained = chainFields.length >= 2 && !!result.dimension_labels;
+        const chained = chainFields.length >= 1 && !!result.dimension_labels;
         renderTable(body, p, result, totals, {
           onSelect: chained ? null : onSelect, selectedValues, dimLabel: itemLabel(p.dims[0]), measureLabels: p.measures.map(itemLabel),
           dimLabels: p.dims.map(itemLabel),
@@ -1480,9 +1487,6 @@ export async function render(mount, ctx) {
           selectedByDim: chained ? chainFields.map((f) => st.selections[f] || []) : [],
           note: result.warning?.message || "",
         });
-        if (chainFields.length >= 2 && !result.dimension_labels) {
-          body.querySelector(".ho-table-wrap")?.insertAdjacentHTML("afterbegin", `<div class="ho-table-note">Con consulta directa o big data la tabla solo muestra la primera dimensión.</div>`);
-        }
         return;
       }
       if (r === "treemap") { renderTreemap(body, p, result); return; }
@@ -1516,9 +1520,11 @@ export async function render(mount, ctx) {
       const r = def.roles[kind];
       if (!r || r.max === 0) return "";
       const have = p[kind === "dims" ? "dims" : "measures"].length;
-      if (have >= r.min) return "";
+      // Tabla simple: sin datos se pide una dimensión O una medida (ambas son opcionales por separado).
+      const need = def.type === "table" ? 1 : r.min;
+      if (have >= need) return "";
       const slots = [];
-      for (let i = have; i < r.min; i++) {
+      for (let i = have; i < need; i++) {
         slots.push(`<div class="ho-empty-role">${esc(roleLabel(def, kind, i))}</div>
           ${st.edit ? `<button class="ho-empty-add" data-add="${kind}">Añadir</button>` : ""}`);
       }
@@ -1529,6 +1535,7 @@ export async function render(mount, ctx) {
         <span class="ho-empty-ico">${typeIcon(def.icon)}</span>
         ${block("dims", "Dimensiones")}
         ${block("measures", "Medidas")}
+        ${def.type === "table" && st.edit ? `<div class="ho-empty-note">Añade una dimensión o una medida (la medida es opcional).</div>` : ""}
         ${st.edit ? "" : `<div class="ho-empty-note">Datos incompletos</div>`}
       </div>`;
     body.querySelectorAll("[data-add]").forEach((b) => {
@@ -2700,9 +2707,9 @@ export async function render(mount, ctx) {
             ${item.source === "master" ? `<p class="ho-p-hint">Guardada en Medidas y dimensiones${r ? "" : " · eliminada: quítela o reemplácela"}.</p>` : ""}
             ${item.source === "expr" ? `<p class="ho-p-hint">Expresión: <code>${esc(item.expression)}</code></p>` : ""}
             <div class="ho-p-field"><label class="ho-p-label">Etiqueta</label><input data-item-label value="${esc(item.label || "")}" placeholder="${esc(defaultLabel(item))}" /></div>
-            ${isMeasure && item.source === "field" ? `
+            ${isMeasure && (item.source === "field" || simpleAggExpr(item)) ? `
               <div class="ho-p-field"><label class="ho-p-label">Agregación</label>
-                <select data-item-agg>${Object.entries(AGG_NAME).map(([k, v]) => `<option value="${k}" ${item.agg === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>` : ""}
+                <select data-item-agg>${Object.entries(AGG_NAME).map(([k, v]) => `<option value="${k}" ${(item.agg || simpleAggExpr(item)?.agg || "sum") === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>` : ""}
             ${isMeasure ? `
               <div class="ho-p-field"><label class="ho-p-label">Modificador</label>
                 <select data-item-mod>
@@ -2762,6 +2769,7 @@ export async function render(mount, ctx) {
           <div class="ho-role-title">${title}</div>
           ${list.map((it, i) => itemRow(kind, it, i)).join("")}
           ${list.length < r.max ? `<div class="ho-role-label">${esc(roleLabel(def, key, list.length))}</div><button class="ho-add-btn" data-add-kind="${kind}">Añadir</button>` : ""}
+          ${def.type === "table" && kind === "measure" && !list.length ? `<p class="ho-p-hint">Opcional. Sin medidas, la tabla muestra las combinaciones distintas de las dimensiones.</p>` : ""}
           ${canAlt ? `
             <div class="ho-alt-block">
               <div class="ho-role-sublabel">${kind === "measure" ? "Medidas alternativas" : "Dimensiones alternativas"}</div>
@@ -2792,7 +2800,7 @@ export async function render(mount, ctx) {
           <select id="pSortBy">
             <option value="auto" ${sort.by === "auto" ? "selected" : ""}>Automático (fechas y números de menor a mayor)</option>
             <option value="dim" ${sort.by === "dim" ? "selected" : ""}>${esc(itemLabel(p.dims[0] || {}))} (dimensión)</option>
-            <option value="measure" ${sort.by === "measure" ? "selected" : ""}>${esc(itemLabel(p.measures[0] || {}))} (medida)</option>
+            ${p.measures.length || obj.type !== "table" ? `<option value="measure" ${sort.by === "measure" ? "selected" : ""}>${esc(itemLabel(p.measures[0] || {}))} (medida)</option>` : ""}
           </select></div>
         ${sort.by !== "auto" ? `<div class="ho-seg">
           <button class="${sort.dir === "asc" ? "on" : ""}" data-sort-dir="asc">${sort.by === "dim" ? "A → Z" : "Ascendente"}</button>
@@ -3075,7 +3083,13 @@ export async function render(mount, ctx) {
         rerenderPane();
       });
       d.querySelector("[data-item-agg]")?.addEventListener("change", (e) => {
-        updateObjProps(obj, () => { list[i].agg = e.target.value; });
+        updateObjProps(obj, () => {
+          const it = list[i], agg = e.target.value;
+          // Expresión simple Sum([campo]): se reescribe la función para que la expresión y el cálculo coincidan.
+          const sx = simpleAggExpr(it);
+          if (sx) it.expression = `${AGG_LABEL[agg]}(${sx.arg})`;
+          it.agg = agg;
+        });
         rerenderPane();
       });
       // Módulo de formato: se despliega bajo el botón; cada cambio se aplica al gráfico en vivo.
@@ -3404,7 +3418,7 @@ export async function render(mount, ctx) {
     };
     const nCm = (st.comments || []).filter((c) => c.object_id === id && !c.resolved).length;
     // «Ver datos» y «Descargar» (como en Qlik): la misma consulta dimensión + medidas que dibuja el objeto.
-    const hasData = !def.noData && def.render !== "filterpane" && !String(o.type).startsWith("ml-") && o.props.measures.length > 0;
+    const hasData = !def.noData && def.render !== "filterpane" && !String(o.type).startsWith("ml-") && (o.props.measures.length > 0 || (o.type === "table" && o.props.dims.length > 0));
     const noDataWhy = "Este objeto no tiene medidas que mostrar como tabla";
     const fetchData = async () => {
       const spec = buildQuery(def, withFormats(drillProps(o.props, def)), resolveItem, st.selections);
@@ -3432,7 +3446,7 @@ export async function render(mount, ctx) {
         const { res } = await fetchData();
         const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
         const dl = res.dimension_labels;
-        const rows = dl && dl.length >= 2
+        const rows = dl && (dl.length >= 2 || !(res.series || []).length)
           ? [[...o.props.dims.slice(0, dl.length).map(itemLabel), ...measureLabels], ...dl[0].map((_, i) => [...dl.map((c) => c[i]), ...res.series.map((s) => s.values[i])])]
           : res.labels
           ? [[dimLabel, ...measureLabels], ...res.labels.map((l, i) => [l, ...res.series.map((s) => s.values[i])])]

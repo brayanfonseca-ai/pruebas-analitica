@@ -81,14 +81,16 @@ export function buildQuery(def, props, resolve, selections) {
       return spec;
     })
     .filter(Boolean);
-  if (!measures.length) return null;
+  // Tabla simple: la medida es opcional (solo dimensiones = combinaciones distintas); necesita 1 dimensión O 1 medida.
+  const isTable = def.type === "table";
+  if (!measures.length && !(isTable && dims.length)) return null;
   const spec = { measures, chart_type: def.type, selections: mergeSelections(selections, props.filters) };
   if (def.roles.dims.max > 0 && dims[0]) {
     spec.dimension = { table: dims[0].table, field: dims[0].field };
     if (dims[0].expr) spec.dimension.expr = dims[0].expr; // dimensión calculada: el motor la evalúa por fila
-    // Tabla simple con varias dimensiones: todas son columnas (una fila por combinación). `dimension` queda como la 1.ª
-    // para los motores que no la soportan (consulta directa / big data), que solo devuelven esa columna.
-    if (def.type === "table" && dims.length >= 2) {
+    // Tabla simple con varias dimensiones (o sin medidas): todas son columnas (una fila por combinación) en todos los
+    // motores (memoria, big data y consulta directa). `dimension` queda como la 1.ª por compatibilidad.
+    if (isTable && (dims.length >= 2 || !measures.length)) {
       spec.dimensions = dims.map((d) => (d.expr ? { table: d.table, field: d.field, expr: d.expr } : { table: d.table, field: d.field }));
     }
   }
@@ -640,8 +642,21 @@ export function renderKpi(host, props, result) {
    Tabla simple. totals: [valor por medida] calculados por el motor (KPI).
    -------------------------------------------------------------------------- */
 export function renderTable(host, props, result, totals, { onSelect, selectedValues = [], dimLabel: dimName, measureLabels = [], dimLabels = [], onSelectDim, selectedByDim = [], note = "" } = {}) {
-  if (result.dimension_labels && result.dimension_labels.length >= 2) {
+  // Varias dimensiones, o una sola sin medidas (combinaciones distintas): tabla encadenada.
+  if (result.dimension_labels && (result.dimension_labels.length >= 2 || !(result.series || []).length)) {
     return renderChainedTable(host, props, result, totals, { dimLabels, measureLabels, onSelectDim, selectedByDim, note });
+  }
+  // Solo medidas (sin dimensiones): una fila con el valor de cada medida.
+  if (!result.dimension_labels && !(props.dims || []).length && (result.values || []).length) {
+    const heads = result.values.map((_, i) => measureLabels[i] || props.measures[i]?.label || `Medida ${i + 1}`);
+    const fm = result.values.map((_, i) => props.measures[i]?.fmt);
+    const c1 = (v, f) => (typeof v === "number" && (!f || f === "auto") && Math.abs(v) >= 100 ? NF_INT.format(v) : fmtAs(v, f));
+    host.innerHTML = `
+      <div class="ho-table-wrap">
+        <table class="ho-table"><thead><tr>${heads.map((h) => `<th class="num">${esc(h)}</th>`).join("")}</tr></thead>
+        <tbody><tr>${result.values.map((v, i) => `<td class="num">${esc(c1(v, fm[i]))}</td>`).join("")}</tr></tbody></table>
+      </div>`;
+    return null;
   }
   const data = applySortLimit(result, props);
   const dimLabel = dimName || props.dims[0]?.label || "Dimensión";
@@ -685,8 +700,8 @@ function renderChainedTable(host, props, result, totals, { dimLabels, measureLab
   let idx = Array.from({ length: rowsN }, (_, i) => i);
   if (props.addons?.includeZero === false) idx = idx.filter((i) => series.some((s) => Number(s.values[i]) !== 0 && s.values[i] != null));
   const cmpTxt = (a, b) => String(a ?? "").localeCompare(String(b ?? ""), "es", { numeric: true });
-  if (by === "measure") idx.sort((a, b) => sign * ((series[0].values[a] ?? 0) - (series[0].values[b] ?? 0)));
-  else if (by === "auto" && props._autoSortMeasure) idx.sort((a, b) => (series[0].values[b] ?? 0) - (series[0].values[a] ?? 0));
+  if (by === "measure" && series.length) idx.sort((a, b) => sign * ((series[0].values[a] ?? 0) - (series[0].values[b] ?? 0)));
+  else if (by === "auto" && props._autoSortMeasure && series.length) idx.sort((a, b) => (series[0].values[b] ?? 0) - (series[0].values[a] ?? 0));
   else idx.sort((a, b) => { for (let k = 0; k < n; k++) { const c = cmpTxt(cols[k][a], cols[k][b]); if (c) return (by === "dim" ? sign : 1) * c; } return 0; });
   const limit = Number(props.addons?.limit) || 0;
   if (limit > 0) idx = idx.slice(0, limit);
@@ -694,7 +709,7 @@ function renderChainedTable(host, props, result, totals, { dimLabels, measureLab
   const heads = series.map((s, i) => measureLabels[i] || props.measures[i]?.label || s.label || `Medida ${i + 1}`);
   const mFmt = series.map((_, i) => props.measures[i]?.fmt);
   const cell = (v, f) => (typeof v === "number" && (!f || f === "auto") && Math.abs(v) >= 100 ? NF_INT.format(v) : fmtAs(v, f));
-  const showTotals = props.look?.totals !== false && totals;
+  const showTotals = props.look?.totals !== false && totals && series.length > 0; // sin medidas no hay fila de totales
   const dimHeads = cols.map((_, k) => dimLabels[k] || props.dims[k]?.label || `Dimensión ${k + 1}`);
   const clickable = !!onSelectDim;
   host.innerHTML = `

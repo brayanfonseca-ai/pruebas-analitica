@@ -95,7 +95,7 @@ const ML_ALGORITHMS = {
 
 const CHART_TYPES = {
   datos: {
-    nota: "Formato plano en create_sheet/update_sheet: {type, title, dimension:'campo' | ['c1','c2'], measure:{field,agg} | [..], x,y,w,h}. Rejilla de 24 columnas, sin solapes. boxplot y distribution: dimension ['grupo'] o ['grupo','detalle'] (el detalle es el campo en el que se evalua la medida; sin el, cada fila es un punto) y 1 medida; sus datos salen de query_distribution. pivot, gridchart, sankey y orgchart con 2 dimensiones se calculan en UNA consulta (run_query con dimension2).",
+    nota: "Formato plano en create_sheet/update_sheet: {type, title, dimension:'campo' | ['c1','c2'], measure:{field,agg} | [..], x,y,w,h}. Rejilla de 24 columnas, sin solapes. table (tabla simple): hasta 8 dimensiones encadenadas (una columna cada una) en tablas en memoria, big data y consulta directa; la medida es OPCIONAL (sin medidas muestra las combinaciones distintas) y basta 1 dimension O 1 medida. boxplot y distribution: dimension ['grupo'] o ['grupo','detalle'] (el detalle es el campo en el que se evalua la medida; sin el, cada fila es un punto) y 1 medida; sus datos salen de query_distribution. pivot, gridchart, sankey y orgchart con 2 dimensiones se calculan en UNA consulta (run_query con dimension2).",
     visualizaciones: ["bar", "line", "pie", "combo", "scatter", "kpi", "gauge", "table", "pivot", "annotationtable", "filterpane", "histogram", "boxplot", "distribution", "block", "gridchart", "funnel", "waterfall", "bulletchart", "mekko", "sankey", "map", "orgchart"],
     cuadro_de_mando: ["text", "button", "variableinput", "slider", "datepicker", "animator", "nlinsights", "hline", "navmenu", "image", "video", "layoutcontainer", "tabcontainer", "matrixcontainer"],
     cuadro_de_mando_props: {

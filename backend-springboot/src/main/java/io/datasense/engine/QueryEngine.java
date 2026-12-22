@@ -74,9 +74,10 @@ public final class QueryEngine {
                                   Map<String, Map<String, String>> effectiveTypes,
                                   Map<String, Map<String, String>> displays, List<DataModel.Link> links) {
         List<MeasureSpec> measures = spec.measures() == null ? List.of() : spec.measures();
-        if (measures.isEmpty()) return new QueryResult(List.of(), List.of(), null, List.of());
+        if (measures.isEmpty() && !spec.distinctOnly()) return new QueryResult(List.of(), List.of(), null, List.of());
         // Sin relaciones del Modelado de datos las tablas son independientes (ya no se unen solas por el nombre del campo).
         List<DataModel.PairLink> pairs = DataModel.pairs(links != null ? links : List.of());
+        if (measures.isEmpty()) return distinct(tables, spec, effectiveTypes, displays, pairs);
 
         // Una dimensión de otra tabla sin camino de relaciones hasta la medida no se puede cruzar: aviso claro.
         QueryResult unrelated = unrelated(tables, spec, measures, pairs);
@@ -208,6 +209,34 @@ public final class QueryEngine {
         return new QueryResult(labels, firstValues, null, series);
     }
 
+    /**
+     * Tabla simple sin medidas: combinaciones distintas de las dimensiones (columnas), con las selecciones aplicadas.
+     * Una dimensión de otra tabla se lleva por el camino de relaciones; sin camino se avisa en vez de quitar columnas.
+     */
+    private static QueryResult distinct(Map<String, DataFrame> tables, QuerySpec spec,
+                                        Map<String, Map<String, String>> effectiveTypes,
+                                        Map<String, Map<String, String>> displays, List<DataModel.PairLink> pairs) {
+        List<FieldRef> dims = spec.chainDims();
+        String base = dims.get(0).table();
+        if (base == null || !tables.containsKey(base)) return new QueryResult(List.of(), List.of(), null, List.of());
+        Set<String> bad = new java.util.LinkedHashSet<>();
+        for (FieldRef d : dims)
+            if (d.table() != null && !d.table().equals(base) && tables.containsKey(d.table()) && !connected(pairs, base, d.table())) {
+                bad.add(base);
+                bad.add(d.table());
+            }
+        if (!bad.isEmpty())
+            return new QueryResult(List.of(), List.of(), null, List.of(), null, null, null,
+                    Map.of("code", "unrelated_tables", "message", UNRELATED_MSG, "tables", new ArrayList<>(bad)));
+        tables = associate(tables, spec.selections(), pairs);
+        DataFrame f = tables.get(base);
+        for (FieldRef d : dims) {
+            f = withDim(tables, f, base, d, spec.selections(), pairs);
+            if (f == null) return new QueryResult(List.of(), List.of(), null, List.of());
+        }
+        return aggregateChain(f, applySelections(f, spec.selections()), spec, List.of(), effectiveTypes, displays);
+    }
+
     /** Máximo de filas (combinaciones de dimensiones) que devuelve una tabla encadenada. */
     static final int MAX_CHAIN_ROWS = 50_000;
 
@@ -219,7 +248,7 @@ public final class QueryEngine {
     private static QueryResult aggregateChain(DataFrame df, boolean[] keep, QuerySpec spec, List<MeasureSpec> measures,
                                               Map<String, Map<String, String>> effectiveTypes,
                                               Map<String, Map<String, String>> displays) {
-        List<FieldRef> dims = spec.dimensions().stream().filter(java.util.Objects::nonNull).toList();
+        List<FieldRef> dims = spec.chainDims();
         int[] di = new int[dims.size()];
         for (int k = 0; k < di.length; k++) {
             di[k] = df.indexOf(dims.get(k).field());
@@ -264,7 +293,7 @@ public final class QueryEngine {
         Map<String, Object> warning = truncated
                 ? Map.of("code", "truncated", "message", "La tabla tiene más de " + MAX_CHAIN_ROWS + " combinaciones; se muestran las primeras. Filtra con una selección.")
                 : null;
-        return new QueryResult(new ArrayList<>(dimLabels.get(0)), series.get(0).values(), null, series, null, null, null, warning, dimLabels);
+        return new QueryResult(new ArrayList<>(dimLabels.get(0)), series.isEmpty() ? List.of() : series.get(0).values(), null, series, null, null, null, warning, dimLabels);
     }
 
     /**
@@ -338,10 +367,10 @@ public final class QueryEngine {
         if (m.composite()) return aggregateComposite(df, rowIdx, m);
         int measIdx = df.indexOf(m.field());
         String agg = m.agg() == null ? "sum" : m.agg();
-        // Degradación coherente: sum/avg/min/max sobre un campo cuyo tipo efectivo
-        // NO es number no tiene sentido (texto = dimensión) -> contar en su lugar.
+        // Suma, Promedio, Mínimo y Máximo usan los valores numéricos del campo aunque su tipo sea texto (campo mixto:
+        // números con algunos «N/A» o «-»), como en Qlik. Solo un campo sin ningún número (texto puro) se cuenta.
         boolean numericAgg = "sum".equals(agg) || "avg".equals(agg) || "min".equals(agg) || "max".equals(agg);
-        if (numericAgg && !"number".equals(effectiveType(df, m, effectiveTypes))) {
+        if (numericAgg && !"number".equals(effectiveType(df, m, effectiveTypes)) && !Profiler.hasNumeric(df.rows(), measIdx)) {
             agg = "count";
         }
         if ("count".equals(agg)) return rowIdx.length;

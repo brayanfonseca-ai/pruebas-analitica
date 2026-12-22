@@ -19,6 +19,7 @@ Para contener el coste y la carga del servidor:
 | Poda de particiones | Una selección sobre una clave de partición va en el `WHERE` con el tipo nativo (sin `CAST`), para que Athena lea solo esa partición. Si una consulta no filtra por partición, el objeto avisa. | automático |
 | Reutilización de resultados de Athena | `ResultReuseConfiguration` con edad máxima configurable; cubre el caso de reinicio del servidor o de varias instancias. | `DATASENSE_DIRECT_REUSE_MIN` (60; 0 = apagado) |
 | Una sola pasada para dos dimensiones | La tabla dinámica usa `GROUPING SETS`: celdas y totales en una consulta. | automático |
+| Tabla simple con varias dimensiones | `DirectSql.chain`: `GROUP BY` de todas las dimensiones (una fila por combinación) en una consulta, con la misma caché, cola y tope de filas; devuelve `dimension_labels[k][fila]` como el motor en memoria. Sin medidas equivale a `SELECT DISTINCT`. Pasado el tope se corta y se avisa (`warning` y aviso de la consulta). | automático |
 | Valores de campo | `SELECT DISTINCT` con `LIMIT` y búsqueda `LIKE`; una sola consulta por campo (sin la de «excluidos»). | `limit`, `search` |
 
 ## Alternativas comparadas
@@ -76,7 +77,7 @@ Son cálculos con supuestos, no mediciones en Athena. Lo que decide el coste es 
 - **Dimensiones calculadas y medidas con funciones** que no sean aritmética entre agregaciones: se rechazan con un mensaje.
 - **Diagrama de caja y de distribución:** necesitan filas, no agregados. Se rechazan.
 - **Transformar (pasos del asistente):** no se aplican; para filtrar o renombrar usa una consulta SQL propia.
-- **Tablas:** el detalle se corta en `DATASENSE_DIRECT_MAX_ROWS` grupos y el objeto lo indica.
+- **Tablas:** el detalle se corta en `DATASENSE_DIRECT_MAX_ROWS` grupos y el objeto lo indica. La **Tabla simple** admite varias dimensiones encadenadas (columnas) y puede no tener medida (combinaciones distintas); todas las dimensiones deben ser de la misma tabla directa, si no responde el aviso «la consulta directa no asocia tablas» en vez de quitar columnas.
 
 ## Script
 

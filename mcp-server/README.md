@@ -90,7 +90,7 @@ En JSON los backslash de Windows se escapan como doble backslash (`\\`).
 | --- | --- | --- |
 | `create_app` | Crea una aplicacion. | `POST /api/v1/apps` |
 | `delete_app` | **Destructiva:** elimina una aplicacion y su contenido. | `DELETE /api/v1/apps/{appId}` |
-| `run_query` | Query/agregacion sobre todo el dataset (KPI o labels+series; con `dimension2`, cruce `labels`×`labels2` con `matrix` en una sola consulta; con `dimensions` (2-8), tabla con dimensiones encadenadas: `dimension_labels[k][fila]` + `series`). | `POST /api/v1/apps/{appId}/query` |
+| `run_query` | Query/agregacion sobre todo el dataset (KPI o labels+series; con `dimension2`, cruce `labels`×`labels2` con `matrix` en una sola consulta; con `dimensions` (1-8), tabla con dimensiones encadenadas en memoria, big data y consulta directa: `dimension_labels[k][fila]` + `series`; sin `measures` en la tabla simple, combinaciones distintas). | `POST /api/v1/apps/{appId}/query` |
 | `query_distribution` | Distribución de una medida por grupo para caja y distribución: min, Q1, mediana, Q3, max, media, bigotes y atípicos (1,5×IQR), con `detail` opcional y `points`. | `POST /api/v1/apps/{appId}/query/distribution` |
 | `set_script` | Guarda (reemplaza) el script de carga. | `PUT /api/v1/apps/{appId}/script` |
 | `run_script` | Ejecuta el script y recarga el modelo. Cada `CREATE TABLE` produce su tabla; con `USE CONNECTION 'c'` la sentencia va a esa conexión con cualquier conector (SQL Server, Postgres, MySQL, Oracle, Redshift, Athena, gateway) y crea la tabla aunque sea nueva; con `-- #bigdata` encola la carga por segmentos y con `-- #directquery` registra la consulta directa, con el SELECT de la sentencia. | `POST /api/v1/apps/{appId}/script/run` |
