@@ -64,11 +64,12 @@ public class DataController {
      */
     @PostMapping("/tables")
     @ResponseStatus(HttpStatus.CREATED)
-    public TableOut upload(@PathVariable String appId,
+    public Map<String, Object> upload(@PathVariable String appId,
                            @RequestParam(value = "file", required = false) MultipartFile file,
                            @RequestParam(value = "upload_id", required = false) String uploadId,
                            @RequestParam(value = "sheet", required = false) String sheet,
-                           @RequestParam(value = "header_row", required = false) Integer headerRow) {
+                           @RequestParam(value = "header_row", required = false) Integer headerRow,
+                           jakarta.servlet.http.HttpServletRequest request) {
         requireApp(appId);
         if (headerRow != null && headerRow < 1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La fila de encabezados empieza en 1.");
         TableIngest.Staged staged = null;
@@ -89,9 +90,9 @@ public class DataController {
                 throw new IllegalArgumentException("Adjunta un archivo Excel (.xlsx, .xlsm, .xls) o de texto (.csv, .tsv, .txt).");
             }
             TableIngest.Converted c = ingest.convert(source, filename, sheet, headerRow);
-            TableOut out = persist(appId, filename, sheet != null && !sheet.isBlank(), c);
+            Saved saved = persist(appId, filename, defaultName(filename, sheet != null && !sheet.isBlank() && c.sheetCount() > 1 ? c.sheet() : null), c, request);
             if (staged != null) { ingest.discard(staged); staged = null; }
-            return out;
+            return saved.asMap(json);
         } catch (TableIngest.TooLarge e) {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, e.getMessage());
         } catch (IllegalArgumentException e) {
@@ -157,7 +158,7 @@ public class DataController {
     @ResponseStatus(HttpStatus.CREATED)
     @SuppressWarnings("unchecked")
     public Map<String, Object> loadSheets(@PathVariable String appId, @PathVariable String uploadId,
-                                          @RequestBody Map<String, Object> body) {
+                                          @RequestBody Map<String, Object> body, jakarta.servlet.http.HttpServletRequest request) {
         requireApp(appId);
         Object raw = body == null ? null : body.get("sheets");
         if (!(raw instanceof List<?> req) || req.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Elige al menos una hoja.");
@@ -165,8 +166,8 @@ public class DataController {
         TableIngest.Staged staged;
         try { staged = ingest.staged(uploadId, appId); }
         catch (IllegalArgumentException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage()); }
+        // Una hoja que ya existe como tabla de archivo la reemplaza (se respalda); solo se vigilan nombres repetidos dentro de esta carga.
         java.util.Set<String> taken = new java.util.HashSet<>();
-        for (Map<String, Object> t : tables.listTables(appId)) taken.add(String.valueOf(t.get("name")).toLowerCase(java.util.Locale.ROOT));
         List<Map<String, Object>> done = new ArrayList<>();
         List<Map<String, Object>> errors = new ArrayList<>();
         for (Object o : req) {
@@ -181,14 +182,17 @@ public class DataController {
                 if (header != null && header < 1) throw new IllegalArgumentException("La fila de encabezados empieza en 1.");
                 String name = e.get("name") == null || String.valueOf(e.get("name")).isBlank() ? defaultName(staged.filename(), sheet) : String.valueOf(e.get("name")).strip();
                 if (taken.contains(name.toLowerCase(java.util.Locale.ROOT)))
-                    throw new IllegalArgumentException("Ya existe una tabla llamada «" + name + "» en esta app. Elige otro nombre.");
+                    throw new IllegalArgumentException("Dos hojas se llamarían «" + name + "». Cambia el nombre de una de las tablas.");
                 TableIngest.Converted c = ingest.convert(staged.path(), staged.filename(), sheet, header);
-                TableOut out = persist(appId, staged.filename(), name, c);
+                Saved saved = persist(appId, staged.filename(), name, c, request);
+                TableOut out = saved.out();
                 taken.add(name.toLowerCase(java.util.Locale.ROOT));
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("sheet", sheet);
-                item.put("table", out);
-                item.put("script", sheetScript(staged.filename(), sheet, out.name(), out.columns().stream().map(cp -> cp.name()).toList()));
+                item.put("table", saved.asMap(json));
+                // Una tabla reemplazada ya tiene su bloque en el script (el servidor lo puso al día): no se vuelve a ofrecer.
+                item.put("script", saved.info().isEmpty() ? sheetScript(staged.filename(), sheet, out.name(), out.columns().stream().map(cp -> cp.name()).toList()) : "");
+                item.put("replaced", !saved.info().isEmpty());
                 done.add(item);
             } catch (IllegalArgumentException | IllegalStateException | IOException | ResponseStatusException ex) {
                 Map<String, Object> err = new LinkedHashMap<>();
@@ -244,19 +248,196 @@ public class DataController {
         return m;
     }
 
-    /** Guarda la tabla ya convertida: tabla normal (CSV) o tabla grande (Parquet + muestra). */
-    private TableOut persist(String appId, String filename, boolean sheetChosen, TableIngest.Converted c) {
-        // Varias hojas del mismo libro: cada tabla lleva el nombre de su hoja para no chocar.
-        return persist(appId, filename, defaultName(filename, sheetChosen && c.sheetCount() > 1 ? c.sheet() : null), c);
-    }
-
     /** Nombre de la tabla: el del archivo sin extensión, más «_hoja» cuando viene de una hoja de un libro con varias. */
     private static String defaultName(String filename, String sheet) {
         String base = filename.contains(".") ? filename.substring(0, filename.lastIndexOf('.')) : filename;
         return sheet != null && !sheet.isBlank() ? base + "_" + sheet : base;
     }
 
-    private TableOut persist(String appId, String filename, String name, TableIngest.Converted c) {
+    /** Tabla guardada. {@code info} va vacío para una tabla nueva; si reemplazó otra, trae lo que cambió. */
+    private record Saved(TableOut out, Map<String, Object> info) {
+        Map<String, Object> asMap(com.fasterxml.jackson.databind.ObjectMapper json) {
+            Map<String, Object> m = json.convertValue(out, new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String, Object>>() {});
+            m.putAll(info);
+            return m;
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired private com.fasterxml.jackson.databind.ObjectMapper json;
+    @org.springframework.beans.factory.annotation.Autowired private io.datasense.repo.ConnectionRepository connections;
+    @org.springframework.beans.factory.annotation.Autowired private OrphanTables orphanTables;
+    @org.springframework.beans.factory.annotation.Autowired private ScriptController scripts;
+    @org.springframework.beans.factory.annotation.Autowired private io.datasense.engine.prepare.PrepareService prepareSvc;
+    @org.springframework.beans.factory.annotation.Autowired private io.datasense.repo.CalculatedFieldRepository calcFields;
+    @org.springframework.beans.factory.annotation.Autowired private io.datasense.ask.AskService ask;
+
+    /**
+     * La tabla de la app que ya se llama así (sin distinguir mayúsculas), o null. Si existe pero no viene de un archivo (la
+     * produce una cápsula, una conexión o una sentencia del script) no se pisa: 409 con el motivo.
+     */
+    private Map<String, Object> sameNameFileTable(String appId, String name) {
+        for (Map<String, Object> t : tables.listTables(appId)) {
+            if (!String.valueOf(t.get("name")).strip().equalsIgnoreCase(name.strip())) continue;
+            String src = String.valueOf(t.get("source_name"));
+            boolean derived = connections.tableSources(appId).containsKey(String.valueOf(t.get("id")))
+                    || src.startsWith("Script SQL") || src.startsWith("capsule:") || src.startsWith("conn:") || src.startsWith("Preparar datos");
+            if (derived) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Ya existe una tabla «" + t.get("name") + "» en esta app que no viene de un archivo (origen: " + src + "). Elige otro nombre.");
+            return t;
+        }
+        return null;
+    }
+
+    /** Guarda la tabla ya convertida: tabla normal (CSV) o tabla grande (Parquet + muestra). Si ya hay una tabla de archivo con ese nombre, la reemplaza. */
+    private Saved persist(String appId, String filename, String name, TableIngest.Converted c, jakarta.servlet.http.HttpServletRequest request) {
+        Map<String, Object> existing = sameNameFileTable(appId, name.isBlank() ? "tabla" : name);
+        if (existing == null) return new Saved(persistNew(appId, filename, name, c), Map.of());
+        String exId = String.valueOf(existing.get("id"));
+        if (!big.isBig(appId, exId) && c.bigDir() == null) return replaceExisting(appId, existing, filename, c, request);
+        // Tabla grande (la anterior o la nueva): no hay reemplazo en el sitio; la anterior se respalda y se retira, y se crea la nueva.
+        List<String> oldCols = new ArrayList<>();
+        for (Map<String, Object> col : tables.listColumns(exId)) oldCols.add(String.valueOf(col.get("name")));
+        String exName = String.valueOf(existing.get("name"));
+        List<String> done = orphanTables.retireNow(appId, List.of(exName));
+        if (done.isEmpty()) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
+                "No se pudo reemplazar «" + exName + "»: " + String.join(" ", orphanTables.lastErrors(appId)));
+        TableOut out = persistNew(appId, filename, name, c);
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("replaced", true);
+        info.put("replaced_in_place", false);
+        info.put("backup", orphanTables.backupDir(appId));
+        List<String> newCols = out.columns().stream().map(ColumnProfile::name).toList();
+        syncScript(appId, name, oldCols, newCols, filename, info, request, false);
+        return new Saved(out, info);
+    }
+
+    /** Columnas del origen de una tabla de archivo: el dato crudo si Preparar datos lo conserva, si no el CSV sin campos calculados. */
+    private List<String> originColumns(String appId, String tableId) {
+        java.util.Set<String> calc = new java.util.HashSet<>();
+        calcFields.list(tableId).forEach(d -> calc.add(d.name()));
+        Path raw = store.rawPath(appId, tableId);
+        Path src = Files.exists(raw) ? raw : store.csvPath(appId, tableId);
+        List<String> cols = new ArrayList<>();
+        try (java.io.Reader r = Files.newBufferedReader(src, java.nio.charset.StandardCharsets.UTF_8);
+             org.apache.commons.csv.CSVParser p = org.apache.commons.csv.CSVParser.parse(r, org.apache.commons.csv.CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).build())) {
+            cols.addAll(p.getHeaderNames());
+        } catch (IOException e) { throw new IllegalStateException("No se pudo leer la tabla actual: " + e.getMessage(), e); }
+        if (src.equals(store.csvPath(appId, tableId))) cols.removeAll(calc);
+        return cols;
+    }
+
+    /** Pone al día el bloque de la tabla en el script guardado tras un cambio de columnas, con una versión nueva. Añade lo hecho a {@code info}. */
+    private void syncScript(String appId, String table, List<String> oldCols, List<String> newCols, String filename, Map<String, Object> info,
+                            jakarta.servlet.http.HttpServletRequest request, boolean failOnError) {
+        String saved = orphanTables.savedScript(appId);
+        var r = io.datasense.engine.connect.ScriptColumns.sync(saved, table, oldCols, newCols);
+        if (r.error() != null) {
+            if (failOnError) throw new ResponseStatusException(HttpStatus.CONFLICT, r.error());
+            info.put("script_notes", List.of(r.error()));
+            return;
+        }
+        if (r.changed()) {
+            Map<String, String> put = new LinkedHashMap<>();
+            put.put("text", r.text());
+            put.put("message", "Se volvió a cargar " + filename + ": " + String.join(" ", r.notes()));
+            Map<String, Object> v = scripts.put(appId, put, request);
+            info.put("script_version", v.get("version"));
+        }
+        info.put("script_updated", r.changed());
+        if (!r.notes().isEmpty()) info.put("script_notes", r.notes());
+    }
+
+    private DataFrame withCalculated(DataFrame df, String appId, String tableId, String name, List<String> log) {
+        df = prepareSvc.reapply(appId, tableId, name, df, log);
+        var defs = calcFields.list(tableId);
+        if (df == null || defs.isEmpty()) return df;
+        List<String> warnings = new ArrayList<>();
+        DataFrame out = io.datasense.engine.CalculatedFields.apply(df, defs, false, warnings);
+        warnings.forEach(w -> log.add("ADVERTENCIA: " + name + ": " + w));
+        return out;
+    }
+
+    /**
+     * Vuelve a subir el MISMO archivo (mismo nombre): la tabla conserva su identidad (hojas, campos calculados, ajustes de
+     * campos), el dato anterior queda respaldado en {@code backups/tablas-reemplazadas/} y el script se pone al día como en
+     * Qlik: {@code SELECT *} recoge la columna nueva solo, la lista de campos que escribió el sistema se reescribe y un
+     * SELECT personalizado se respeta; si usa una columna que ya no existe, 409 con el motivo y no se cambia nada.
+     */
+    private Saved replaceExisting(String appId, Map<String, Object> ex, String filename, TableIngest.Converted c, jakarta.servlet.http.HttpServletRequest request) {
+        String tableId = String.valueOf(ex.get("id")), name = String.valueOf(ex.get("name"));
+        DataFrame df = c.frame();
+        List<String> oldCols = originColumns(appId, tableId), newCols = df.columns();
+        List<String> added = new ArrayList<>(), removed = new ArrayList<>();
+        for (String col : newCols) if (!oldCols.contains(col)) added.add(col);
+        for (String col : oldCols) if (!newCols.contains(col)) removed.add(col);
+        // Validar antes de tocar nada: un script que usa una columna que desaparece se avisa con claridad.
+        String savedScript = orphanTables.savedScript(appId);
+        var plan = io.datasense.engine.connect.ScriptColumns.sync(savedScript, name, oldCols, newCols);
+        if (plan.error() != null) throw new ResponseStatusException(HttpStatus.CONFLICT, plan.error());
+        Path backup;
+        try { backup = backupBeforeReplace(appId, tableId, name, filename, oldCols, newCols, savedScript); }
+        catch (IOException | RuntimeException e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "No se reemplazó «" + name + "»: no se pudo dejar el respaldo del dato anterior (" + e.getMessage() + ").");
+        }
+        boolean hadRaw = Files.exists(store.rawPath(appId, tableId));
+        List<String> log = new ArrayList<>();
+        try {
+            store.save(appId, tableId, df);
+            if (hadRaw) store.saveRaw(appId, tableId, df);
+            String text = plan.changed() ? plan.text() : savedScript;
+            boolean built = false;
+            if (text != null && io.datasense.engine.connect.ScriptSqlEdit.hasBlock(text, name)) {
+                var user = io.datasense.auth.AccessService.current(request);
+                built = scripts.buildScriptTables(appId, user, text, log, java.util.Set.of(name.strip().toLowerCase(java.util.Locale.ROOT)))
+                        .contains(tableId);
+            }
+            if (!built) store.save(appId, tableId, withCalculated(df, appId, tableId, name, log));
+            List<String> warns = log.stream().filter(l -> l.startsWith("ADVERTENCIA")).toList();
+            if (!warns.isEmpty()) throw new IllegalStateException(String.join(" ", warns).replace("ADVERTENCIA: ", ""));
+            DataFrame fin = store.load(appId, tableId);
+            tables.replaceColumns(tableId, profiles(fin));
+        } catch (RuntimeException e) {
+            // Vuelve al dato anterior: nada queda a medias.
+            try {
+                java.nio.file.Files.copy(backup.resolve(tableId + ".csv"), store.csvPath(appId, tableId), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                if (hadRaw) java.nio.file.Files.copy(backup.resolve(tableId + ".raw"), store.rawPath(appId, tableId), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException io) { /* el respaldo sigue en disco */ }
+            store.invalidate(appId, tableId);
+            try { tables.replaceColumns(tableId, profiles(store.load(appId, tableId))); } catch (RuntimeException ignored) { /* conserva el perfil */ }
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se reemplazó «" + name + "»: " + e.getMessage() + " El dato anterior se conserva (respaldo en " + backup + ").");
+        }
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("replaced", true);
+        info.put("replaced_in_place", true);
+        info.put("columns_added", added);
+        info.put("columns_removed", removed);
+        info.put("backup", backup.toString());
+        if (plan.changed() || !plan.notes().isEmpty()) syncScript(appId, name, oldCols, newCols, filename, info, request, false);
+        ask.invalidate(appId);
+        Map<String, Object> row = tables.listTables(appId).stream().filter(t -> tableId.equals(t.get("id"))).findFirst().orElse(ex);
+        return new Saved(toTableOut(appId, row, store.load(appId, tableId)), info);
+    }
+
+    private Path backupBeforeReplace(String appId, String tableId, String name, String filename, List<String> oldCols, List<String> newCols, String script) throws IOException {
+        String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+        Path dir = store.backupRoot().resolve("tablas-reemplazadas").resolve(appId).resolve(stamp + "_" + name.replaceAll("[^\\p{L}\\p{N}_.-]", "_") + "_" + tableId);
+        Files.createDirectories(dir);
+        for (String suffix : new String[] {".csv", ".raw"}) {
+            Path src = store.appDir(appId).resolve(tableId + suffix);
+            if (!Files.exists(src)) continue;
+            Files.copy(src, dir.resolve(tableId + suffix));
+            if (Files.size(dir.resolve(tableId + suffix)) != Files.size(src)) throw new IOException("la copia de " + src.getFileName() + " quedó incompleta");
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("app_id", appId); m.put("table_id", tableId); m.put("table_name", name); m.put("new_file", filename);
+        m.put("replaced_at", java.time.Instant.now().toString());
+        m.put("old_columns", oldCols); m.put("new_columns", newCols);
+        m.put("script_before", script);
+        json.writerWithDefaultPrettyPrinter().writeValue(dir.resolve("manifest.json").toFile(), m);
+        return dir;
+    }
+
+    private TableOut persistNew(String appId, String filename, String name, TableIngest.Converted c) {
         DataFrame df = c.frame();
         // El perfilado persistido en 'columns' usa el DataFrame crudo (sin overrides,
         // que aún no existen en el momento de la creación).
@@ -353,17 +534,33 @@ public class DataController {
 
     @DeleteMapping("/tables/{tableId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteTable(@PathVariable String appId, @PathVariable String tableId) {
+    public void deleteTable(@PathVariable String appId, @PathVariable String tableId, jakarta.servlet.http.HttpServletRequest request) {
         requireApp(appId);
         String name = tables.listTables(appId).stream().filter(r -> tableId.equals(r.get("id")))
                 .map(r -> String.valueOf(r.get("name"))).findFirst().orElse(null);
-        tables.deleteTable(tableId);
-        // Modelado de datos: sus relaciones, posición y tablas de enlace se van con ella.
-        if (name != null && dataModels != null) dataModels.forgetTables(appId, List.of(name));
+        if (name == null) return;
+        // El modelo es lo que produce el script: si otra tabla del script lee esta, borrarla rompería la próxima carga.
+        String script = orphanTables.savedScript(appId);
+        boolean inScript = script != null && io.datasense.engine.connect.ScriptSqlEdit.hasBlock(script, name);
+        if (inScript) {
+            List<String> deps = io.datasense.engine.connect.ScriptSqlEdit.dependents(script, name);
+            if (!deps.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede eliminar «" + name + "»: la usan " + String.join(", ", deps) + ". Elimina o cambia primero esas tablas.");
+        }
+        // Respaldo, datos en disco (CSV, .raw, .big, .direct), origen, campos calculados, preparación, asociaciones, notas y el
+        // documento del Modelado: todo lo que dejaba huérfano el borrado de solo la fila.
+        List<String> done = orphanTables.retireNow(appId, List.of(name));
+        if (done.isEmpty()) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
+                "No se eliminó «" + name + "»: " + String.join(" ", orphanTables.lastErrors(appId)));
+        // Y su bloque sale del script guardado (si no, la próxima carga la volvería a buscar o avisaría de un archivo que ya no está).
+        if (inScript) {
+            Map<String, String> put = new LinkedHashMap<>();
+            put.put("text", io.datasense.engine.connect.ScriptSqlEdit.removeBlock(script, name));
+            put.put("message", "Se eliminó la tabla " + name);
+            scripts.put(appId, put, request);
+        }
+        ask.invalidate(appId);
     }
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private io.datasense.engine.DataModelService dataModels;
 
     private List<ColumnProfile> profiles(DataFrame df) {
         List<ColumnProfile> out = new ArrayList<>();

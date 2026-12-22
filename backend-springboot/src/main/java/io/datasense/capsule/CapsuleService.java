@@ -407,10 +407,14 @@ public class CapsuleService {
     private int propagate(String id, DataFrame df) {
         int n = 0;
         List<ColumnProfile> profiles = profiles(df);
+        String capName = repo.get(id).map(c -> String.valueOf(c.get("name"))).orElse("");
         for (Map<String, Object> us : repo.usages(id)) {
             String app = String.valueOf(us.get("app_id")), table = String.valueOf(us.get("table_id"));
+            List<String> before = columnsOf(table);
+            calcFields.list(table).forEach(d -> before.remove(d.name()));
             store.save(app, table, df);
             tables.replaceColumns(table, profiles);
+            syncScript(app, String.valueOf(us.get("table_name")), before, df.columns(), capName);
             n++;
         }
         return n;
@@ -423,6 +427,52 @@ public class CapsuleService {
      * cápsula: cada recarga de la app trae su versión más reciente. El permiso sobre la app lo valida el interceptor.
      */
     public Map<String, Object> loadInto(UserRecord u, String appId, String id, String tableName) {
+        return loadInto(u, appId, id, tableName, true);
+    }
+
+    /**
+     * Carga varias cápsulas en la app de una vez (selector «Cargar cápsulas» de Carga de datos): cada una queda como tabla
+     * alimentada por su cápsula y el script recibe UNA versión nueva con todos los bloques. Una que falla (sin acceso, ya no
+     * existe) no impide cargar las demás: va en {@code errors}. {@code items}: [{id (o nombre), table_name?}].
+     */
+    public Map<String, Object> loadManyInto(UserRecord u, String appId, List<Map<String, Object>> items) {
+        List<Map<String, Object>> loaded = new ArrayList<>(), errors = new ArrayList<>();
+        List<Blk> blocks = new ArrayList<>();
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        for (Map<String, Object> it : items) {
+            String ref = str(it.get("id")), want = str(it.get("table_name"));
+            try {
+                Map<String, Object> cap = requireRef(u, ref, CapsuleRepository.VIEW);
+                String name = want.isBlank() ? String.valueOf(cap.get("name")) : want.trim();
+                if (!taken.add(name.toLowerCase(java.util.Locale.ROOT)))
+                    throw new IllegalArgumentException("Dos cápsulas se llamarían «" + name + "»: cambia el nombre de una de las tablas.");
+                Map<String, Object> r = loadInto(u, appId, String.valueOf(cap.get("id")), name, false);
+                @SuppressWarnings("unchecked") Map<String, Object> t = (Map<String, Object>) r.get("table");
+                blocks.add(new Blk(name, String.valueOf(cap.get("name")), columnsOf(String.valueOf(t.get("id")))));
+                loaded.add(r);
+            } catch (ResponseStatusException e) {
+                errors.add(Map.of("capsule", ref, "message", e.getReason() == null ? "No se pudo cargar." : e.getReason()));
+            } catch (RuntimeException e) {
+                errors.add(Map.of("capsule", ref, "message", String.valueOf(e.getMessage())));
+            }
+        }
+        String note = blocks.isEmpty() ? null : addToScript(u, appId, blocks);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("loaded", loaded);
+        out.put("errors", errors);
+        if (note != null) out.put("script_note", note);
+        out.put("message", loaded.size() + (loaded.size() == 1 ? " cápsula cargada" : " cápsulas cargadas") + " como tabla" + (loaded.size() == 1 ? "" : "s")
+                + (errors.isEmpty() ? "." : "; " + errors.size() + " no se pudo cargar.") + (note == null ? "" : " " + note));
+        return out;
+    }
+
+    private List<String> columnsOf(String tableId) {
+        List<String> cols = new ArrayList<>();
+        for (Map<String, Object> c : tables.listColumns(tableId)) cols.add(String.valueOf(c.get("name")));
+        return cols;
+    }
+
+    private Map<String, Object> loadInto(UserRecord u, String appId, String id, String tableName, boolean writeScript) {
         Map<String, Object> c = require(u, id, CapsuleRepository.VIEW);
         String name = tableName == null || tableName.isBlank() ? String.valueOf(c.get("name")) : tableName.trim();
         DataFrame df = repo.data(c, 0, 0);
@@ -440,11 +490,12 @@ public class CapsuleService {
         try { store.save(appId, tableId, df); }
         catch (RuntimeException e) { tables.deleteTable(tableId); throw e; }
         connections.saveTableSource(tableId, appId, id, String.valueOf(c.get("name")), "capsule", Map.of("version", "latest"));
-        String scriptNote = addToScript(u, appId, name, String.valueOf(c.get("name")), df.columns());
+        String scriptNote = writeScript ? addToScript(u, appId, List.of(new Blk(name, String.valueOf(c.get("name")), df.columns()))) : null;
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         if (scriptNote != null) out.put("script_note", scriptNote);
-        out.put("table", Map.of("id", tableId, "name", name, "rows", df.rowCount(), "fields", df.columns().size()));
+        out.put("table", Map.of("id", tableId, "name", name, "rows", df.rowCount(), "fields", df.columns().size(), "columns", df.columns()));
+        out.put("capsule", c.get("name"));
         out.put("replaced", replaced);
         out.put("version", c.get("current_version"));
         out.put("message", "Tabla «" + name + "» " + (replaced ? "reemplazada" : "creada") + " desde la cápsula «" + c.get("name") + "» v"
@@ -463,23 +514,55 @@ public class CapsuleService {
      * campos explícitos), como cualquier otra carga: así la próxima carga la trae y no la retira por no estar en el script.
      * Devuelve qué se hizo, o null si no hacía falta (script auto-generado o la tabla ya tiene bloque).
      */
-    private String addToScript(UserRecord u, String appId, String table, String capsule, List<String> columns) {
+    private record Blk(String table, String capsule, List<String> columns) {}
+
+    private String addToScript(UserRecord u, String appId, List<Blk> blocks) {
         try {
             List<Map<String, Object>> rows = jdbc.queryForList("SELECT text FROM scripts WHERE app_id = ?", appId);
             if (rows.isEmpty()) return null;
             String text = String.valueOf(rows.get(0).get("text"));
-            if (!io.datasense.engine.connect.ScriptSql.isSql(text) || io.datasense.engine.connect.ScriptSqlEdit.hasBlock(text, table)) return null;
-            List<String> cols = new ArrayList<>();
-            for (String col : columns) cols.add(io.datasense.engine.connect.ScriptSqlEdit.ident(col));
-            String stmt = "CREATE TABLE " + io.datasense.engine.connect.ScriptSqlEdit.ident(table) + " AS\nSELECT\n    "
-                    + (cols.isEmpty() ? "*" : String.join(",\n    ", cols)) + "\nFROM read_file('capsule://" + capsule.replace("'", "''") + "');";
-            String next = io.datasense.engine.connect.ScriptSqlEdit.appendTab(text, table, stmt);
+            if (!io.datasense.engine.connect.ScriptSql.isSql(text))
+                return "El script de la app está en la sintaxis anterior y no se pudo añadir el bloque: conviértelo a SQL en Carga de datos y añade la cápsula, "
+                        + "o la próxima carga retirará la tabla por no estar en el script.";
+            String next = text;
+            List<String> added = new ArrayList<>();
+            for (Blk b : blocks) {
+                if (io.datasense.engine.connect.ScriptSqlEdit.hasBlock(next, b.table())) continue;
+                List<String> cols = new ArrayList<>();
+                for (String col : b.columns()) cols.add(io.datasense.engine.connect.ScriptSqlEdit.ident(col));
+                String stmt = "CREATE TABLE " + io.datasense.engine.connect.ScriptSqlEdit.ident(b.table()) + " AS\nSELECT\n    "
+                        + (cols.isEmpty() ? "*" : String.join(",\n    ", cols)) + "\nFROM read_file('capsule://" + b.capsule().replace("'", "''") + "');";
+                next = io.datasense.engine.connect.ScriptSqlEdit.appendTab(next, b.table(), stmt);
+                added.add(b.table());
+            }
+            if (added.isEmpty()) return null;
             jdbc.update("UPDATE scripts SET text = ?, updated_at = ? WHERE app_id = ?", next, io.datasense.repo.Ids.now(), appId);
-            var v = versions.record(appId, next, "Cápsula «" + capsule + "» cargada como " + table, u == null ? null : u.id(), u == null ? null : u.name(), text);
-            return "Bloque de " + table + " añadido al script en la pestaña «" + table + "» (v" + v.version() + ").";
+            String msg = blocks.size() == 1 ? "Cápsula «" + blocks.get(0).capsule() + "» cargada como " + added.get(0) : "Cápsulas cargadas: " + String.join(", ", added);
+            var v = versions.record(appId, next, msg, u == null ? null : u.id(), u == null ? null : u.name(), text);
+            return (added.size() == 1 ? "Bloque de " + added.get(0) + " añadido al script en su pestaña" : "Bloques añadidos al script, uno por pestaña: " + String.join(", ", added))
+                    + " (v" + v.version() + ").";
         } catch (RuntimeException e) {
             return "La tabla se cargó, pero no se pudo añadir su bloque al script (" + e.getMessage() + "): añádelo en Carga de datos.";
         }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.repo.CalculatedFieldRepository calcFields;
+
+    /**
+     * Cuando cambian las columnas de la cápsula, el bloque de su tabla en el script de cada app que la usa se pone al día
+     * (lista de campos que escribió el sistema) o se respeta (SELECT personalizado). Nunca interrumpe la actualización.
+     */
+    private void syncScript(String appId, String table, List<String> before, List<String> after, String capsule) {
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList("SELECT text FROM scripts WHERE app_id = ?", appId);
+            if (rows.isEmpty()) return;
+            String text = String.valueOf(rows.get(0).get("text"));
+            var r = io.datasense.engine.connect.ScriptColumns.sync(text, table, before, after);
+            if (!r.changed()) return;
+            jdbc.update("UPDATE scripts SET text = ?, updated_at = ? WHERE app_id = ?", r.text(), io.datasense.repo.Ids.now(), appId);
+            versions.record(appId, r.text(), "Cápsula «" + capsule + "» actualizada: " + String.join(" ", r.notes()), null, null, text);
+        } catch (RuntimeException ignored) { /* el script se queda como estaba */ }
     }
 
     /* ================================ gestionar ================================ */

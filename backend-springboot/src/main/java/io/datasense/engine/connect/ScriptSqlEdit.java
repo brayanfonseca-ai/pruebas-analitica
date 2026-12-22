@@ -1174,6 +1174,131 @@ public final class ScriptSqlEdit {
         return crlf ? out.replace("\n", "\r\n") : out;
     }
 
+    /* ---- tablas enteras: duplicar, referenciar, renombrar, eliminar (menú «⋮» de la tabla) ---- */
+
+    /** Texto del bloque de la tabla: su {@code CREATE TABLE} y los {@code CREATE OR REPLACE} que lo siguen; null si no tiene. */
+    public static String blockText(String script, String table) {
+        String s = script.replace("\r\n", "\n");
+        List<ScriptSql.Stmt> ch = chain(s, table);
+        if (ch.isEmpty()) return null;
+        return s.substring(ch.get(0).start(), ch.get(ch.size() - 1).end()).strip();
+    }
+
+    /**
+     * Inserta la sentencia justo después del bloque de la tabla: misma pestaña y mismo contexto de conexión que la
+     * original. El resto del script no cambia.
+     */
+    public static String insertAfter(String script, String table, String stmt) {
+        boolean crlf = script.contains("\r\n");
+        String s = script.replace("\r\n", "\n");
+        List<ScriptSql.Stmt> ch = chain(s, table);
+        if (ch.isEmpty()) throw new IllegalArgumentException("La tabla «" + table + "» no tiene un bloque CREATE TABLE en el script.");
+        int b = ch.get(ch.size() - 1).end();
+        String before = s.substring(0, b).stripTrailing(), after = s.substring(b).replaceFirst("^\\s*\\n", "");
+        String out = before + "\n\n" + stmt.strip() + "\n" + (after.isBlank() ? "" : "\n" + after);
+        return crlf ? out.replace("\n", "\r\n") : out;
+    }
+
+    private static final Pattern TABLE_KW = Pattern.compile("(?i)\\b(?:FROM|JOIN|TABLE)\\s+$");
+
+    /**
+     * Referencias a la tabla en el SQL, fuera de cadenas y comentarios: {@code FROM t}, {@code JOIN t},
+     * {@code CREATE [OR REPLACE] TABLE t} y el calificador {@code t.columna}. Devuelve los rangos [inicio, fin).
+     */
+    private static List<int[]> tableRefs(String sql, String table) {
+        List<int[]> out = new ArrayList<>();
+        int n = sql.length(), i = 0;
+        while (i < n) {
+            char c = sql.charAt(i);
+            if (c == '\'') {
+                int j = i + 1;
+                while (j < n) { if (sql.charAt(j) == '\'') { if (j + 1 < n && sql.charAt(j + 1) == '\'') { j += 2; continue; } break; } j++; }
+                i = j + 1; continue;
+            }
+            if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') { int e = sql.indexOf('\n', i); i = e < 0 ? n : e; continue; }
+            String name; int a = i, b;
+            if (c == '"') {
+                StringBuilder sb = new StringBuilder();
+                int j = i + 1;
+                while (j < n) { char d = sql.charAt(j); if (d == '"') { if (j + 1 < n && sql.charAt(j + 1) == '"') { sb.append('"'); j += 2; continue; } break; } sb.append(d); j++; }
+                name = sb.toString(); b = Math.min(n, j + 1);
+            } else if (c == '[') {
+                int j = sql.indexOf(']', i);
+                if (j < 0) { i++; continue; }
+                name = sql.substring(i + 1, j); b = j + 1;
+            } else if (Character.isLetter(c) || c == '_') {
+                int j = i;
+                while (j < n && (Character.isLetterOrDigit(sql.charAt(j)) || sql.charAt(j) == '_')) j++;
+                name = sql.substring(i, j); b = j;
+            } else { i++; continue; }
+            if (name.equalsIgnoreCase(table.strip())) {
+                boolean prevDot = a > 0 && sql.charAt(a - 1) == '.', nextDot = b < n && sql.charAt(b) == '.';
+                if (!prevDot && (nextDot || TABLE_KW.matcher(sql.substring(Math.max(0, a - 40), a)).find())) out.add(new int[] {a, b});
+            }
+            i = b;
+        }
+        return out;
+    }
+
+    private static Pattern fileRef(String table) {
+        return Pattern.compile("(?i)('lib://DataFiles/)" + Pattern.quote(table.replace("'", "''")) + "(\\.csv')");
+    }
+
+    /**
+     * Cambia las referencias a la tabla {@code from} por {@code to} (nombre del CREATE, FROM, JOIN, calificadores) y, con
+     * {@code files}, también su archivo {@code read_file('lib://DataFiles/<from>.csv')}.
+     */
+    public static String renameRefs(String sql, String from, String to, boolean files) {
+        StringBuilder b = new StringBuilder(sql);
+        List<int[]> refs = tableRefs(sql, from);
+        for (int k = refs.size() - 1; k >= 0; k--) b.replace(refs.get(k)[0], refs.get(k)[1], id(to));
+        String out = b.toString();
+        if (files) out = fileRef(from).matcher(out).replaceAll("$1" + Matcher.quoteReplacement(to.replace("'", "''")) + "$2");
+        return out;
+    }
+
+    /** Renombra la tabla en todo el script: su bloque, las sentencias que la leen y su archivo de DataFiles. */
+    public static String renameTable(String script, String from, String to) {
+        boolean crlf = script.contains("\r\n");
+        String out = renameRefs(script.replace("\r\n", "\n"), from, to, true);
+        return crlf ? out.replace("\n", "\r\n") : out;
+    }
+
+    /** Tablas cuyas sentencias leen la tabla (FROM, JOIN, UNION o su archivo de DataFiles), sin contar las suyas. */
+    public static List<String> dependents(String script, String table) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        for (ScriptSql.Stmt st : ScriptSql.statements(script)) {
+            if (st.name().equalsIgnoreCase(table)) continue;
+            if (!tableRefs(st.select(), table).isEmpty() || fileRef(table).matcher(st.select()).find()) out.add(st.name());
+        }
+        return new ArrayList<>(out);
+    }
+
+    /**
+     * Copia del bloque de la tabla con otro nombre (Duplicar de Power Query): mismo origen y mismos pasos. Si el primer
+     * SELECT lee el archivo directamente, va como subconsulta para que el motor SQL lea el archivo original (y no los datos
+     * ya transformados de la tabla de origen).
+     */
+    public static String copyBlock(String script, String table, String to) {
+        String b = blockText(script, table);
+        if (b == null) throw new IllegalArgumentException("La tabla «" + table + "» no tiene un bloque CREATE TABLE en el script.");
+        String r = renameRefs(b, table, to, false);
+        List<ScriptSql.Stmt> st = ScriptSql.statements(r);
+        if (!st.isEmpty() && "file".equals(st.get(0).from()) && !st.get(0).advanced()) {
+            ScriptSql.Stmt f = st.get(0);
+            int at = r.indexOf(f.select(), f.start());
+            if (at >= 0) r = r.substring(0, at) + "SELECT *\nFROM (\n" + indent(f.select(), 4) + "\n) AS origen" + r.substring(at + f.select().length());
+        }
+        return r;
+    }
+
+    /** {@code CREATE TABLE <to> AS SELECT <columnas> FROM <table>;} (Referenciar de Power Query). */
+    public static String referenceBlock(String table, String to, List<String> columns) {
+        List<String> cols = new ArrayList<>();
+        for (String c : columns) cols.add(id(c));
+        return "CREATE TABLE " + id(to) + " AS\nSELECT\n    " + String.join(",\n    ", cols) + "\nFROM " + id(table) + ";";
+    }
+
     /* ---- mensaje de la versión ---- */
 
     private static String say(String type, Map<String, Object> p, Env env) {

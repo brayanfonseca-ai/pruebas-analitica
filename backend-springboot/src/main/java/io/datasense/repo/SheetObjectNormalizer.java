@@ -39,8 +39,9 @@ final class SheetObjectNormalizer {
             case "kpi", "gauge", "histogram", "animator", "button", "layoutcontainer",
                  "matrixcontainer", "tabcontainer", "slider", "variableinput", "image",
                  "nlinsights", "hline", "navmenu", "video", "datepicker", "text" -> 0;
-            case "sankey", "gridchart", "orgchart", "pivot", "network", "boxplot", "distribution", "mekko" -> 2; // caja/distribución: grupo + detalle opcional
+            case "sankey", "gridchart", "orgchart", "network", "boxplot", "distribution", "mekko" -> 2; // caja/distribución: grupo + detalle opcional
             case "filterpane" -> 4;
+            case "pivot" -> 4; // tabla dinámica: dimensiones de fila y de columna (item.pivot = row | col)
             case "table" -> 8; // tabla simple: dimensiones encadenadas (una columna por dimensión)
             default -> 1;
         };
@@ -53,6 +54,7 @@ final class SheetObjectNormalizer {
                  "nlinsights", "hline", "navmenu", "video", "datepicker", "text" -> 0;
             case "bar", "line", "radar" -> 3;
             case "kpi", "combo", "scatter", "mekko" -> 2;
+            case "pivot" -> 4;
             case "annotationtable", "table" -> 5; // tabla simple: la medida es opcional (sin medidas = combinaciones distintas)
             default -> 1;
         };
@@ -201,6 +203,9 @@ final class SheetObjectNormalizer {
         if (fmt == null) fmt = ((Map<String, Object>) m).get("format");
         if (label != null && !str(label).isBlank()) item.put("label", str(label));
         if (fmt != null) item.put("fmt", fmt);
+        // Tabla dinámica: ubicación de la dimensión (row = filas, col = columnas).
+        String pv = str(((Map<String, Object>) m).get("pivot"));
+        if (pv.equals("row") || pv.equals("col")) item.put("pivot", pv);
     }
 
     /** Construye un item de medida interno; {@code null} si el campo no existe. */

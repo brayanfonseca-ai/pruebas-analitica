@@ -148,17 +148,25 @@ const sheetObjectSchema = z
       .string()
       .min(1)
       .describe(
-        "Tipo de objeto. Datos: kpi|bar|line|pie|table (tabla simple: hasta 8 dimensiones encadenadas como columnas en memoria, big data y consulta directa; la medida es OPCIONAL, sin ella muestra las combinaciones distintas)|filterpane|combo|scatter|pivot|gauge|histogram|boxplot|treemap(block)|waterfall (ejes, subtotales, colores subida/bajada/total)|mekko (columnas de ancho variable al 100 %, hasta 2 dimensiones y 2 medidas)|funnel|sankey|map (mapa de burbujas por ciudad/departamento/pais)|text… (ver list_chart_types). Machine Learning: ml-clustermap|ml-elbow|ml-silhouette|ml-segments|ml-profile|ml-sizes|ml-actualpred|ml-importance|ml-coefs|ml-roc|ml-confusion|ml-leaderboard|ml-forecast|ml-corr|ml-pca|ml-anomaly|ml-rules|ml-metrics|ml-insights (requieren props.ml={experimentId,runId}; mas facil: add_ml_chart).",
+        "Tipo de objeto. Datos: kpi|bar|line|pie|table (tabla simple: hasta 8 dimensiones encadenadas como columnas en memoria, big data y consulta directa; la medida es OPCIONAL, sin ella muestra las combinaciones distintas)|filterpane|combo|scatter|pivot (tabla dinamica: hasta 4 dimensiones en Filas/Columnas con {field, pivot:'row'|'col'} y hasta 4 medidas; subtotales, totales y +/- por grupo)|gauge|histogram|boxplot|treemap(block)|waterfall (ejes, subtotales, colores subida/bajada/total)|mekko (columnas de ancho variable al 100 %, hasta 2 dimensiones y 2 medidas)|funnel|sankey|map (mapa de burbujas por ciudad/departamento/pais)|text… (ver list_chart_types). Machine Learning: ml-clustermap|ml-elbow|ml-silhouette|ml-segments|ml-profile|ml-sizes|ml-actualpred|ml-importance|ml-coefs|ml-roc|ml-confusion|ml-leaderboard|ml-forecast|ml-corr|ml-pca|ml-anomaly|ml-rules|ml-metrics|ml-insights (requieren props.ml={experimentId,runId}; mas facil: add_ml_chart).",
       ),
     title: z.string().optional().describe("Titulo del objeto."),
     dimension: z
       .union([
         z.string(),
         z.object({ source: z.literal("master"), masterId: z.string(), label: z.string().optional() }).passthrough(),
-        z.array(z.union([z.string(), z.object({ source: z.literal("master"), masterId: z.string(), label: z.string().optional() }).passthrough()])).min(1),
+        z.array(z.union([
+          z.string(),
+          z.object({ source: z.literal("master"), masterId: z.string(), label: z.string().optional() }).passthrough(),
+          z.object({
+            field: z.string(),
+            pivot: z.enum(["row", "col"]).optional().describe("Solo pivot: la dimension va en Filas (row) o en Columnas (col)."),
+            label: z.string().optional(),
+          }).passthrough(),
+        ])).min(1),
       ])
       .optional()
-      .describe("Campo de dimension, o lista de campos ['Region','Categoria'] para pivot, block (treemap) o filterpane con varios campos. En 'table' la lista son dimensiones ENCADENADAS (hasta 8): cada una es una columna de la tabla en ese orden (Dimension 1, 2, 3…) y hay una fila por combinacion; las dimensiones alternativas (intercambiables) van aparte en props.altDims. Tambien {source:'master', masterId} para una dimension maestra; si es JERARQUICA (ver list_hierarchies / save_hierarchy) el objeto (bar, line, pie, table, combo...) hace drill-down: muestra el primer nivel, al seleccionar un valor baja al siguiente y la ruta de navegacion sube; en filterpane muestra todos los niveles."),
+      .describe("Campo de dimension, o lista de campos ['Region','Categoria'] para pivot, block (treemap) o filterpane con varios campos. En 'pivot' (hasta 4) cada item puede ser {field, pivot:'row'|'col'}: las de fila se anidan en ese orden (region > ciudad) y las de columna forman cabeceras de varios niveles; sin pivot, la 2.a va en columnas y el resto en filas. En 'table' la lista son dimensiones ENCADENADAS (hasta 8): cada una es una columna de la tabla en ese orden (Dimension 1, 2, 3…) y hay una fila por combinacion; las dimensiones alternativas (intercambiables) van aparte en props.altDims. Tambien {source:'master', masterId} para una dimension maestra; si es JERARQUICA (ver list_hierarchies / save_hierarchy) el objeto (bar, line, pie, table, combo...) hace drill-down: muestra el primer nivel, al seleccionar un valor baja al siguiente y la ruta de navegacion sube; en filterpane muestra todos los niveles."),
     measure: z
       .union([
         z.object({

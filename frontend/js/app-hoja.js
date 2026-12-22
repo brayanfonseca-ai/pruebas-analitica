@@ -22,7 +22,7 @@ import { setVars, putVar, dropVar, substDeep } from "./hoja-vars.js";
 import {
   buildQuery, mergeSelections, renderChart, renderKpi, renderTable, renderFilterPane, renderText,
   renderTreemap, renderHeatmap, renderFunnel, renderWaterfall, renderMekko, renderBoxplot, renderDistribution, renderHistogram,
-  renderGauge, renderBullet, renderSankey, renderPivot, renderOrg, renderNetwork, renderMap, renderWordcloud,
+  renderGauge, renderBullet, renderSankey, renderPivot, assemblePivot, pivotPlace, renderOrg, renderNetwork, renderMap, renderWordcloud,
   renderNote, renderButton, renderDivider, renderContainer, renderImage, renderVideo, renderNavMenu,
   esc, fmt,
 } from "./hoja-render.js";
@@ -117,6 +117,7 @@ export async function render(mount, ctx) {
   const elFor = (id) => els.get(id) || childEls.get(id);
   const cleanups = new Map();  // objId -> destroy()
   const tokens = new Map();    // objId -> token de la última consulta
+  const pivotUi = new Map();   // objId -> {mode, ex}: grupos expandidos/contraídos de la tabla dinámica (en memoria)
 
   /* ---------------- Objetos de Machine Learning (ejecuciones guardadas) ---------------- */
   const mlCache = new Map();   // "expId:runId" -> Promise<resultado>
@@ -727,6 +728,17 @@ export async function render(mount, ctx) {
       <span class="ho-obj-size"></span>`;
 
     el.addEventListener("pointerdown", (e) => onObjPointerDown(e, o.id));
+    // Doble clic en un Texto (modo diseño): escribir en línea. Va en el contenedor del objeto, que no se reemplaza al
+    // seleccionarlo (el cuerpo sí se vuelve a dibujar entre el 1.er y el 2.º clic y el navegador no veía el doble clic).
+    el.addEventListener("dblclick", (e) => {
+      if (!st.edit || e.target.closest("input, textarea, select, .ho-obj-tools, .ho-handle")) return;
+      const cur = (st.sheet?.objects || []).find((x) => x.id === o.id);
+      if (!cur || cur.type !== "text") return;
+      const body = el.querySelector(".ho-obj-body");
+      if (!body) return;
+      e.stopPropagation();
+      startInlineText(cur, body, cur.props);
+    });
     el.querySelector("[data-tool='expand']").addEventListener("click", (e) => { e.stopPropagation(); expandObject(o.id); });
     el.querySelector("[data-tool='menu']").addEventListener("click", (e) => { e.stopPropagation(); openObjMenu(e.currentTarget, o.id); });
     // Clic derecho sobre el objeto: el mismo menú contextual, en el punto del cursor (como en Qlik).
@@ -1207,7 +1219,14 @@ export async function render(mount, ctx) {
       await renderDash(body, o, def, p, dashHost, { stale: () => tokens.get(o.id) !== token });
       return;
     }
-    if (r === "text") { renderText(body, p); return; }
+    if (r === "text") {
+      renderText(body, p);
+      if (st.edit) {
+        body.title = "Doble clic para escribir el texto";
+        body.addEventListener("dblclick", (e) => { e.stopPropagation(); startInlineText(o, body, p); });
+      }
+      return;
+    }
     if (r === "note") { renderNote(body, p, def); return; }
     if (r === "button") { renderButton(body, p); return; }
     if (r === "divider") { renderDivider(body); return; }
@@ -1375,8 +1394,68 @@ export async function render(mount, ctx) {
         return;
       }
 
-      // --- Dos dimensiones: heatmap / pivot / gridchart ---
-      if ((r === "heatmap" || r === "pivot") && dimFields.length >= 2) {
+      // --- Tabla dinámica: dimensiones anidadas en filas y columnas, varias medidas, subtotales y totales ---
+      if (r === "pivot") {
+        const pd = p.dims.map((d, i) => ({ item: d, rr: resolveItem(d), place: pivotPlace(d, i) })).filter((x) => x.rr);
+        const pm = p.measures.map((m) => ({ item: m, rr: resolveItem(m) })).filter((x) => x.rr);
+        if (!pd.length || !pm.length) { renderEmptyState(body, o, def); return; }
+        const rowD = pd.filter((x) => x.place === "row"), colD = pd.filter((x) => x.place === "col");
+        const nR = rowD.length, nC = colD.length, M = pm.length;
+        const specs = pm.map((x) => measureSpec(x.rr));
+        // Suma y Recuento: los subtotales y totales son la suma de las celdas. El resto (Promedio, Mín., Máx., medidas
+        // compuestas) se consulta sin la dimensión que se totaliza: nunca se suman celdas.
+        const additive = pm.map((x) => ["sum", "count"].includes(x.rr.agg || "sum") && !x.rr.formula);
+        const totalsOn = p.look?.totals !== false;
+        // Una consulta agrupada por `dims` con las medidas `idx`. Las medidas de tablas distintas van en consultas
+        // separadas (el motor agrupa por todas las dimensiones a la vez solo si las medidas son de la misma tabla).
+        const runAll = async (dims, idx) => {
+          const byTable = new Map();
+          idx.forEach((k) => { const t = specs[k].table; if (!byTable.has(t)) byTable.set(t, []); byTable.get(t).push(k); });
+          const merged = new Map(); let warning = "";
+          await Promise.all([...byTable.values()].map(async (ks) => {
+            const ms = ks.map((k) => specs[k]);
+            const q = { measures: ms, selections: sel };
+            if (dims.length) q.dimension = dimRef(dims[0]);
+            if (dims.length >= 2) q.dimensions = dims.map(dimRef);
+            const res = await api.query(ctx.appId, q);
+            if (res.warning?.message) warning = res.warning.message;
+            const ser = res.series?.length ? res.series.map((s) => s.values || []) : [res.values || []];
+            const put = (keys, i) => {
+              const id = keys.join("\u0001");
+              let row = merged.get(id);
+              if (!row) { row = { keys, vals: new Array(M).fill(null) }; merged.set(id, row); }
+              ks.forEach((k, j) => { row.vals[k] = ser[j]?.[i] ?? null; });
+            };
+            if (!dims.length) put([], 0);
+            else if (dims.length === 1) (res.labels || []).forEach((l, i) => put([String(l ?? "")], i));
+            else { const dl = res.dimension_labels || []; (dl[0] || []).forEach((_, i) => put(dl.map((c) => String(c[i] ?? "")), i)); }
+          }));
+          return { rows: [...merged.values()], warning };
+        };
+        const all = specs.map((_, k) => k), na = all.filter((k) => !additive[k]);
+        const jobs = [{ n: nR, leaf: true, idx: all }];
+        if (na.length) for (let n = 0; n <= nR; n++) for (const leaf of nC ? [true, false] : [false]) {
+          if (n === nR && (leaf || !nC)) continue;                       // es la consulta hoja
+          if (!totalsOn && (n === 0 || (nC && !leaf))) continue;          // sin totales no hacen falta
+          jobs.push({ n, leaf, idx: na });
+        }
+        const res = await Promise.all(jobs.map((j) => runAll([...rowD.slice(0, j.n), ...(j.leaf ? colD : [])].map((x) => x.rr), j.idx)));
+        if (tokens.get(o.id) !== token) return;
+        const model = assemblePivot({ nR, nC, M, additive, jobs: jobs.map((j, q) => ({ ...j, rows: res[q].rows })) });
+        if (!pivotUi.has(o.id)) pivotUi.set(o.id, { mode: "open", ex: new Set() });
+        const dimOpt = (x) => ({ label: itemLabel(x.item), fmt: x.item.fmt, field: x.rr.field, sort: x.item.sort, selected: st.selections[x.rr.field] || [] });
+        const pvDestroy = renderPivot(body, model, {
+          rowDims: rowD.map(dimOpt), colDims: colD.map(dimOpt),
+          measures: pm.map((x) => ({ label: itemLabel(x.item), fmt: x.item.fmt })),
+          totals: totalsOn, state: pivotUi.get(o.id), note: res[0].warning,
+          onSelect: !st.edit ? (f, v) => toggleSelection(f, v) : null,
+        });
+        if (pvDestroy) cleanups.set(o.id, pvDestroy);
+        return;
+      }
+
+      // --- Dos dimensiones: heatmap / gridchart ---
+      if (r === "heatmap" && dimFields.length >= 2) {
         const meas = resolveItem(p.measures[0]);
         const grid = {}; const xs = new Set(); const ys = new Set(); let max = 0;
         // UNA consulta con dos dimensiones: labels = 1.ª (filas), labels2 = 2.ª (columnas), matrix[0][i][j] = medida.
@@ -1396,23 +1475,8 @@ export async function render(mount, ctx) {
         const xsS = [...xs].sort(cmpL), ysS = [...ys].sort(cmpL);
         const fx = dimFields[0].field, fy = dimFields[1].field;
         const pick = (f) => (!st.edit ? (v) => toggleSelection(f, v) : null);
-        if (r === "heatmap") renderHeatmap(body, { xs: xsS, ys: ysS, grid, max, color: p.look?.color },
+        renderHeatmap(body, { xs: xsS, ys: ysS, grid, max, color: p.look?.color },
           { onSelectX: pick(fx), onSelectY: pick(fy), selectedX: st.selections[fx] || [], selectedY: st.selections[fy] || [] });
-        else {
-          // Tabla dinámica: la 1.ª dimensión («Fila») va en filas y la 2.ª («Columna») en columnas.
-          const byRow = {};
-          for (const yv of ys) for (const xl of xs) byRow[`${xl}|${yv}`] = grid[`${yv}|${xl}`];
-          // Totales por fila y columna: sumas de las celdas, válidas solo para Suma y Recuento (aditivas).
-          const additive = ["sum", "count"].includes(meas?.agg || "sum") && !meas?.formula;
-          let tots = {};
-          if (additive && p.look?.totals !== false) {
-            const rowTotals = {}, colTotals = {}; let total = 0;
-            for (const xl of xsS) for (const yv of ysS) { const v = Number(byRow[`${xl}|${yv}`]) || 0; rowTotals[xl] = (rowTotals[xl] || 0) + v; colTotals[yv] = (colTotals[yv] || 0) + v; total += v; }
-            tots = { rowTotals, colTotals, total };
-          }
-          renderPivot(body, { rows: xsS, cols: ysS, grid: byRow, rowLabel: itemLabel(p.dims[0]), fmt: p.measures[0]?.fmt, ...tots },
-            { onSelectRow: pick(fx), onSelectCol: pick(fy), selectedRows: st.selections[fx] || [], selectedCols: st.selections[fy] || [] });
-        }
         return;
       }
 
@@ -1529,7 +1593,7 @@ export async function render(mount, ctx) {
       const onSelect = !st.edit && dimField ? (v) => toggleSelection(dimField, v) : null;
       const selectedValues = dimField ? st.selections[dimField] || [] : [];
 
-      if (r === "table" || r === "pivot") {
+      if (r === "table") {
         let totals = null;
         if (p.look.totals !== false && spec.measures.length && dimFields.length) {
           // Una sola consulta sin dimensión devuelve el total de todas las medidas (values[i] = medida i).
@@ -2262,6 +2326,51 @@ export async function render(mount, ctx) {
   }
 
   /**
+   * Edición en línea del objeto Texto (doble clic en modo diseño): un área de texto sobre el objeto con el texto
+   * original (con sus $(variable) sin sustituir). Intro o salir del área guarda (con historial); Mayús+Intro hace
+   * un salto de línea; Escape cancela.
+   */
+  function startInlineText(o, body, p) {
+    if (!st.edit || body.querySelector(".ho-text-edit")) return;
+    const d = p.dash || {};
+    const ta = document.createElement("textarea");
+    ta.className = "ho-text-edit";
+    ta.value = String(o.props.text ?? "");
+    ta.placeholder = "Escribe el texto… Puedes usar $(variable). Intro guarda · Mayús+Intro salto de línea · Esc cancela";
+    ta.setAttribute("aria-label", "Texto del objeto");
+    ta.spellcheck = true;
+    ta.style.textAlign = p.look?.textAlign || "left";
+    if (Number(d.fontSize) > 0) ta.style.fontSize = `${Number(d.fontSize)}px`;
+    if (d.bold) ta.style.fontWeight = "700";
+    if (d.italic) ta.style.fontStyle = "italic";
+    if (d.color) ta.style.color = d.color;
+    body.innerHTML = "";
+    body.appendChild(ta);
+    body.classList.add("editing-text");
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      body.classList.remove("editing-text");
+      const v = ta.value;
+      if (save && v !== String(o.props.text ?? "")) {
+        updateObjProps(o, (pp) => { pp.text = v; });
+        if (st.selectedId === o.id) renderProps();
+        status("Texto actualizado.");
+      } else renderContent(o);
+    };
+    ["pointerdown", "mousedown", "click", "dblclick", "contextmenu"].forEach((ev) => ta.addEventListener(ev, (e) => e.stopPropagation()));
+    ta.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") { e.preventDefault(); finish(false); }
+      else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finish(true); }
+    });
+    ta.addEventListener("blur", () => finish(true));
+    ta.focus();
+    ta.selectionStart = ta.selectionEnd = ta.value.length;
+  }
+
+  /**
    * Añade una dimensión/medida ALTERNATIVA (para intercambio en vivo). No afecta
    * la consulta: solo queda disponible para que el usuario la active al analizar.
    * @param {object} obj
@@ -2758,14 +2867,19 @@ export async function render(mount, ctx) {
     const itemRow = (kind, item, i) => {
       const r = resolveItem(item);
       const isMeasure = kind === "measure";
-      const role = roleLabel(def, isMeasure ? "measures" : "dims", i);
+      // Tabla dinámica: cada dimensión va en Filas o en Columnas (item.pivot); el rótulo dice dónde.
+      const pvDim = def.type === "pivot" && !isMeasure;
+      const role = pvDim ? (pivotPlace(item, i) === "col" ? "Columna" : "Fila") : roleLabel(def, isMeasure ? "measures" : "dims", i);
+      const mv = (def.type === "table" || def.type === "pivot") && !isMeasure && p.dims.length > 1;
       return `
         <details class="ho-item" data-kind="${kind}" data-i="${i}">
-          <summary><span class="ho-item-grip" data-grip title="Arrastrar para reordenar">⋮⋮</span><span class="ho-item-role">${esc(role)}</span><span class="ho-item-name ${r ? "" : "err"}">${esc(itemLabel(item))}</span>${def.type === "table" && !isMeasure && p.dims.length > 1 ? `<span class="ho-item-mv"><button type="button" class="ho-mini" data-item-up title="Subir (columna a la izquierda)" ${i === 0 ? "disabled" : ""}>▲</button><button type="button" class="ho-mini" data-item-down title="Bajar (columna a la derecha)" ${i === p.dims.length - 1 ? "disabled" : ""}>▼</button></span>` : ""}</summary>
+          <summary><span class="ho-item-grip" data-grip title="Arrastrar para reordenar">⋮⋮</span><span class="ho-item-role">${esc(role)}</span><span class="ho-item-name ${r ? "" : "err"}">${esc(itemLabel(item))}</span>${mv ? `<span class="ho-item-mv"><button type="button" class="ho-mini" data-item-up title="${pvDim ? "Subir (nivel exterior)" : "Subir (columna a la izquierda)"}" ${i === 0 ? "disabled" : ""}>▲</button><button type="button" class="ho-mini" data-item-down title="${pvDim ? "Bajar (nivel interior)" : "Bajar (columna a la derecha)"}" ${i === p.dims.length - 1 ? "disabled" : ""}>▼</button></span>` : ""}</summary>
           <div class="ho-item-body">
             ${item.source === "master" ? `<p class="ho-p-hint">Guardada en Medidas y dimensiones${r ? "" : " · eliminada: quítela o reemplácela"}.</p>` : ""}
             ${item.source === "expr" ? `<p class="ho-p-hint">Expresión: <code>${esc(item.expression)}</code></p>` : ""}
             <div class="ho-p-field"><label class="ho-p-label">Etiqueta</label><input data-item-label value="${esc(item.label || "")}" placeholder="${esc(defaultLabel(item))}" /></div>
+            ${pvDim ? `<div class="ho-p-field"><label class="ho-p-label">Ubicación</label>
+              <select data-item-pivot><option value="row" ${pivotPlace(item, i) === "row" ? "selected" : ""}>Filas</option><option value="col" ${pivotPlace(item, i) === "col" ? "selected" : ""}>Columnas</option></select></div>` : ""}
             ${isMeasure && (item.source === "field" || simpleAggExpr(item)) ? `
               <div class="ho-p-field"><label class="ho-p-label">Agregación</label>
                 <select data-item-agg>${Object.entries(AGG_NAME).map(([k, v]) => `<option value="${k}" ${(item.agg || simpleAggExpr(item)?.agg || "sum") === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>` : ""}
@@ -3165,6 +3279,14 @@ export async function render(mount, ctx) {
           },
         });
       });
+      // Tabla dinámica: Filas / Columnas. Se fija la ubicación de todas para que reordenar no la cambie.
+      d.querySelector("[data-item-pivot]")?.addEventListener("change", (e) => {
+        updateObjProps(obj, () => {
+          list.forEach((it, k) => { it.pivot = pivotPlace(it, k); });
+          list[i].pivot = e.target.value === "col" ? "col" : "row";
+        });
+        rerenderPane();
+      });
       d.querySelector("[data-item-mod]")?.addEventListener("change", (e) => {
         updateObjProps(obj, () => { list[i].modifier = e.target.value; });
       });
@@ -3196,7 +3318,11 @@ export async function render(mount, ctx) {
         e.preventDefault(); e.stopPropagation();
         const j = i + step;
         if (j < 0 || j >= list.length) return;
-        updateObjProps(obj, () => { const [m] = list.splice(i, 1); list.splice(j, 0, m); });
+        updateObjProps(obj, () => {
+          // Tabla dinámica: cada dimensión conserva su ubicación (Filas/Columnas) al cambiar de nivel.
+          if (obj.type === "pivot") list.forEach((it, k) => { it.pivot = pivotPlace(it, k); });
+          const [m] = list.splice(i, 1); list.splice(j, 0, m);
+        });
         rerenderPane();
       }));
       // Reordenar arrastrando por el "grip".

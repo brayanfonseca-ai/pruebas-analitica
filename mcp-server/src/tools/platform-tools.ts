@@ -95,7 +95,8 @@ const ML_ALGORITHMS = {
 
 const CHART_TYPES = {
   datos: {
-    nota: "Formato plano en create_sheet/update_sheet: {type, title, dimension:'campo' | ['c1','c2'], measure:{field,agg} | [..], x,y,w,h}. Rejilla de 24 columnas, sin solapes. table (tabla simple): hasta 8 dimensiones encadenadas (una columna cada una) en tablas en memoria, big data y consulta directa; la medida es OPCIONAL (sin medidas muestra las combinaciones distintas) y basta 1 dimension O 1 medida. boxplot y distribution: dimension ['grupo'] o ['grupo','detalle'] (el detalle es el campo en el que se evalua la medida; sin el, cada fila es un punto) y 1 medida; sus datos salen de query_distribution. pivot, gridchart, sankey y orgchart con 2 dimensiones se calculan en UNA consulta (run_query con dimension2).",
+    nota: "Formato plano en create_sheet/update_sheet: {type, title, dimension:'campo' | ['c1','c2'], measure:{field,agg} | [..], x,y,w,h}. Rejilla de 24 columnas, sin solapes. table (tabla simple): hasta 8 dimensiones encadenadas (una columna cada una) en tablas en memoria, big data y consulta directa; la medida es OPCIONAL (sin medidas muestra las combinaciones distintas) y basta 1 dimension O 1 medida. boxplot y distribution: dimension ['grupo'] o ['grupo','detalle'] (el detalle es el campo en el que se evalua la medida; sin el, cada fila es un punto) y 1 medida; sus datos salen de query_distribution. gridchart, sankey y orgchart con 2 dimensiones se calculan en UNA consulta (run_query con dimension2).",
+    pivot: "Tabla dinamica (como Excel/Qlik): hasta 4 dimensiones y 4 medidas. Cada dimension va en Filas o Columnas con pivot:'row'|'col' en el item (dimension:[{field:'region',pivot:'row'},{field:'ciudad',pivot:'row'},{field:'anio',pivot:'col'}]); sin pivot, la 2.a dimension va en columnas y las demas en filas. Las de fila se anidan (grupos con +/- y subtotal en la fila del grupo), las de columna forman cabeceras de varios niveles y cada medida es una subcolumna. Total de filas y de columnas (props.look.totals=false los oculta). Suma y Recuento suman las celdas; Promedio, Min., Max. y medidas compuestas se totalizan con consultas propias sin la dimension totalizada. Orden de miembros por item.sort (alpha-asc|alpha-desc|num-asc|num-desc), formato por item.fmt. Datos: run_query con dimensions:[todas las de fila y columna] (una fila por combinacion). Muestra hasta 2000 filas y 150 columnas.",
     visualizaciones: ["bar", "line", "pie", "combo", "scatter", "kpi", "gauge", "table", "pivot", "annotationtable", "filterpane", "histogram", "boxplot", "distribution", "block", "gridchart", "funnel", "waterfall", "bulletchart", "mekko", "sankey", "map", "orgchart"],
     cuadro_de_mando: ["text", "button", "variableinput", "slider", "datepicker", "animator", "nlinsights", "hline", "navmenu", "image", "video", "layoutcontainer", "tabcontainer", "matrixcontainer"],
     cuadro_de_mando_props: {
@@ -671,6 +672,10 @@ export const platformTools: ContextTool[] = [
       "Para Excel: sheet (nombre de la hoja; por defecto la primera) y headerRow (fila de Excel con los encabezados; por defecto la primera con datos). " +
       "Se envía el archivo con filePath, o un libro ya subido con inspect_workbook usando uploadId (no se vuelve a enviar). " +
       "Devuelve la tabla {id, name, rows, columns, preview}. Si el libro tiene varias hojas y eliges una, la tabla se llama «archivo_hoja». " +
+      "Si ya hay una tabla de archivo con ese nombre, la REEMPLAZA en el sitio (misma tabla, hojas y campos calculados intactos) y el dato anterior queda respaldado en " +
+      "backups/tablas-reemplazadas/{appId}; la respuesta trae {replaced, columns_added, columns_removed, script_updated, script_notes, backup}. " +
+      "Como en Qlik, el script se pone al día: SELECT * recoge la columna nueva solo; una lista de campos escrita por el sistema se reescribe; un SELECT personalizado " +
+      "se respeta, y si usa una columna que ya no existe responde 409 con el motivo sin cambiar nada. " +
       "POST multipart /api/v1/apps/{appId}/tables {file | upload_id, sheet?, header_row?}.",
     inputShape: {
       ...appId,
@@ -807,7 +812,10 @@ export const platformTools: ContextTool[] = [
   {
     name: "delete_table",
     title: "Borrar tabla",
-    description: "ACCION DESTRUCTIVA: elimina una tabla del modelo. DELETE /api/v1/apps/{appId}/tables/{tableId}.",
+    description:
+      "ACCION DESTRUCTIVA: elimina una tabla del modelo. Como en Qlik, el modelo es lo que produce el script: se quita tambien su bloque del script guardado " +
+      "(version nueva), sus asociaciones, campos calculados y datos en disco, que quedan respaldados en backups/tablas-retiradas/{appId}. 409 si otra tabla del script la lee. " +
+      "DELETE /api/v1/apps/{appId}/tables/{tableId}.",
     inputShape: { ...appId, tableId: id("Id de la tabla.") },
     handler: async (a) => toToolText(await del(`${A(a.appId)}/tables/${E(a.tableId)}`)),
   },
@@ -1035,6 +1043,32 @@ export const platformTools: ContextTool[] = [
     description: "Une en UNA tabla nueva las tablas indicadas siguiendo sus relaciones explícitas del Modelado de datos (como Combinar consultas de Power BI). REESCRIBE EL SCRIPT: añade la sentencia SQL real CREATE TABLE <name> AS SELECT … FROM a LEFT JOIN b ON a.k = b.k … en una pestaña nueva con el nombre de la tabla; cada «Ejecutar script» la reconstruye. {name, tables:[ids], kind (left|inner|full), replace (true: ejecuta el JOIN, retira las originales del modelo con respaldo, quita sus bloques del script y deja la unificada con su propio bloque read_file)}. Devuelve {table_id, name, rows, columns, joined, retired}. 400 si alguna tabla no está relacionada. POST /api/v1/apps/{appId}/prepare/unify.",
     inputShape: { ...appId, name: z.string().min(1), tables: z.array(z.string()).min(2), kind: z.enum(["left", "inner", "full"]).optional(), replace: z.boolean().optional() },
     handler: async (a) => toToolText(await post(`${A(a.appId)}/prepare/unify`, pick(a, ["name", "tables", "kind", "replace"]))),
+  },
+  {
+    name: "derive_prepare_table",
+    title: "Duplicar o referenciar una tabla (Preparar datos)",
+    description: "Menú «⋮» de la tabla en Preparar datos (como Duplicar / Referencia de Power Query). REESCRIBE EL SCRIPT: añade la tabla nueva justo después del bloque de la original y la carga. mode=duplicate copia el bloque CREATE TABLE completo (mismo origen y mismos pasos; si el primer SELECT lee el archivo directamente, va como subconsulta FROM (SELECT …) AS origen); mode=reference escribe CREATE TABLE <name> AS SELECT <columnas> FROM <tabla> (lee el resultado de la original). name opcional (por defecto <tabla>_2 / <tabla>_ref / <tabla>_nueva; 400 si ya existe). steps opcional, mismos tipos que save_prepare_steps, se escriben en el SELECT de la tabla nueva: así se hace «Combinar consultas como nuevas» (mode=reference, steps=[{type:'merge', params:{with_table, left_keys, right_keys, kind, columns}}]), «Anexar como nueva» (append{with_table}) o «Aplicar mapeo» en una tabla nueva (map{column, with_table, key, value, as, default}). Solo tablas con bloque propio en el script (no de conexión, cápsula, big data ni consulta directa). Si la sentencia falla, 400 y el script no se toca. Devuelve {table_id, name, rows, columns, version, warnings}. POST /api/v1/apps/{appId}/prepare/{tableId}/derive.",
+    inputShape: {
+      ...appId, tableId: id("Id de la tabla original."),
+      mode: z.enum(["duplicate", "reference"]).optional().describe("duplicate (por defecto reference)."),
+      name: z.string().optional().describe("Nombre de la tabla nueva (opcional)."),
+      steps: z.array(z.record(z.string(), z.unknown())).optional().describe("Pasos {type, params, enabled?} que se escriben en la tabla nueva."),
+    },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/prepare/${E(a.tableId)}/derive`, pick(a, ["mode", "name", "steps"]))),
+  },
+  {
+    name: "rename_prepare_table",
+    title: "Cambiar el nombre de una tabla (Preparar datos)",
+    description: "REESCRIBE EL SCRIPT: cambia el nombre de la tabla en su bloque CREATE TABLE, en las sentencias que la leen (FROM, JOIN, UNION, calificadores tabla.campo) y en su archivo read_file('lib://DataFiles/<tabla>.csv'); actualiza el registro de la tabla y el Modelado de datos (relaciones, asociaciones, posiciones, tablas de enlace). Guarda una versión del script. 400 si el nombre ya existe o la tabla no tiene bloque propio. Devuelve {table_id, name, changed, version}. POST /api/v1/apps/{appId}/prepare/{tableId}/rename.",
+    inputShape: { ...appId, tableId: id("Id de la tabla."), name: z.string().min(1).describe("Nombre nuevo.") },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/prepare/${E(a.tableId)}/rename`, { name: a.name })),
+  },
+  {
+    name: "delete_prepare_table",
+    title: "Eliminar una tabla (Preparar datos)",
+    description: "ACCION DESTRUCTIVA: quita el bloque de la tabla del script (queda en el historial de versiones), respalda sus datos en backups/tablas-retiradas/{appId}/ y la retira del modelo (relaciones del Modelado incluidas). 409 si otras tablas la leen (FROM, JOIN, anexar, mapeo o su archivo): el mensaje dice cuáles. Devuelve {deleted, backup, version}. DELETE /api/v1/apps/{appId}/prepare/{tableId}.",
+    inputShape: { ...appId, tableId: id("Id de la tabla.") },
+    handler: async (a) => toToolText(await del(`${A(a.appId)}/prepare/${E(a.tableId)}`)),
   },
 
   /* ============================ Elementos maestros ============================ */
@@ -2525,6 +2559,23 @@ export const platformTools: ContextTool[] = [
       "modificar la app. POST /api/v1/apps/{appId}/capsules/{capsuleId}/load.",
     inputShape: { ...appId, capsuleId: id("Id de la cápsula."), tableName: z.string().optional().describe("Nombre de la tabla en la app.") },
     handler: async (a) => toToolText(await post(`${A(a.appId)}/capsules/${E(a.capsuleId)}/load`, a.tableName ? { table_name: a.tableName } : {})),
+  },
+  {
+    name: "load_capsules_into_app",
+    title: "Cargar varias capsulas en una app",
+    description:
+      "Carga una o varias capsulas en la app de una vez (es lo que hace «Cargar cápsulas» en Carga de datos). Cada una queda como tabla alimentada por su capsula " +
+      "(cada recarga trae su ultima version) y el script de la app recibe UN bloque por tabla en su propia pestaña, con una sola version nueva. Una que falla no impide las demas. " +
+      "{appId, capsules: [{id (id o nombre de la capsula), tableName? (por defecto el nombre de la capsula)}]}. Devuelve {loaded:[{table:{id,name,rows,fields,columns}, replaced, version}], " +
+      "errors:[{capsule, message}], script_note, message}. Requiere data:upload y poder modificar la app. POST /api/v1/apps/{appId}/capsules/load.",
+    inputShape: {
+      ...appId,
+      capsules: z.array(z.object({ id: id("Id o nombre de la capsula."), tableName: z.string().optional().describe("Nombre de la tabla en la app.") })).min(1).max(50)
+        .describe("Capsulas a cargar."),
+    },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/capsules/load`, {
+      capsules: a.capsules.map((c: { id: string; tableName?: string }) => (c.tableName ? { id: c.id, table_name: c.tableName } : { id: c.id })),
+    })),
   },
   {
     name: "list_app_capsules",

@@ -223,6 +223,10 @@ export const applyPrepare = (appId, tableId) => request(`${PREP(appId)}/${encode
 export const resetPrepare = (appId, tableId, keepSteps = false) =>
   request(`${PREP(appId)}/${encodeURIComponent(tableId)}/reset?keep_steps=${keepSteps ? "true" : "false"}`, { method: "POST" });
 export const unifyPrepare = (appId, body) => request(`${PREP(appId)}/unify`, { method: "POST", body });
+// Menú «⋮» de cada tabla: duplicar / referenciar (con pasos opcionales: combinar, anexar o mapear como tabla nueva), renombrar y eliminar.
+export const derivePrepare = (appId, tableId, body) => request(`${PREP(appId)}/${encodeURIComponent(tableId)}/derive`, { method: "POST", body });
+export const renamePrepareTable = (appId, tableId, name) => request(`${PREP(appId)}/${encodeURIComponent(tableId)}/rename`, { method: "POST", body: { name } });
+export const deletePrepareTable = (appId, tableId) => request(`${PREP(appId)}/${encodeURIComponent(tableId)}`, { method: "DELETE" });
 
 /* ----------------------- Modelo ----------------------- */
 export const getModel = (appId) => request(`/apps/${encodeURIComponent(appId)}/model`);
@@ -571,6 +575,9 @@ export const shareCapsule = (id, people, visibility) =>
 export const certifyCapsule = (id, certified) => request(`${C(id)}/certify`, { method: "POST", body: { certified } });
 export const loadCapsuleIntoApp = (appId, capsuleId, tableName) =>
   request(`/apps/${encodeURIComponent(appId)}/capsules/${encodeURIComponent(capsuleId)}/load`, { method: "POST", body: tableName ? { table_name: tableName } : {} });
+/** Carga varias cápsulas en la app de una vez: items = [{id, table_name?}]. Devuelve {loaded, errors, script_note?, message}. */
+export const loadCapsulesIntoApp = (appId, items) =>
+  request(`/apps/${encodeURIComponent(appId)}/capsules/load`, { method: "POST", body: { capsules: items } });
 export const appCapsules = (appId) => request(`/apps/${encodeURIComponent(appId)}/capsules`);
 /** Descarga CSV o .pcap con la sesión (el enlace directo no lleva el token). */
 export async function downloadCapsule(id, format = "csv", version = 0) {

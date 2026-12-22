@@ -16,6 +16,8 @@ import { listOrphanTables, getScript, putScript, listScriptVersions, runScript, 
 import { openConnectionWizard, CONNECTORS } from "./connections.js";
 import { openDataSelector as openDataSelectorModal } from "./data-selector.js";
 import { loadDataFile, DATA_ACCEPT, DATA_FORMATS } from "./upload-file.js";
+import { openCapsulePicker } from "./capsule-picker.js";
+import { toast } from "./ui-kit.js";
 import { mountEstrellita } from "./estrellita.js";
 
 const SOON = "Próximamente";
@@ -800,7 +802,44 @@ export async function render(mount, ctx) {
     if (act === "selectData") openSelectFile();
     if (act === "insertScript") insertAtCursor(`\n// Selección de datos de DataFiles\nLOAD *\nFROM [lib://DataFiles/archivo.csv]\n(txt, utf8, embedded labels, delimiter is ',', msq);\n`);
     if (act === "newCapsule") window.open("capsulas.html?new=1", "_blank", "noopener");
+    if (act === "loadCapsules") openLoadCapsules();
   });
+  $("#edConnList").addEventListener("keydown", (e) => {
+    const card = e.target.closest(".ed-conn-caps");
+    if (card && e.target === card && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openLoadCapsules(); }
+  });
+
+  /** Guarda lo pendiente del editor antes de que el servidor toque el script (cápsulas, reemplazo de archivos). */
+  async function saveIfDirty(message) {
+    if (!dirty || !canEdit) return;
+    const sv = await putScript(ctx.appId, getCode(), message);
+    dirty = false; genBadge.textContent = `editado · v${sv.version}`;
+  }
+
+  /** Vuelve a leer el script del servidor (lo que cambió por detrás: bloques de cápsulas, columnas nuevas de un archivo). */
+  async function refreshScript() {
+    const fresh = await getScript(ctx.appId);
+    loadFull(String(fresh.text ?? ""));
+    dirty = false;
+    genBadge.textContent = fresh.is_custom ? "editado" : "auto-generado";
+  }
+
+  /** «Cargar cápsulas»: elige una o varias y las deja como tablas de la app, con su bloque en el script. */
+  async function openLoadCapsules() {
+    if (!canImport || !ctx.can("capsules:view")) { status.textContent = "Tu rol no permite cargar cápsulas en esta app."; status.style.color = "#b54848"; return; }
+    try { await saveIfDirty("Guardado automático antes de cargar cápsulas"); }
+    catch (err) { status.textContent = "No se pudo guardar el script antes de cargar cápsulas: " + err.message; status.style.color = "#b54848"; return; }
+    openCapsulePicker({
+      appId: ctx.appId,
+      onLoaded: async (r) => {
+        try { await refreshScript(); } catch { /* el script se ve al volver a abrir la página */ }
+        const bad = r.errors?.length ? ` No se cargó: ${r.errors.map((e) => `${e.capsule} (${e.message})`).join("; ")}.` : "";
+        status.textContent = `${r.message}${bad} Las tablas ya están en el modelo; pulsa Ejecutar script para recargar todo.`;
+        status.style.color = r.errors?.length ? "#b54848" : "";
+        toast(r.message, r.errors?.length ? "err" : "ok");
+      },
+    });
+  }
   mount.querySelector(".ed-adddata").addEventListener("click", (e) => {
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (act === "createConn") openCreateConn();
@@ -975,21 +1014,30 @@ export async function render(mount, ctx) {
     (dstatus || status).textContent = `Subiendo "${file.name}"…`;
     (dstatus || status).style.color = "";
     try {
+      // Si el archivo reemplaza una tabla, el servidor actualiza el script guardado: lo que haya sin guardar se guarda antes.
+      await saveIfDirty(`Guardado automático antes de subir ${file.name}`);
       const res = await loadDataFile(ctx.appId, file, { onStatus: (t) => { (dstatus || status).textContent = t; } });
       if (!res) { (dstatus || status).textContent = "Carga cancelada."; return; }
       const tabs = res.items.map((i) => i.table);
-      let msg = tabs.length === 1
-        ? `Cargada: ${tabs[0].name} (${tabs[0].rows} filas, ${tabs[0].columns.length} columnas).`
-        : `Cargadas ${tabs.length} tablas: ${tabs.map((t) => t.name).join(", ")}.`;
+      const again = res.items.filter((i) => i.table.replaced);
+      const describe = (t) => t.replaced
+        ? `Reemplazada «${t.name}» (${t.rows} filas, ${t.columns.length} columnas)${t.columns_added?.length ? `; columna${t.columns_added.length === 1 ? "" : "s"} nueva${t.columns_added.length === 1 ? "" : "s"}: ${t.columns_added.join(", ")}` : ""}${t.columns_removed?.length ? `; ya no viene${t.columns_removed.length === 1 ? "" : "n"}: ${t.columns_removed.join(", ")}` : ""}. El dato anterior quedó respaldado.`
+        : `Cargada: ${t.name} (${t.rows} filas, ${t.columns.length} columnas).`;
+      let msg = tabs.length === 1 ? describe(tabs[0]) : tabs.map((t) => describe(t)).join(" ");
+      const notes = again.flatMap((i) => i.table.script_notes || []);
+      if (notes.length) msg += " " + notes.join(" ");
       if (dstatus) dstatus.textContent = msg;
-      // Una sección de script por tabla (por hoja en un libro), añadida al final sin tocar las que ya existen.
-      const entries = res.items.map((i) => ({
+      // Una tabla que ya existía (mismo archivo) la actualiza el servidor, bloque del script incluido: se vuelve a leer el script
+      // antes de añadir las demás para no pisar ese cambio.
+      if (again.length) { try { await refreshScript(); } catch { /* se ve al reabrir */ } }
+      // Una sección de script por tabla nueva (por hoja en un libro), añadida al final sin tocar las que ya existen.
+      const entries = res.items.filter((i) => !i.table.replaced).map((i) => ({
         name: i.table.name,
         tab: i.sheet || i.table.name,
         note: i.sheet ? `Origen: ${res.filename} · hoja «${i.sheet}»` : `Origen: ${res.filename}`,
         block: cleanBlock(i.script) ? i.script.split("\n").filter((l) => !/^\s*--\s*(#pesta|Origen)/i.test(l)).join("\n") : fileBlock(i.table.name, i.table.columns),
       }));
-      const sm = await addSections(entries, { versionMsg: `Carga de ${res.filename}: ${tabs.map((t) => t.name).join(", ")}` }).catch((e) => `No se pudo actualizar la carga de datos: ${e.message}`);
+      const sm = !entries.length ? "" : await addSections(entries, { versionMsg: `Carga de ${res.filename}: ${tabs.map((t) => t.name).join(", ")}` }).catch((e) => `No se pudo actualizar la carga de datos: ${e.message}`);
       if (sm) msg += " " + sm;
       if (res.errors.length) msg += ` No se cargó: ${res.errors.map((e) => `${e.sheet} (${e.message})`).join("; ")}.`;
       if (dstatus) { dstatus.textContent = msg; dstatus.style.color = res.errors.length ? "#b54848" : ""; }
@@ -1030,7 +1078,16 @@ export async function render(mount, ctx) {
     const dataFilesVisible = !q || "datafiles".includes(q);
     const sub = $("#edConnSub");
     if (sub) sub.textContent = `Conexiones realizadas (${conns.length})`;
+    const capsVisible = ctx.can("capsules:view") && (!q || "cápsulas capsulas".includes(q));
     box.innerHTML =
+      (capsVisible ? `
+      <div class="ed-conn ed-conn-caps" data-act="loadCapsules" tabindex="0" role="button" title="Cargar cápsulas de tu catálogo como tablas de esta app">
+        <div class="ed-conn-head">⬭ Cápsulas<span class="ed-conn-kind">Tablas reutilizables</span></div>
+        <div class="ed-conn-meta">Elige una o varias y cárgalas aquí, sin ir a la página de Cápsulas</div>
+        <div class="ed-conn-actions">
+          <button class="ed-conn-act" data-act="loadCapsules" title="Cargar cápsulas" aria-label="Cargar cápsulas">▦</button>
+        </div>
+      </div>` : "") +
       (dataFilesVisible ? `
       <div class="ed-conn">
         <div class="ed-conn-head">📁 DataFiles<span class="ed-conn-kind">Carpeta</span></div>

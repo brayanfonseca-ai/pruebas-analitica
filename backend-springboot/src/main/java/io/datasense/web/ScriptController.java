@@ -410,6 +410,9 @@ public class ScriptController {
     private io.datasense.capsule.CapsuleRepository capsules;
 
     @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.capsule.CapsuleService capsuleSvc;
+
+    @org.springframework.beans.factory.annotation.Autowired
     private io.datasense.repo.CalculatedFieldRepository calcFields;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -571,16 +574,34 @@ public class ScriptController {
                 continue;
             }
             try {
+                var capm = java.util.regex.Pattern.compile("(?i)\\[capsule://([^\\]]+)\\]").matcher(st.nativeBlock());
+                if (capm.find()) {
+                    // Una sentencia que lee una cápsula la crea si la tabla no existe (p. ej. se borró del modelo): el script manda.
+                    String capRef = capm.group(1).strip();
+                    if (!fresh || user == null) {
+                        log.add("La tabla «" + name + "» lee la cápsula «" + capRef + "»: " + (fresh ? "se necesita una persona con acceso a ella."
+                                : "cada carga trae su versión más reciente."));
+                        continue;
+                    }
+                    try {
+                        Map<String, Object> cap = capsuleSvc.requireRef(user, capRef, io.datasense.capsule.CapsuleRepository.VIEW);
+                        Map<String, Object> r = capsuleSvc.loadInto(user, appId, String.valueOf(cap.get("id")), name);
+                        Map<String, Object> t = (Map<String, Object>) r.get("table");
+                        built.add(String.valueOf(t.get("id")));
+                        log.add(String.format("Tabla nueva «%s» creada desde la cápsula «%s» v%s: %,d filas.", name, cap.get("name"), cap.get("current_version"),
+                                ((Number) t.get("rows")).longValue()).replace(',', '.'));
+                    } catch (RuntimeException e) {
+                        log.add("ADVERTENCIA: no se pudo crear la tabla «" + name + "» desde la cápsula «" + capRef + "»: "
+                                + (e instanceof ResponseStatusException r ? r.getReason() : e.getMessage()));
+                    }
+                    continue;
+                }
                 var p0 = io.datasense.engine.transform.DataTransform.parseBlock(st.nativeBlock(), null);
                 DataFrame source = null;
                 boolean viaConnection = false;
                 String srcName = null;
                 switch (st.from()) {
                     case "file" -> {
-                        if (st.nativeBlock().toLowerCase(java.util.Locale.ROOT).contains("[capsule://")) {
-                            log.add("La tabla «" + name + "» lee una cápsula: cárgala en la app desde Cápsulas; después cada carga trae su versión más reciente.");
-                            continue;
-                        }
                         var lm = java.util.regex.Pattern.compile("(?i)\\[lib://([^/\\]]+)/([^\\]]+)\\]").matcher(st.nativeBlock());
                         if (!lm.find()) throw new IllegalArgumentException("no se reconoce el archivo del FROM");
                         if (!"datafiles".equalsIgnoreCase(lm.group(1).strip())) {
@@ -999,13 +1020,14 @@ public class ScriptController {
         if (!orphanList.isEmpty()) {
             List<String> names = new ArrayList<>();
             for (Map<String, Object> o : orphanList) names.add(String.valueOf(o.get("name")));
-            boolean warned = log.stream().anyMatch(l -> l.startsWith("ADVERTENCIA"));
-            // Solo detiene la retirada una carga big data en curso de alguna de esas mismas tablas.
+            // Una tabla huérfana es la que el script no nombra: una advertencia de OTRA tabla (una conexión caída, una cápsula que
+            // ya no existe, una tabla borrada a mano) no puede mantenerla viva. La retirada tiene respaldo y es recuperable.
+            // Solo la detiene una carga big data en curso de alguna de esas mismas tablas.
             java.util.Set<String> lower = new java.util.HashSet<>();
             names.forEach(n -> lower.add(n.strip().toLowerCase(java.util.Locale.ROOT)));
             boolean busy = bigLoads.list(appId).stream().anyMatch(j -> ("queued".equals(j.get("state")) || "running".equals(j.get("state")))
                     && lower.contains(String.valueOf(j.get("table_name")).strip().toLowerCase(java.util.Locale.ROOT)));
-            if (!warned && !busy) {
+            if (!busy) {
                 retired = orphanTables.retire(appId, names);
                 if (!retired.isEmpty())
                     log.add("Tablas retiradas porque ya no están en el script: " + String.join(", ", retired)
@@ -1013,8 +1035,7 @@ public class ScriptController {
                 for (String e : orphanTables.lastErrors(appId)) log.add("ADVERTENCIA: " + e);
             } else {
                 log.add("ADVERTENCIA: " + (names.size() == 1 ? "la tabla " : "las tablas ") + String.join(", ", names)
-                        + " ya no " + (names.size() == 1 ? "está" : "están") + " en el script, pero no se retiraron porque la carga no terminó limpia ("
-                        + (warned ? "hubo advertencias" : "hay una carga big data en curso") + "). Vuelve a ejecutar el script.");
+                        + " ya no " + (names.size() == 1 ? "está" : "están") + " en el script, pero no se retiraron porque hay una carga big data en curso. Vuelve a ejecutar el script.");
             }
         }
         Map<String, Object> out = new LinkedHashMap<>();

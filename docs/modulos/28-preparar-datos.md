@@ -8,7 +8,8 @@ El script no lleva comentarios descriptivos de lo que se hizo: lleva el código 
 
 ## Pantalla (`#preparar`)
 
-- **Tablas** (izquierda): tablas de la app con datos locales. Las de big data y consulta directa no aparecen.
+- **Tablas** (izquierda): tablas de la app con datos locales. Las de big data y consulta directa no aparecen. Cada tabla
+  tiene su menú **⋮** (como el de las consultas de Power Query; ver «Menú ⋮ de la tabla»).
 - **Cinta** (arriba): pestañas con los pasos disponibles (tipos, limpieza, columnas, filas, combinar).
 - **Vista previa** (centro): la tabla tal como la produce el script cargado, con los pasos pendientes encima. Calidad por
   columna (válidos, vacíos, errores), los tres valores más frecuentes y el número de distintos.
@@ -116,6 +117,25 @@ el propio campo, y el SQL también (`COALESCE(m1."_mv", CAST(campo AS VARCHAR))`
 porque nunca es una tabla del modelo. Un `ApplyMap` cuyo mapa no se define antes con `MAPPING LOAD` deja el bloque comentado con
 `-- REVISAR:`.
 
+## Menú ⋮ de la tabla
+
+El botón **⋮** de cada tabla de la lista abre un menú (se cierra con Escape o con un clic fuera). Todo lo que hace queda
+en el script como SQL real y guarda una versión del script. Funciones en `engine/connect/ScriptSqlEdit.java`
+(`blockText`, `insertAfter`, `copyBlock`, `referenceBlock`, `renameTable`/`renameRefs`, `dependents`, `removeBlock`).
+
+| Acción | Qué escribe en el script |
+|---|---|
+| **Duplicar…** | Copia el bloque entero con otro nombre (por defecto `<tabla>_2`), justo después del original: mismo origen y mismos pasos. Si el primer SELECT lee el archivo directamente, va como `SELECT * FROM (<SELECT original>) AS origen`, para que el motor SQL lea el archivo original y no los datos ya transformados |
+| **Referenciar…** | `CREATE TABLE <tabla>_ref AS SELECT <columnas> FROM <tabla>;`: lee el resultado de la original y lo recibe en cada carga |
+| **Cambiar nombre…** | Cambia el nombre en el CREATE, en las sentencias que la leen (`FROM`, `JOIN`, `UNION`, calificadores `t.campo`) y en su archivo `read_file('lib://DataFiles/<tabla>.csv')`; también el registro de la tabla y el Modelado de datos (relaciones, asociaciones, posiciones, tablas de enlace) |
+| **Combinar consultas…** / **Anexar consultas…** / **Aplicar mapeo (ApplyMap)…** | Abren el diálogo del paso `merge` / `append` / `map`. «Dónde queda el resultado»: *en esta tabla* (un paso más, por aplicar) o *en una tabla nueva* (como «Combinar consultas como nuevas» de Power BI): se crea ya una referencia de la tabla con los pasos pendientes y este encima |
+| **Eliminar…** | Pide confirmación, quita el bloque del script, respalda los datos en `backups/tablas-retiradas/{app}/` y retira la tabla del modelo. Deshabilitado («en uso») si otra tabla la lee; el servidor responde 409 con los nombres |
+
+Duplicar, referenciar, cambiar nombre y eliminar solo están para tablas con su propio `CREATE TABLE` en el script
+(`own_block` en la lista); las de una conexión, cápsula, big data o consulta directa se gestionan en Carga de datos o
+Conexiones realizadas. Los campos calculados de la tabla no se copian al duplicar. Un nombre de tabla admite letras,
+números, espacios, `_`, `-`, `.` y paréntesis (máximo 64) y no puede repetirse en la app.
+
 ## Tablas sin bloque SQL (modo «legacy»)
 
 Las tablas de una conexión, una cápsula, big data o consulta directa, o de un script en la sintaxis anterior, siguen con
@@ -141,15 +161,18 @@ salen del script; como ya no hay de dónde volver a unir, la tabla unificada que
 
 | Método | Ruta | Qué hace |
 |---|---|---|
-| GET | `/prepare` | Tablas: `table_id, name, rows, columns, steps_count, state, applied_at, dirty` |
+| GET | `/prepare` | Tablas: `table_id, name, rows, columns, steps_count, state, applied_at, dirty, own_block, used_by` |
 | GET | `/prepare/{tableId}` | `mode`, pasos pendientes, `script_steps` (solo lectura) y origen |
 | PUT | `/prepare/{tableId}/steps` | `{steps}`: guarda en borrador; 400 si un tipo no existe |
 | POST | `/prepare/{tableId}/preview` | `{steps?, limit?, offset?}` → `columns, rows, sample_rows, errors, duration_ms` |
 | POST | `/prepare/{tableId}/apply` | Modo script: reescribe el bloque y recarga → `rows, columns, script_changed, version, message, warnings` |
 | POST | `/prepare/{tableId}/reset?keep_steps=` | Modo script: descarta pendientes. Legacy: vuelve al crudo |
 | POST | `/prepare/unify` | `{name, tables, kind, replace}` → `table_id, name, rows, columns, joined, retired` |
+| POST | `/prepare/{tableId}/derive` | `{mode: duplicate\|reference, name?, steps?}` → `table_id, name, rows, columns, version, warnings`. Con `steps` (merge, append, map…) los pasos se escriben en la tabla nueva |
+| POST | `/prepare/{tableId}/rename` | `{name}` → `table_id, name, changed, version` |
+| DELETE | `/prepare/{tableId}` | Elimina la tabla (bloque del script fuera, datos respaldados) → `deleted, backup, version`; 409 si otra tabla la lee |
 
 Permiso: `data:model` (también para leer, porque expone los datos crudos).
 Persistencia: tabla `table_prepare` (migración `20270106000000_preparar_datos`), solo para pasos pendientes y tablas legacy.
 MCP: `list_prepare_tables`, `get_prepare_steps`, `save_prepare_steps`, `preview_prepare`, `apply_prepare`,
-`reset_prepare`, `unify_tables`.
+`reset_prepare`, `unify_tables`, `derive_prepare_table`, `rename_prepare_table`, `delete_prepare_table`.

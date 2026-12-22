@@ -368,24 +368,20 @@ export function openExprStudio(o) {
   ["click", "keyup", "select"].forEach((ev) => ta.addEventListener(ev, () => { touched = true; }));
   const caret = () => touched ? [ta.selectionStart ?? ta.value.length, ta.selectionEnd ?? ta.value.length] : [ta.value.length, ta.value.length];
   const FIELD_SET = new Set(fields.map((f) => f.field));
+  // Usados por el nombre sugerido (suggestName): agregación simple sobre un campo y «solo un campo».
   const SIMPLE_AGG = /^\s*(SUM|AVG|COUNT|MIN|MAX)\s*\(\s*(DISTINCT\s+)?("(?:[^"]|"")+"|[\p{L}_][\p{L}\p{N}_]*)\s*\)\s*$/iu;
   const unq = (s) => /^".*"$/.test(s) ? s.slice(1, -1).replace(/""/g, '"') : s;
   const isOnlyField = (v) => { const s = v.trim(); return !!s && FIELD_SET.has(unq(s)); };
   /**
-   * Inserta un campo (o una agregación rápida) sin «pegarlo» a lo anterior:
-   *  · editor vacío, o solo con un campo → lo sustituye;
-   *  · una agregación simple como SUM(x) con el cursor al final → cambia el campo de dentro (con Σ/# cambia toda la agregación);
-   *  · texto seleccionado (p. ej. «campo» de una plantilla) → lo sustituye;
-   *  · en otro caso se inserta en el cursor separado con espacios.
+   * Inserta un campo, una agregación rápida o una función SIEMPRE en el cursor (nunca sustituye el texto previo):
+   *  · con texto seleccionado, solo se reemplaza esa selección;
+   *  · sin selección se inserta en el cursor (o al final si aún no se tocó el editor), con un espacio de separación
+   *    si el texto vecino es una palabra, un cierre o un identificador;
+   *  · el cursor queda justo después de lo insertado y el editor mantiene el foco.
    */
-  function insertField(tok, { agg = false } = {}) {
+  function insertField(tok) {
     const v = ta.value;
     const [s, e] = caret();
-    const m = v.match(SIMPLE_AGG);
-    if (!v.trim() || isOnlyField(v)) { setText(tok); return; }
-    if (m && s === e && s >= v.trimEnd().length) {
-      setText(agg ? tok : `${m[1].toUpperCase()}(${m[2] ? "DISTINCT " : ""}${tok})`); return;
-    }
     if (s !== e) { ta.value = v.slice(0, s) + tok + v.slice(e); placeCaret(s + tok.length); return; }
     const before = v.slice(0, s), after = v.slice(s);
     const pre = /[\p{L}\p{N}_")'\]]$/u.test(before) ? " " : "";
@@ -400,8 +396,12 @@ export function openExprStudio(o) {
     const [s, e] = caret();
     // Plantillas con «campo»: si hay texto seleccionado, se usa como argumento.
     const sel = ta.value.slice(s, e);
-    const t = sel && /\bcampo\b/.test(txt) ? txt.replace(/\bcampo\b/, sel) : txt;
-    ta.value = ta.value.slice(0, s) + t + ta.value.slice(e);
+    let t = sel && /\bcampo\b/.test(txt) ? txt.replace(/\bcampo\b/, sel) : txt;
+    // Una función se separa con un espacio del texto vecino (id cedula → id SUM(campo)), pero no un operador o paréntesis suelto.
+    const before = ta.value.slice(0, s), after = ta.value.slice(e);
+    if (/^[\p{L}_]/u.test(t) && /[\p{L}\p{N}_")'\]]$/u.test(before)) t = " " + t;
+    if (/^[\p{L}\p{N}_"(\[]/u.test(after) && /[\p{L}\p{N}_]$/u.test(t) && !/^\s/.test(after)) t = t + " ";
+    ta.value = before + t + after;
     const ph = t.search(/\bcampo\b/);
     ta.focus();
     if (ph >= 0) { ta.selectionStart = s + ph; ta.selectionEnd = s + ph + 5; } else ta.selectionStart = ta.selectionEnd = s + t.length;
@@ -446,10 +446,10 @@ export function openExprStudio(o) {
   $("#xsList").addEventListener("click", (e) => {
     const quick = e.target.closest("[data-agg]");
     const fieldBtn = e.target.closest("[data-field]");
-    if (quick && fieldBtn) { insertField(`${quick.dataset.agg}(${ident(fieldBtn.dataset.field)})`, { agg: true }); return; }
+    if (quick && fieldBtn) { insertField(`${quick.dataset.agg}(${ident(fieldBtn.dataset.field)})`); return; }
     if (fieldBtn) { insertField(ident(fieldBtn.dataset.field)); return; }
     const fn = e.target.closest("[data-tpl]"); if (fn) { insert(fn.dataset.tpl); return; }
-    const ex = e.target.closest("[data-ex]"); if (ex) { setText(ex.dataset.ex); }
+    const ex = e.target.closest("[data-ex]"); if (ex) { if (ta.value.trim()) insertField(ex.dataset.ex); else setText(ex.dataset.ex); }
   });
   el.querySelectorAll("[data-ins]").forEach((b) => b.addEventListener("click", () => {
     insert(b.dataset.ins);

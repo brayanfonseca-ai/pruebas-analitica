@@ -217,8 +217,10 @@ const DEFS = [
   },
   {
     type: "pivot", label: "Tabla dinámica", icon: "pivot", group: "viz", available: true, render: "pivot",
-    roles: { dims: { min: 1, max: 2, labels: ["Fila", "Columna"] }, measures: { min: 1, max: 1, labels: ["Valor"] } },
-    size: { w: 12, h: 7 }, axes: false, legend: false, presentation: [],
+    // Hasta 4 dimensiones (cada una en Filas o en Columnas según item.pivot; por defecto la 1.ª fila, la 2.ª columna y el
+    // resto filas) y hasta 4 medidas (una subcolumna por medida bajo cada cabecera de columna).
+    roles: { dims: { min: 1, max: 4, numbered: true, labels: ["Dimensión"] }, measures: { min: 1, max: 4, numbered: true, labels: ["Medida"] } },
+    size: { w: 12, h: 7 }, axes: false, legend: false, presentation: ["totals"],
   },
   {
     type: "table", label: "Tabla simple", icon: "table", group: "viz", available: true, render: "table",

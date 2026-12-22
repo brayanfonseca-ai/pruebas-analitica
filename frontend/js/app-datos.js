@@ -264,7 +264,7 @@ export async function render(mount, ctx) {
       btn.addEventListener("click", async () => {
         const id = btn.getAttribute("data-del-table");
         const t = tables.find((x) => x.id === id);
-        if (!confirm(`¿Eliminar la tabla "${t?.name || id}"?`)) return;
+        if (!confirm(`¿Eliminar la tabla "${t?.name || id}"?\n\nSe quita también su bloque del script de carga y de las relaciones del modelo. Sus datos quedan respaldados en backups/tablas-retiradas.`)) return;
         try { await deleteTable(ctx.appId, id); delete ui.view[id]; await refresh(); }
         catch (err) { alert("No se pudo eliminar: " + err.message); }
       }));
@@ -729,9 +729,13 @@ export async function render(mount, ctx) {
         const res = await loadDataFile(ctx.appId, file, { onStatus: (t) => { status.textContent = t; } });
         if (!res) { status.textContent = "Carga cancelada."; return; }
         const tabs = res.items.map((i) => i.table);
-        status.textContent = (tabs.length === 1
+        const again = tabs.filter((t) => t.replaced);
+        const delta = (t) => [t.columns_added?.length ? `columnas nuevas: ${t.columns_added.join(", ")}` : "", t.columns_removed?.length ? `ya no vienen: ${t.columns_removed.join(", ")}` : ""].filter(Boolean).join("; ");
+        status.textContent = (tabs.length === 1 && !again.length
           ? `Cargada: ${tabs[0].name} (${tabs[0].rows} filas, ${tabs[0].columns.length} columnas).`
           : `Cargadas ${tabs.length} tablas: ${tabs.map((t) => t.name).join(", ")}.`)
+          + (again.length ? ` Reemplazadas con el mismo nombre: ${again.map((t) => `${t.name}${delta(t) ? ` (${delta(t)})` : ""}`).join(", ")}. El dato anterior quedó respaldado y el script se actualizó.` : "")
+          + again.flatMap((t) => t.script_notes || []).map((n) => " " + n).join("")
           + (res.errors.length ? ` No se cargó: ${res.errors.map((e) => `${e.sheet} (${e.message})`).join("; ")}.` : "") + " Pulsa “Cerrar”.";
         if (res.errors.length) status.style.color = "#b54848";
       } catch (err) {

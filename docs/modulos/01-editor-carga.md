@@ -172,10 +172,18 @@ borró del script (o se vació el script) es **huérfana** y se retira del model
 - **Solo lo que el script manejaba**: una tabla es huérfana si el script guardado no la produce **y** alguna versión
   guardada del script sí la producía (`script_versions`; el primer guardado registra como v1 el script auto-generado). Una
   tabla subida desde Tablas y campos sin tocar el script nunca se retira sola. Nunca se tocan tablas de otras apps.
-- **Cuándo**: `POST /script/run` no recarga las huérfanas y, al final, las retira solo si la carga terminó sin
-  `ADVERTENCIA` y sin cargas big data en curso. El resultado trae `retired:[…]` y el log la línea «Tablas retiradas porque
-  ya no están en el script: X, Y (respaldo en …)». Si no se retiran, el log explica por qué.
+- **Cuándo**: `POST /script/run` no recarga las huérfanas y, al final, las retira salvo que haya una carga big data en
+  curso de esas mismas tablas. Una `ADVERTENCIA` de **otra** tabla (una conexión caída, un archivo que falta, una cápsula
+  sin acceso) ya no las mantiene vivas: antes bastaba un aviso cualquiera para que la tabla quitada siguiera en el modelo y
+  las hojas siguieran mostrando sus datos. El resultado trae `retired:[…]` y el log la línea «Tablas retiradas porque ya
+  no están en el script: X, Y (respaldo en …)».
+- **Eliminar una tabla desde Tablas y campos** (`DELETE /apps/{id}/tables/{tableId}`) hace lo mismo que retirarla: respaldo
+  en `backups/tablas-retiradas/`, borra sus datos en disco y todo lo que dependía de ella, y **quita su bloque del script**
+  (versión nueva). Antes solo borraba la fila y dejaban huérfanos el CSV, el origen de la cápsula y el bloque del script,
+  que la volvía a buscar en la siguiente carga. Si otra tabla del script la lee, responde 409.
+- **Cápsulas**: una sentencia `read_file('capsule://Nombre')` cuya tabla no existe la crea la carga desde la cápsula.
 - **Qué se retira**: la fila de `tables` y sus `columns`, `calculated_fields`, `field_overrides` (preparación de campos),
+  `table_prepare` (pasos de Preparar datos),
   `table_sources`, `associations` de la tabla, notas de tabla y de columna, y del documento del Modelado sus relaciones,
   enlaces y posición (`DataModelService.forgetTables`).
 - **Respaldo recuperable**: antes de borrar nada, `OrphanTables.backup` crea
@@ -190,6 +198,27 @@ borró del script (o se vació el script) es **huérfana** y se retira del model
   **Tablas y campos** un aviso amarillo lista las huérfanas con el botón **Retirar del modelo** (ventana `q-modal`).
 - Endpoints: `GET /apps/{id}/script/orphans` → `{orphans:[{id,name}], count}`; `POST /apps/{id}/script/orphans/retire`
   `{tables?}` → `{retired, errors, backup_dir, message}`. MCP: `list_orphan_tables`, `retire_orphan_tables`.
+
+## Volver a subir el mismo archivo (columnas nuevas, quitadas o renombradas)
+Subir un Excel o CSV con el **mismo nombre de tabla** (desde DataFiles o Tablas y campos) ya no crea una segunda tabla
+«ventas» ni un segundo `CREATE TABLE ventas`: **reemplaza la tabla en el sitio** (`DataController.replaceExisting`). La
+tabla conserva su id, así que hojas, campos calculados, preparación de campos y relaciones siguen enganchados. El script se
+pone al día como en Qlik (`engine/connect/ScriptColumns.sync`):
+
+- `SELECT *`: la columna nueva entra sola; el script no cambia.
+- Lista de campos que escribió el sistema (solo nombres, exactamente las columnas del archivo anterior y `read_file` de su
+  propio archivo): se reescribe con las columnas nuevas y queda una versión del script «Se volvió a cargar …».
+- SELECT personalizado (renombres, expresiones, filtros, pasos de Preparar datos): se respeta; las columnas nuevas no
+  entran solas y la respuesta lo avisa. Si el SELECT, otra tabla del script o un paso de Preparar datos usa una columna que
+  ya no viene, responde **409** con el nombre de la columna y no cambia nada.
+
+Antes de reemplazar, el dato anterior (`{id}.csv` y `{id}.raw`) y el script quedan en
+`{data-dir}/backups/tablas-reemplazadas/{appId}/{fecha}_{tabla}_{id}/` con `manifest.json` (columnas antes y después). Si
+algo falla a mitad, se restaura el dato anterior. Una tabla grande (Parquet) se retira con respaldo y se crea de nuevo.
+La respuesta de `POST /tables` y de cada hoja de `POST /tables/inspect/{id}/load` trae `replaced`, `columns_added`,
+`columns_removed`, `script_updated`, `script_notes` y `backup`. La ventana «Seleccionar datos» avisa «Reemplazará la tabla …»
+y el editor vuelve a leer el script del servidor para mostrar la columna nueva. Las tablas que no vienen de un archivo
+(cápsula, conexión, sentencia del script) no se pisan: 409 «elige otro nombre».
 
 ## Pestañas = secciones (por qué se duplicaban)
 El editor guarda el script entero en `full` y CodeMirror solo muestra el tramo de la pestaña activa (`showSection`,

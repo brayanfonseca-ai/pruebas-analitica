@@ -131,7 +131,6 @@ export function openWorkbookPicker(appId, info, { onStatus = () => {} } = {}) {
       for (const n of chosen) {
         const s = state.get(n), key = s.name.trim().toLowerCase();
         if (!key) return `Escribe el nombre de la tabla de la hoja «${n}».`;
-        if (existing.has(key)) return `Ya existe una tabla «${s.name.trim()}» en esta app. Cambia el nombre de la hoja «${n}».`;
         if (seen.has(key)) return `Dos hojas tendrían la tabla «${s.name.trim()}». Cambia uno de los nombres.`;
         seen.add(key);
         if (!(Math.floor(Number(s.header)) >= 1) && s.header !== null) return `La fila de encabezados de «${n}» empieza en 1.`;
@@ -143,7 +142,9 @@ export function openWorkbookPicker(appId, info, { onStatus = () => {} } = {}) {
       const p = problem();
       ok.disabled = busy || !!p;
       ok.textContent = n > 1 ? `Confirmar carga (${n} hojas)` : "Confirmar carga";
-      note.textContent = busy ? "" : p;
+      // Una hoja cuya tabla ya existe la reemplaza (el mismo archivo con columnas nuevas o quitadas): se respalda el dato anterior.
+      const again = info.sheets.filter((s) => state.get(s).on && existing.has(state.get(s).name.trim().toLowerCase())).map((s) => state.get(s).name.trim());
+      note.textContent = busy ? "" : p || (again.length ? `Reemplazará ${again.length === 1 ? "la tabla" : "las tablas"} ${again.map((t) => `«${t}»`).join(", ")} (el dato anterior se respalda y el script se actualiza).` : "");
       note.classList.toggle("bad", !!p && n > 0);
     };
 
@@ -157,7 +158,7 @@ export function openWorkbookPicker(appId, info, { onStatus = () => {} } = {}) {
           <td><input type="checkbox" data-on ${s.on ? "checked" : ""} aria-label="Cargar la hoja ${esc(n)}"></td>
           <td class="xl-sh-name" title="${esc(n)}">${esc(n)}${m && m.rows === 0 ? ' <em>(vacía)</em>' : ""}</td>
           <td class="num">${rows}</td><td class="num">${cols}</td>
-          <td><input type="text" class="xl-name ${dup ? "dup" : ""}" data-name value="${esc(s.name)}" ${s.on ? "" : "disabled"} aria-label="Nombre de la tabla de ${esc(n)}"></td>
+          <td><input type="text" class="xl-name ${dup ? "again" : ""}" title="${dup ? "Ya existe: se reemplazará" : ""}" data-name value="${esc(s.name)}" ${s.on ? "" : "disabled"} aria-label="Nombre de la tabla de ${esc(n)}"></td>
           <td><input type="number" min="1" step="1" class="xl-hdr" data-hdr value="${s.header ?? ""}" placeholder="auto" ${s.on ? "" : "disabled"} aria-label="Fila de encabezados de ${esc(n)}"></td>
         </tr>`;
       }).join("")}</tbody></table>`;
@@ -216,7 +217,7 @@ export function openWorkbookPicker(appId, info, { onStatus = () => {} } = {}) {
       const n = tr.dataset.sheet, s = state.get(n);
       if (e.target.matches("[data-name]")) {
         s.name = e.target.value;
-        e.target.classList.toggle("dup", existing.has(s.name.trim().toLowerCase()));
+        e.target.classList.toggle("again", existing.has(s.name.trim().toLowerCase()));
       } else if (e.target.matches("[data-hdr]")) {
         const v = Math.floor(Number(e.target.value));
         s.header = v >= 1 ? v : null;

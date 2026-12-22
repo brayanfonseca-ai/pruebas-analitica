@@ -25,6 +25,13 @@ html[data-theme="dark"] .pp-link { color: var(--ds-a-hi); }
 .pp-tbl.on { border-color: rgba(var(--ds-a-rgb), .45); background: rgba(var(--ds-a-rgb), .08); }
 .pp-tbl-n { font-weight: 700; font-size: .86rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pp-tbl-m { font-size: .72rem; color: var(--ds-muted); }
+.pp-tbl { padding-right: 38px; }
+.pp-tbl:focus-visible { outline: 2px solid rgba(var(--ds-a-rgb), .55); outline-offset: 1px; }
+.pp-tbl-more { position: absolute; top: 7px; right: 6px; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; color: var(--ds-muted); }
+.pp-tbl-more .pp-ic { width: 18px; height: 18px; }
+.pp-tbl:hover .pp-tbl-more, .pp-tbl.on .pp-tbl-more, .pp-tbl-more:focus-visible, .pp-tbl-more[aria-expanded="true"] { color: var(--ds-text); background: var(--ds-surface-2); }
+.pp-dest { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--ds-surface-2); }
+.pp-dest label[hidden] { display: none; }
 .pp-dirty { margin-top: 2px; }
 
 /* Cinta */

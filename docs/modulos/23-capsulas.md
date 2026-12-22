@@ -88,6 +88,19 @@ LOAD * FROM [capsule://Ventas 2026];
 Cada recarga de esa app trae la versión más reciente de la cápsula, **si quien recarga tiene acceso a ella**. Si no lo
 tiene, la tabla conserva sus datos y el registro de carga lo advierte.
 
+**Desde la propia app, sin pasar por esta página**: en **Carga de datos → Fuentes**, la tarjeta **Cápsulas** abre
+«Cargar cápsulas» (`frontend/js/capsule-picker.js`): la lista de tus cápsulas con buscador, filtro (todas, mías,
+compartidas, organización, certificadas) y **Vista previa** de cada una. Marca una o varias y pulsa **Cargar N cápsulas**:
+cada una queda como tabla alimentada por su cápsula y el script recibe un bloque por tabla en su propia pestaña
+(`CREATE TABLE … AS SELECT … FROM read_file('capsule://Nombre');`), con una sola versión nueva del script. Las tarjetas
+avisan si la cápsula ya está en la app o si su nombre reemplazará una tabla. Endpoint:
+`POST /apps/{id}/capsules/load {capsules:[{id (o nombre), table_name?}]}` → `{loaded, errors, script_note, message}`.
+
+**El script manda**: si se borra la pestaña de la cápsula y se ejecuta el script, la tabla se retira del modelo (con
+respaldo); si el script tiene una sentencia `read_file('capsule://…')` y la tabla no existe, la carga la crea desde la
+cápsula. Cuando una versión nueva de la cápsula trae columnas distintas, el bloque de cada app se pone al día si es la
+lista que escribió el sistema; un `SELECT *` las recoge solo y un SELECT personalizado se respeta.
+
 ### Compartir y saber quién la ve
 
 Solo el **dueño** (o un administrador) comparte, cambia la visibilidad, renombra o elimina.
@@ -234,7 +247,7 @@ usuario, sus cápsulas pasan a quien lo elimina.
 
 Ver [`../api-referencia.md`](../api-referencia.md#cápsulas). MCP: `list_capsules`, `get_capsule`, `create_capsule`,
 `create_capsule_from_file`, `create_capsule_from_connection`, `refresh_capsule`, `upload_capsule_version`, `preview_capsule`, `list_capsule_versions`,
-`restore_capsule_version`, `load_capsule_into_app`, `list_app_capsules`, `update_capsule`, `capsule_share_targets`,
+`restore_capsule_version`, `load_capsule_into_app`, `load_capsules_into_app` (varias a la vez), `list_app_capsules`, `update_capsule`, `capsule_share_targets`,
 `share_capsule`, `capsule_audience`, `certify_capsule`, `delete_capsule` y `query_capsule` (analizar). Integración:
 `create_experiment` acepta `capsuleId`, `retrain_experiment` reentrena, `agent_chat` usa la herramienta `capsulas` y
 `list_flow_nodes` incluye «Analizar cápsula» y «Reentrenar modelo de ML».

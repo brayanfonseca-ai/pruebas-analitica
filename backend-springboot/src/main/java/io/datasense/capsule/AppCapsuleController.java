@@ -46,6 +46,26 @@ public class AppCapsuleController {
         return svc.loadInto(AccessService.current(req), appId, capsuleId, name == null ? null : String.valueOf(name));
     }
 
+    /**
+     * Carga varias cápsulas en la app de una vez: body {@code {capsules: [{id (o nombre), table_name?}]}}. Cada una queda como
+     * tabla alimentada por su cápsula y el script de la app recibe un bloque por tabla (una sola versión nueva). Una que falla no
+     * impide las demás. Devuelve {@code {loaded: [...], errors: [{capsule, message}], script_note?, message}}.
+     */
+    @PostMapping("/load")
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> loadMany(HttpServletRequest req, @PathVariable String appId, @RequestBody Map<String, Object> b) {
+        requireApp(appId);
+        List<Map<String, Object>> items = new java.util.ArrayList<>();
+        if (b != null && b.get("capsules") instanceof List<?> l)
+            for (Object o : l) {
+                if (o instanceof Map<?, ?> m) items.add((Map<String, Object>) m);
+                else if (o != null) items.add(Map.of("id", String.valueOf(o)));
+            }
+        if (items.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Elige al menos una cápsula.");
+        if (items.size() > 50) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Máximo 50 cápsulas por carga.");
+        return svc.loadManyInto(AccessService.current(req), appId, items);
+    }
+
     private void requireApp(String appId) {
         apps.getApp(appId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "App no encontrada: " + appId));
     }

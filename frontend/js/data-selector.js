@@ -546,9 +546,14 @@ export function openDataSelector(conn, host) {
     ["#dsCompName", "#dsCompExpr", "#dsFilterExpr"].forEach((s) => q(s)?.addEventListener("focus", (e) => { lastFocus = e.target; }));
     work.querySelectorAll("[data-ins]").forEach((b) => b.addEventListener("click", () => {
       const t = lastFocus && lastFocus.id !== "dsCompName" ? lastFocus : q("#dsCompExpr");
-      const pos = t.selectionStart ?? t.value.length;
-      t.value = t.value.slice(0, pos) + b.dataset.ins + t.value.slice(t.selectionEnd ?? pos);
-      t.focus(); t.selectionStart = t.selectionEnd = pos + b.dataset.ins.length;
+      const pos = t.selectionStart ?? t.value.length, end = t.selectionEnd ?? pos;
+      // Siempre se agrega en el cursor (nunca reemplaza); con un espacio si el vecino es una palabra o un cierre.
+      const before = t.value.slice(0, pos), after = t.value.slice(end);
+      const pre = /[\p{L}\p{N}_\])'"]$/u.test(before) ? " " : "";
+      const post = /^[\p{L}\p{N}_\['"(]/u.test(after) ? " " : "";
+      const ins = pre + b.dataset.ins + post;
+      t.value = before + ins + after;
+      t.focus(); t.selectionStart = t.selectionEnd = pos + pre.length + b.dataset.ins.length;
       lastFocus = t;
     }));
     q("#dsCompAdd").addEventListener("click", () => {

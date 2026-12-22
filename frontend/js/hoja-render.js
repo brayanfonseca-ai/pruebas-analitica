@@ -1371,17 +1371,186 @@ export function renderSankey(host, flows, opts = {}) {
   return () => ro?.disconnect();
 }
 
-/* --- Pivot (2 dims + medida) --- */
-export function renderPivot(host, pivot, opts = {}) {
-  const { rows, cols, grid, rowLabel, fmt: mode, rowTotals, colTotals, total } = pivot;
-  const hasTot = !!(rowTotals && colTotals);
-  host.innerHTML = `<div class="ho-table-wrap"><table class="ho-table"><thead><tr><th>${esc(rowLabel)}</th>${cols.map((c) => `<th class="num ho-pv-c" data-selv="${esc(c)}">${esc(c)}</th>`).join("")}${hasTot ? `<th class="num">Total</th>` : ""}</tr></thead>
-    <tbody>${hasTot ? `<tr class="ho-total"><td>Totales</td>${cols.map((c) => `<td class="num">${esc(fmtAs(colTotals[c], mode))}</td>`).join("")}<td class="num">${esc(fmtAs(total, mode))}</td></tr>` : ""}
-    ${rows.map((r) => `<tr><td class="ho-pv-r" data-selv="${esc(r)}">${esc(r)}</td>${cols.map((c) => `<td class="num">${esc(fmtAs(grid[`${r}|${c}`], mode))}</td>`).join("")}${hasTot ? `<td class="num"><b>${esc(fmtAs(rowTotals[r], mode))}</b></td>` : ""}</tr>`).join("")}</tbody></table></div>`;
-  // Clic en una fila o en una columna: selecciona ese valor en su dimensión (selección asociativa).
-  wireSel(host, ".ho-pv-r", { onSelect: opts.onSelectRow, selectedValues: opts.selectedRows });
-  wireSel(host, ".ho-pv-c", { onSelect: opts.onSelectCol, selectedValues: opts.selectedCols });
-  return null;
+/* --- Tabla dinámica (como Excel / Qlik): dimensiones anidadas en filas y en columnas, varias medidas --- */
+
+/** Ubicación de una dimensión de la tabla dinámica: item.pivot o, por defecto, la 2.ª en columnas y el resto en filas. */
+export function pivotPlace(item, i) {
+  return item?.pivot === "col" || item?.pivot === "row" ? item.pivot : i === 1 ? "col" : "row";
+}
+
+const PV_SEP = "\u0001", PV_TOT = "\u0003T";
+const pvKey = (n, rk, ck) => `${n}\u0002${rk.join(PV_SEP)}\u0002${ck}`;
+/** Máximo de filas visibles y de columnas hoja (combinaciones de las dimensiones de columna). */
+export const PIVOT_MAX_ROWS = 2000;
+export const PIVOT_MAX_COLS = 150;
+
+/**
+ * Junta las consultas de la tabla dinámica en un mapa de celdas.
+ * - jobs[0] es la consulta hoja: GROUP BY todas las dimensiones de fila y de columna, todas las medidas.
+ * - Las medidas aditivas (Suma, Recuento) se suman desde las hojas para cada subtotal y total.
+ * - Las demás (Promedio, Mín., Máx., compuestas) llegan de consultas propias: jobs[q] = {n, leaf, idx, rows}, agrupadas
+ *   por las n primeras dimensiones de fila y, si leaf, por todas las de columna (si no, total de columnas).
+ * Clave de celda: (n = nivel de fila 0..nR, prefijo de fila, clave de columna | total).
+ */
+export function assemblePivot({ nR, nC, M, additive, jobs }) {
+  const cells = new Map(), rowT = new Map(), colT = new Map();
+  for (const row of jobs[0]?.rows || []) {
+    const rk = row.keys.slice(0, nR), ck = row.keys.slice(nR);
+    const leafCol = nC ? ck.join(PV_SEP) : "";
+    rowT.set(rk.join(PV_SEP), rk);
+    if (nC) colT.set(leafCol, ck);
+    cells.set(pvKey(nR, rk, leafCol), row.vals.slice());
+    for (let n = 0; n <= nR; n++) for (const c of nC ? [leafCol, PV_TOT] : [""]) {
+      if (n === nR && c === leafCol) continue;
+      const key = pvKey(n, rk.slice(0, n), c);
+      let a = cells.get(key);
+      if (!a) { a = new Array(M).fill(null); cells.set(key, a); }
+      for (let m = 0; m < M; m++) if (additive[m] && row.vals[m] != null) a[m] = (a[m] ?? 0) + Number(row.vals[m]);
+    }
+  }
+  for (const j of jobs.slice(1)) for (const row of j.rows || []) {
+    const c = !nC ? "" : j.leaf ? row.keys.slice(j.n).join(PV_SEP) : PV_TOT;
+    const key = pvKey(j.n, row.keys.slice(0, j.n), c);
+    const a = cells.get(key) || new Array(M).fill(null);
+    for (const m of j.idx) a[m] = row.vals[m] ?? null;
+    cells.set(key, a);
+  }
+  return { nR, nC, M, cells, rows: [...rowT.values()], cols: [...colT.values()] };
+}
+
+/** Comparador de miembros según el orden del ítem: alfabético (por defecto, A → Z) o numérico, ascendente o descendente. */
+function pvCmp(mode) {
+  const desc = /desc$/.test(mode || ""), num = /^num/.test(mode || "");
+  return (a, b) => {
+    let r;
+    if (num) { const x = Number(a), y = Number(b); r = Number.isFinite(x) && Number.isFinite(y) ? x - y : String(a).localeCompare(String(b), "es", { numeric: true }); }
+    else r = String(a).localeCompare(String(b), "es", { numeric: true });
+    return desc ? -r : r;
+  };
+}
+const pvSortTuples = (tuples, dims) => {
+  const cmps = dims.map((d) => pvCmp(d.sort));
+  return [...tuples].sort((a, b) => { for (let k = 0; k < cmps.length; k++) { const r = cmps[k](a[k], b[k]); if (r) return r; } return 0; });
+};
+
+/**
+ * Dibuja la tabla dinámica. model = assemblePivot(…). opts:
+ * rowDims / colDims: [{label, fmt, field, sort, selected}], measures: [{label, fmt}], totals (bool),
+ * state: {mode:"open"|"closed", ex:Set} (expandido/contraído por grupo, en memoria por objeto),
+ * onSelect(field, value) | null, note (aviso extra del motor).
+ */
+export function renderPivot(host, model, opts = {}) {
+  const { nR, nC, M, cells } = model;
+  const { rowDims = [], colDims = [], measures = [], totals = true, onSelect = null, note = "" } = opts;
+  const state = opts.state || { mode: "open", ex: new Set() };
+  if (!model.rows.length && !(nR === 0 && model.cols.length)) {
+    host.innerHTML = `<div class="ho-obj-msg">No hay datos para la selección actual.</div>`;
+    return null;
+  }
+  const rows = pvSortTuples(model.rows, rowDims);
+  const allCols = pvSortTuples(model.cols, colDims);
+  const cols = allCols.slice(0, PIVOT_MAX_COLS);
+  const colKeys = nC ? cols.map((c) => c.join(PV_SEP)) : [""];
+  const showTotCol = totals && nC > 0;
+  const showTotRow = totals || nR === 0;
+  const val = (n, rk, ck, m) => cells.get(pvKey(n, rk, ck))?.[m];
+  const isOpen = (key) => (state.mode === "open") !== state.ex.has(key);
+  const dimTxt = (v, d) => (v === "" || v == null ? "-" : fmtDim(v, d?.fmt));
+  const selOff = (d, v) => { const s = (d?.selected || []).map(String); return s.length && !s.includes(String(v)); };
+
+  // Árbol de filas: cada nivel agrupa por su miembro (orden ya aplicado).
+  const tree = (list, depth) => {
+    if (depth >= nR) return [];
+    const groups = new Map();
+    for (const t of list) { const v = t[depth]; if (!groups.has(v)) groups.set(v, []); groups.get(v).push(t); }
+    return [...groups].map(([v, ts]) => ({ v, depth, prefix: ts[0].slice(0, depth + 1), kids: depth < nR - 1 ? tree(ts, depth + 1) : [] }));
+  };
+  const roots = tree(rows, 0);
+
+  const valueCells = (n, rk, cls = "") => {
+    let h = "";
+    for (const ck of colKeys) for (let m = 0; m < M; m++) h += `<td class="num${cls}">${esc(fmtAs(val(n, rk, ck, m), measures[m]?.fmt))}</td>`;
+    if (showTotCol) for (let m = 0; m < M; m++) h += `<td class="num ho-pv-tc${cls}">${esc(fmtAs(val(n, rk, PV_TOT, m), measures[m]?.fmt))}</td>`;
+    return h;
+  };
+
+  const draw = () => {
+    // ---------- Cabecera en varios niveles ----------
+    const measureRow = M > 1 || nC === 0;
+    const rowLbl = rowDims.map((d) => d.label).join(" › ");
+    const head = [];
+    for (let k = 0; k < nC; k++) {
+      const last = k === nC - 1 && !measureRow;
+      let h = `<th class="ho-pv-corner">${last && rowLbl ? `<span class="ho-pv-cl">${esc(rowLbl)}</span>` : ""}<span class="ho-pv-cd">${esc(colDims[k].label)}</span></th>`;
+      for (let i = 0; i < cols.length;) {
+        let j = i + 1;
+        while (j < cols.length && cols[j].slice(0, k + 1).join(PV_SEP) === cols[i].slice(0, k + 1).join(PV_SEP)) j++;
+        const v = cols[i][k];
+        h += `<th class="ho-pv-ch${k < nC - 1 ? " ho-pv-grp" : ""}${selOff(colDims[k], v) ? " ho-sel-off" : ""}${onSelect ? " ho-sel-on" : ""}" colspan="${(j - i) * M}" data-pvf="c${k}" data-selv="${esc(v)}" title="${esc(colDims[k].label)}: ${esc(dimTxt(v, colDims[k]))}">${esc(dimTxt(v, colDims[k]))}</th>`;
+        i = j;
+      }
+      if (k === 0 && showTotCol) h += `<th class="ho-pv-ch ho-pv-tc" colspan="${M}" rowspan="${nC}">Total</th>`;
+      head.push(`<tr>${h}</tr>`);
+    }
+    if (measureRow) {
+      let h = `<th class="ho-pv-corner"><span class="ho-pv-cl">${esc(rowLbl)}</span></th>`;
+      for (let c = 0; c < colKeys.length; c++) for (let m = 0; m < M; m++) h += `<th class="num ho-pv-mh">${esc(measures[m]?.label || "")}</th>`;
+      if (showTotCol) for (let m = 0; m < M; m++) h += `<th class="num ho-pv-mh ho-pv-tc">${esc(measures[m]?.label || "")}</th>`;
+      head.push(`<tr>${h}</tr>`);
+    }
+
+    // ---------- Filas (grupos expandibles con su subtotal) ----------
+    const body = [];
+    let shown = 0, total = 0;
+    const walk = (nodes) => {
+      for (const nd of nodes) {
+        total++;
+        const hasKids = nd.kids.length > 0;
+        const key = nd.prefix.join(PV_SEP);
+        const open = hasKids && isOpen(key);
+        if (shown < PIVOT_MAX_ROWS) {
+          shown++;
+          const d = rowDims[nd.depth];
+          const tg = hasKids ? `<button type="button" class="ho-pv-tg" data-pvt="${esc(key)}" title="${open ? "Contraer" : "Expandir"}" aria-expanded="${open}">${open ? "−" : "+"}</button>` : nR > 1 ? `<span class="ho-pv-tg-sp"></span>` : "";
+          body.push(`<tr class="${hasKids ? "ho-pv-grp" : "ho-pv-leaf"}"><td class="ho-pv-h" style="padding-left:${8 + nd.depth * 18}px">${tg}<span class="ho-pv-m${selOff(d, nd.v) ? " ho-sel-off" : ""}${onSelect ? " ho-sel-on" : ""}" data-pvf="r${nd.depth}" data-selv="${esc(nd.v)}" title="${esc(d?.label)}: ${esc(dimTxt(nd.v, d))}">${esc(dimTxt(nd.v, d))}</span></td>${valueCells(nd.depth + 1, nd.prefix)}</tr>`);
+        }
+        if (open) walk(nd.kids);
+      }
+    };
+    walk(roots);
+    if (showTotRow) body.push(`<tr class="ho-total ho-pv-tot"><td class="ho-pv-h">Total</td>${valueCells(0, [])}</tr>`);
+
+    const notes = [];
+    if (total > PIVOT_MAX_ROWS) notes.push(`Se muestran ${PIVOT_MAX_ROWS} de ${total} filas. Contrae grupos o filtra con una selección para ver el resto.`);
+    if (allCols.length > PIVOT_MAX_COLS) notes.push(`Se muestran ${PIVOT_MAX_COLS} de ${allCols.length} columnas. Filtra con una selección para ver el resto.`);
+    if (note) notes.push(note);
+    const bar = nR > 1 ? `<div class="ho-pv-bar"><button type="button" class="ho-pv-btn" data-pva="open">Expandir todo</button><button type="button" class="ho-pv-btn" data-pva="closed">Contraer todo</button></div>` : "";
+    const scroll = host.querySelector(".ho-pv-scroll");
+    const keep = scroll ? [scroll.scrollLeft, scroll.scrollTop] : null;
+    host.innerHTML = `<div class="ho-pv">${bar}${notes.map((t) => `<div class="ho-table-note">${esc(t)}</div>`).join("")}
+      <div class="ho-pv-scroll"><table class="ho-table ho-pv-table"><thead>${head.join("")}</thead><tbody>${body.join("")}</tbody></table></div></div>`;
+    // Cabecera fija en varios niveles: cada fila se pega bajo la anterior.
+    host.querySelectorAll(".ho-pv-table thead tr").forEach((tr) => tr.querySelectorAll("th").forEach((th) => { th.style.top = `${tr.offsetTop}px`; }));
+    const sc = host.querySelector(".ho-pv-scroll");
+    if (keep) { sc.scrollLeft = keep[0]; sc.scrollTop = keep[1]; }
+  };
+
+  draw();
+  // Delegación: +/− (en edición también), expandir/contraer todo y selección asociativa de un miembro.
+  host.onpointerdown = (e) => { if (e.target.closest("[data-pvt],[data-pva]")) e.stopPropagation(); };
+  host.onclick = (e) => {
+    const t = e.target.closest("[data-pvt]");
+    if (t) { e.stopPropagation(); const k = t.dataset.pvt; state.ex.has(k) ? state.ex.delete(k) : state.ex.add(k); draw(); return; }
+    const a = e.target.closest("[data-pva]");
+    if (a) { e.stopPropagation(); state.mode = a.dataset.pva; state.ex.clear(); draw(); return; }
+    const s = e.target.closest("[data-pvf]");
+    if (s && onSelect) {
+      e.stopPropagation();
+      const f = s.dataset.pvf, d = (f[0] === "r" ? rowDims : colDims)[Number(f.slice(1))];
+      if (d?.field) onSelect(d.field, s.dataset.selv);
+    }
+  };
+  return () => { host.onclick = null; host.onpointerdown = null; };
 }
 
 /* --- Orgchart / red (2 dims: nodo, padre) --- */

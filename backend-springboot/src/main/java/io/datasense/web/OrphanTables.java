@@ -253,6 +253,7 @@ public class OrphanTables {
         jdbc.update("DELETE FROM calculated_fields WHERE table_id = ?", tableId);
         jdbc.update("DELETE FROM field_overrides WHERE table_id = ?", tableId);
         jdbc.update("DELETE FROM table_sources WHERE table_id = ?", tableId);
+        jdbc.update("DELETE FROM table_prepare WHERE table_id = ?", tableId);
         jdbc.update("DELETE FROM associations WHERE app_id = ? AND (left_table = ? OR right_table = ?)", appId, name, name);
         jdbc.update("DELETE FROM column_notes WHERE app_id = ? AND table_name = ?", appId, name);
         jdbc.update("DELETE FROM table_notes WHERE app_id = ? AND table_name = ?", appId, name);

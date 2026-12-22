@@ -3,6 +3,8 @@
 // La cuadrícula muestra TODAS las filas de la tabla, paginadas desde el servidor (POST /prepare/{id}/preview con offset).
 //
 //   · Izquierda: tablas de la app (filas, nº de pasos y aviso «sin aplicar» si hay pasos que aún no llegaron a los datos).
+//     Su menú «⋮» (como el de las consultas de Power Query): duplicar, referenciar, cambiar nombre, combinar, anexar,
+//     aplicar mapeo y eliminar.
 //   · Centro: cinta (Transformar · Agregar columna · Combinar · Filas) y la muestra de datos con el perfil de cada columna
 //     (tipo, barra de válidos/vacíos/errores, nº de distintos y los valores más frecuentes) y su menú de columna.
 //   · Derecha: «Pasos aplicados». Clic en un paso = vista previa hasta ese paso; editar, activar/desactivar, arrastrar
@@ -12,6 +14,7 @@
 
 import {
   listPrepare, getPrepare, savePrepareSteps, previewPrepare, applyPrepare, resetPrepare, unifyPrepare, getDataModel,
+  derivePrepare, renamePrepareTable, deletePrepareTable,
 } from "./api.js";
 import { svg } from "./hub-nav.js";
 import { esc, toast, modal } from "./ui-kit.js";
@@ -141,6 +144,8 @@ const P = {
   play: '<path d="M7 4.5v15l12-7.5z"/>',
   reset: '<path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5"/>',
   warn: '<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.3v.2"/>',
+  more: '<circle cx="12" cy="5.5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="18.5" r="1.4" fill="currentColor"/>',
+  ref: '<rect x="3" y="3.5" width="8" height="8" rx="1.5"/><rect x="13" y="12.5" width="8" height="8" rx="1.5"/><path d="M7 11.5v5h4.5M10 14.5l2 2-2 2"/>',
 };
 const ico = (n, cls = "") => `<svg class="pp-ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ""}</svg>`;
 const normType = (t) => ({ number: "decimal", int: "integer", float: "decimal", double: "decimal", bool: "boolean", string: "text" })[t] || t || "text";
@@ -273,12 +278,22 @@ export async function render(mount, ctx) {
       return;
     }
     el.innerHTML = st.list.map((t) => `
-      <button type="button" class="pp-tbl ${t.table_id === st.tid ? "on" : ""}" data-t="${esc(t.table_id)}" title="${esc(t.name)}">
+      <div class="pp-tbl ${t.table_id === st.tid ? "on" : ""}" data-t="${esc(t.table_id)}" role="button" tabindex="0" aria-current="${t.table_id === st.tid}" title="${esc(t.name)}">
         <span class="pp-tbl-n">${esc(t.name)}</span>
         <span class="pp-tbl-m">${num(t.rows)} filas · ${num(Array.isArray(t.columns) ? t.columns.length : t.columns)} col. · ${t.steps_count ? `${t.steps_count} paso${t.steps_count === 1 ? "" : "s"}` : "sin pasos"}</span>
         ${t.dirty ? `<span class="cfg-chip pp-dirty" title="Hay pasos que aún no se aplicaron a los datos">sin aplicar</span>` : ""}
-      </button>`).join("");
-    el.querySelectorAll("[data-t]").forEach((b) => b.addEventListener("click", () => { if (b.dataset.t !== st.tid) openTable(b.dataset.t); }));
+        <button type="button" class="cfg-icon pp-tbl-more" data-tm="${esc(t.table_id)}" aria-haspopup="menu" aria-label="Más acciones de «${esc(t.name)}»" title="Más acciones">${ico("more")}</button>
+      </div>`).join("");
+    el.querySelectorAll("[data-t]").forEach((b) => {
+      const go = () => { if (b.dataset.t !== st.tid) openTable(b.dataset.t); };
+      b.addEventListener("click", (e) => { if (!e.target.closest("[data-tm]")) go(); });
+      b.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === b) { e.preventDefault(); go(); } });
+    });
+    el.querySelectorAll("[data-tm]").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (pop && pop.dataset.for === b.dataset.tm) { closePop(); return; }
+      tableMenu(b, st.list.find((t) => t.table_id === b.dataset.tm));
+    }));
   }
 
   function related() {
@@ -450,7 +465,7 @@ export async function render(mount, ctx) {
 
   /* ------------------------------ Menú de columna ------------------------------ */
   let pop = null;
-  const closePop = () => { pop?.remove(); pop = null; };
+  const closePop = () => { pop?._btn?.removeAttribute("aria-expanded"); pop?.remove(); pop = null; };
   function colMenu(btn, col) {
     closePop();
     const c = col.name;
@@ -476,17 +491,140 @@ export async function render(mount, ctx) {
       ["sort", "Orden ascendente", () => addStep({ id: newId(), type: "sort", enabled: true, params: { keys: [{ column: c, desc: false }] } })],
       ["sort", "Orden descendente", () => addStep({ id: newId(), type: "sort", enabled: true, params: { keys: [{ column: c, desc: true }] } })],
     ];
+    showPop(btn, c, items);
+  }
+
+  /** Menú emergente: items [icono, texto, acción, motivo si está deshabilitado, clase] o null (separador). */
+  function showPop(btn, title, items, forId = "") {
+    closePop();
     pop = document.createElement("div");
     pop.className = "ds-card-pop pp-pop";
     pop.setAttribute("role", "menu");
-    pop.innerHTML = `<div class="ds-card-pop-h" title="${esc(c)}">${esc(c)}</div>` + items.map((it, i) => (it ? `<button type="button" role="menuitem" data-i="${i}" ${it[3] ? `disabled title="${esc(it[3])}"` : ""}>${ico(it[0])}<span>${esc(it[1])}</span></button>` : `<div class="ds-card-pop-sep"></div>`)).join("");
+    pop.dataset.for = forId;
+    pop.innerHTML = `<div class="ds-card-pop-h" title="${esc(title)}">${esc(title)}</div>` + items.map((it, i) => (it ? `<button type="button" role="menuitem" data-i="${i}" class="${it[4] || ""}" ${it[3] ? `disabled title="${esc(it[3])}"` : ""}>${ico(it[0])}<span>${esc(it[1])}</span>${it[5] ? `<em>${esc(it[5])}</em>` : ""}</button>` : `<div class="ds-card-pop-sep"></div>`)).join("");
     document.body.appendChild(pop);
+    btn.setAttribute("aria-expanded", "true");
+    pop._btn = btn;
     const r = btn.getBoundingClientRect();
     pop.style.left = `${Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left))}px`;
     pop.style.top = `${Math.max(8, Math.min(innerHeight - pop.offsetHeight - 8, r.bottom + 4))}px`;
-    pop.addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (!b) return; const it = items[+b.dataset.i]; closePop(); it[2](); });
+    pop.addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (!b || b.disabled) return; const it = items[+b.dataset.i]; closePop(); it[2](); });
+    pop.querySelector("button:not([disabled])")?.focus();
   }
-  on(document, "pointerdown", (e) => { if (pop && !pop.contains(e.target) && !e.target.closest("[data-cm]")) closePop(); }, true);
+
+  /* ------------------------------ Menú «⋮» de la tabla (como el de las consultas de Power Query) ------------------------------ */
+  function tableMenu(btn, t) {
+    if (!t) return;
+    const ro = canEdit ? "" : "Solo lectura: no tienes permiso para editar los datos de esta app";
+    const own = ro || (t.own_block ? "" : "Esta tabla no tiene su propio bloque CREATE TABLE en el script (viene de una conexión, una cápsula, big data o consulta directa)");
+    const two = ro || ((st.list || []).length >= 2 ? "" : "Hace falta otra tabla en la app");
+    const items = [
+      ["dedupe", "Duplicar…", () => openDerive(t, "duplicate"), own],
+      ["ref", "Referenciar…", () => openDerive(t, "reference"), own],
+      ["rename", "Cambiar nombre…", () => openRenameTable(t), own],
+      null,
+      ["merge", "Combinar consultas…", () => fromMenu(t, "merge"), two],
+      ["append", "Anexar consultas…", () => fromMenu(t, "append"), two],
+      ["map", "Aplicar mapeo (ApplyMap)…", () => fromMenu(t, "map"), two],
+      null,
+      ["trash", "Eliminar…", () => openDeleteTable(t), own || (t.used_by?.length ? `No se puede eliminar: la usan ${t.used_by.map((n) => `«${n}»`).join(", ")}` : ""), "danger",
+        !own && t.used_by?.length ? "en uso" : ""],
+    ];
+    showPop(btn, t.name, items, t.table_id);
+  }
+
+  async function fromMenu(t, type) {
+    if (t.table_id !== st.tid) await openTable(t.table_id);
+    if (st.cur) openStep(type);
+  }
+
+  /** Nombre libre en la app: «base» o, si existe (o con always), «base_2», «base_3»… */
+  function uniqueName(base, always = false) {
+    const used = new Set((st.list || []).map((x) => String(x.name).toLowerCase()));
+    if (!always && !used.has(base.toLowerCase())) return base;
+    for (let k = 2; ; k++) if (!used.has(`${base}_${k}`.toLowerCase())) return `${base}_${k}`;
+  }
+
+  /** Diálogo con un campo de nombre (Duplicar, Referenciar, Cambiar nombre). Enter acepta; Escape cierra. */
+  function nameDialog({ title, intro, label, value, ok, warn = "", run }) {
+    const m = modal({
+      title,
+      body: `<form class="cfg-form pp-form" onsubmit="return false">
+        <p class="pp-muted">${intro}</p>
+        <label>${esc(label)}<input type="text" id="ppNm" value="${esc(value)}" maxlength="64" autocomplete="off" /></label>
+        ${warn ? `<p class="pp-match warn">${warn}</p>` : ""}
+        <p class="cfg-err" id="ppNe" hidden></p></form>`,
+      actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn primary" id="ppNo">${esc(ok)}</button>`,
+    });
+    const inp = m.el.querySelector("#ppNm"), b = m.el.querySelector("#ppNo"), e = m.el.querySelector("#ppNe");
+    inp.focus(); inp.select();
+    const go = async () => {
+      const name = inp.value.trim();
+      if (!name) { e.textContent = "Escribe el nombre de la tabla."; e.hidden = false; return; }
+      b.disabled = true; b.classList.add("busy"); e.hidden = true;
+      try { await run(name); m.close(); }
+      catch (err) { e.textContent = err.message; e.hidden = false; b.disabled = false; b.classList.remove("busy"); }
+    };
+    b.addEventListener("click", go);
+    inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); go(); } });
+  }
+
+  function openDerive(t, mode) {
+    const dup = mode === "duplicate";
+    nameDialog({
+      title: `${dup ? "Duplicar" : "Referenciar"} la tabla «${t.name}»`,
+      intro: dup
+        ? `Crea una tabla nueva con <strong>el mismo origen y los mismos pasos</strong> que «${esc(t.name)}»: se copia su bloque <code>CREATE TABLE</code> en el script. Las dos tablas quedan independientes.`
+        : `Crea una tabla nueva que <strong>lee el resultado</strong> de «${esc(t.name)}» (<code>CREATE TABLE … AS SELECT … FROM ${esc(t.name)}</code>). Si cambias «${esc(t.name)}», la nueva lo recibe en cada carga.`,
+      label: "Nombre de la tabla nueva",
+      value: dup ? uniqueName(t.name, true) : uniqueName(`${t.name}_ref`),
+      ok: dup ? "Duplicar" : "Referenciar",
+      warn: t.dirty ? `«${esc(t.name)}» tiene pasos sin aplicar: no se incluyen en la tabla nueva.` : "",
+      run: async (name) => {
+        const r = await derivePrepare(appId, t.table_id, { mode, name });
+        toast(`Tabla «${r.name}» creada: ${num(r.rows)} filas · ${num(r.columns)} columnas (script v${r.version}).`);
+        await reloadAfter(r.table_id);
+      },
+    });
+  }
+
+  function openRenameTable(t) {
+    nameDialog({
+      title: `Cambiar el nombre de «${t.name}»`,
+      intro: "Se cambia en su bloque del script, en las sentencias que la leen (FROM, JOIN, anexar, mapeo) y en el Modelado de datos.",
+      label: "Nombre nuevo",
+      value: t.name,
+      ok: "Cambiar nombre",
+      run: async (name) => {
+        const r = await renamePrepareTable(appId, t.table_id, name);
+        toast(r.changed ? `La tabla ahora se llama «${r.name}».` : "El nombre no cambió.");
+        await reloadAfter(t.table_id);
+      },
+    });
+  }
+
+  function openDeleteTable(t) {
+    const m = modal({
+      title: `Eliminar la tabla «${t.name}»`,
+      body: `<p class="cfg-confirm">Se quita su bloque del script y la tabla sale del modelo. Sus datos se guardan en un respaldo
+        (<code>backups/tablas-retiradas</code>) y el cambio del script queda en su historial de versiones.
+        Los gráficos que usen sus campos dejarán de mostrarlos.</p><p class="cfg-err" id="ppDe" hidden></p>`,
+      actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn danger" id="ppDo">Eliminar</button>`,
+    });
+    const b = m.el.querySelector("#ppDo"), e = m.el.querySelector("#ppDe");
+    b.focus();
+    b.addEventListener("click", async () => {
+      b.disabled = true; b.classList.add("busy");
+      try {
+        await deletePrepareTable(appId, t.table_id);
+        m.close();
+        toast(`Tabla «${t.name}» eliminada (con respaldo).`);
+        if (st.tid === t.table_id) { st.tid = null; sessionStorage.removeItem(memKey); }
+        await reloadAfter(st.tid);
+      } catch (err) { e.textContent = err.message; e.hidden = false; b.disabled = false; b.classList.remove("busy"); }
+    });
+  }
+  on(document, "pointerdown", (e) => { if (pop && !pop.contains(e.target) && !e.target.closest("[data-cm],[data-tm]")) closePop(); }, true);
   on(window, "resize", closePop);
   on(document, "keydown", (e) => {
     if (e.key === "Escape") closePop();
@@ -496,6 +634,7 @@ export async function render(mount, ctx) {
     else if (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey)) { e.preventDefault(); undoRedo(1); }
   });
   on($("#ppGridWrap"), "scroll", closePop, true);
+  on($("#ppList"), "scroll", closePop, true);
 
   /* ------------------------------ Diálogo de un paso ------------------------------ */
   function editStep(i) { const s = st.steps[i]; if (s) openStep(s.type, s.params || {}, i); }
@@ -530,13 +669,31 @@ export async function render(mount, ctx) {
         default: return "";
       }
     };
+    // Combinar / anexar / mapear pueden dejar el resultado en esta tabla (un paso más) o en una tabla nueva, como
+    // «Combinar consultas como nuevas» y «Anexar consultas como nuevas» de Power Query.
+    const curItem = (st.list || []).find((t) => t.table_id === st.tid);
+    const canNew = editIdx == null && ["merge", "append", "map"].includes(type) && st.cur?.mode === "script" && !!curItem?.own_block;
+    const newBase = `${st.cur?.name || "tabla"}_${({ merge: "combinada", append: "anexada", map: "mapeada" })[type]}`;
+    const destHtml = canNew ? `<div class="pp-dest">
+        <label>Dónde queda el resultado<select data-dest>
+          <option value="step">En «${esc(st.cur.name)}» (un paso más, por aplicar)</option>
+          <option value="new">En una tabla nueva (se crea ya en el script)</option></select></label>
+        <label data-destname hidden>Nombre de la tabla nueva<input type="text" data-destname-i value="${esc(uniqueName(newBase))}" maxlength="64" autocomplete="off" /></label>
+      </div>` : "";
+    const appendNote = type === "append" ? `<p class="pp-muted">Las filas de la otra tabla se agregan debajo. Las columnas se emparejan <strong>por nombre</strong>; las que solo están en una de las dos quedan vacías en las filas de la otra.</p>` : "";
     const m = modal({
       title: `${editIdx != null ? "Editar" : "Nuevo"} paso · ${def.label}`,
       wide: ["filter", "group", "merge", "sort"].includes(type),
-      body: `<form class="cfg-form pp-form" onsubmit="return false">${def.f.map(field).join("")}${type === "merge" || type === "map" ? `<p class="pp-match" id="ppMatch" aria-live="polite" hidden></p>` : ""}<p class="cfg-err" id="ppErr" hidden></p></form>`,
+      body: `<form class="cfg-form pp-form" onsubmit="return false">${destHtml}${def.f.map(field).join("")}${appendNote}${type === "merge" || type === "map" ? `<p class="pp-match" id="ppMatch" aria-live="polite" hidden></p>` : ""}<p class="cfg-err" id="ppErr" hidden></p></form>`,
       actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn primary" id="ppOk">${editIdx != null ? "Guardar paso" : "Agregar paso"}</button>`,
     });
     const box = m.el;
+    const destSel = box.querySelector("[data-dest]");
+    destSel?.addEventListener("change", () => {
+      const isNew = destSel.value === "new";
+      box.querySelector("[data-destname]").hidden = !isNew;
+      box.querySelector("#ppOk").textContent = isNew ? "Crear tabla" : "Agregar paso";
+    });
 
     // --- controles compuestos ---
     const chips = (k, list, multiSel) => {
@@ -681,7 +838,9 @@ export async function render(mount, ctx) {
       } catch (e) { if (seq === matchSeq) { el.className = "pp-match warn"; el.textContent = `No se pudo comprobar: ${e.message}`; } }
     }
     box.addEventListener("change", scheduleMatch);
-    box.addEventListener("input", (e) => { if (e.target.closest?.("[data-dyn]")) scheduleMatch(); });
+    // composedPath: el control compuesto se vuelve a pintar en su propio «input» y el elemento ya no tiene padre al llegar aquí.
+    box.addEventListener("input", (e) => { if (e.composedPath().some((n) => n.dataset?.dyn)) scheduleMatch(); });
+    box.addEventListener("click", (e) => { if (e.composedPath().some((n) => n.dataset?.dyn === "columns")) scheduleMatch(); });
     if (editIdx != null) scheduleMatch();
 
     const read = () => {
@@ -725,6 +884,20 @@ export async function render(mount, ctx) {
       const o = read(), err = check(o), errEl = box.querySelector("#ppErr");
       if (err) { errEl.textContent = err; errEl.hidden = false; return; }
       const b = box.querySelector("#ppOk"); b.disabled = true;
+      if (destSel?.value === "new") {
+        const name = box.querySelector("[data-destname-i]").value.trim();
+        if (!name) { errEl.textContent = "Escribe el nombre de la tabla nueva."; errEl.hidden = false; b.disabled = false; return; }
+        b.classList.add("busy"); errEl.hidden = true;
+        try {
+          // La tabla nueva lee el resultado de esta (Referenciar) con los pasos anteriores y este encima.
+          const r = await derivePrepare(appId, st.tid, { mode: "reference", name, steps: [...clone(st.steps.slice(0, at)), { id: newId(), type, enabled: true, params: o }] });
+          m.close();
+          toast(`Tabla «${r.name}» creada: ${num(r.rows)} filas · ${num(r.columns)} columnas (script v${r.version}).`);
+          (r.warnings || []).forEach((w) => toast(w, "err"));
+          await reloadAfter(r.table_id);
+        } catch (e) { errEl.textContent = e.message; errEl.hidden = false; b.disabled = false; b.classList.remove("busy"); }
+        return;
+      }
       let ok;
       if (editIdx != null) { const steps = clone(st.steps); steps[editIdx] = { ...steps[editIdx], params: o }; ok = await commit(steps); }
       else ok = await addStep({ id: newId(), type, enabled: true, params: o });

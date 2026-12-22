@@ -52,10 +52,19 @@ public class PrepareController {
         Map<String, PrepareRepository.Row> rows = new HashMap<>();
         for (var r : prep.rows(appId)) rows.put(r.tableId(), r);
         List<Map<String, Object>> out = new ArrayList<>();
+        String text;
+        try { text = scriptText(appId); } catch (RuntimeException e) { text = ""; }
         for (Map<String, Object> t : tables.listTables(appId)) {
             String id = String.valueOf(t.get("id"));
             if (!prep.hasData(appId, id)) continue; // big data / consulta directa: sin dato local que preparar
-            out.add(summary(appId, t, rows.get(id)));
+            Map<String, Object> m = summary(appId, t, rows.get(id));
+            // own_block: tiene su propio CREATE TABLE en el script (se puede duplicar, referenciar, renombrar y eliminar desde «⋮»).
+            m.put("own_block", scriptMode(appId, t) && connections.tableSources(appId).get(id) == null);
+            // used_by: tablas cuyo SELECT la lee (no se puede eliminar mientras tenga alguna).
+            List<String> deps;
+            try { deps = ScriptSqlEdit.dependents(text, String.valueOf(t.get("name"))); } catch (RuntimeException e) { deps = List.of(); }
+            m.put("used_by", deps);
+            out.add(m);
         }
         return out;
     }
@@ -182,17 +191,7 @@ public class PrepareController {
         String before = scriptText(appId);
         ScriptSqlEdit.Applied a;
         try {
-            a = ScriptSqlEdit.apply(before, name, steps, cols, new ScriptSqlEdit.Env() {
-                @Override public List<String> columnsOf(String table) {
-                    String id = idToName.entrySet().stream().filter(e -> e.getValue().equals(table)).map(Map.Entry::getKey).findFirst().orElse(null);
-                    if (id == null) throw new IllegalArgumentException("No existe la tabla «" + table + "» en esta app.");
-                    return header(appId, id, false);
-                }
-                @Override public String tableName(String idOrName) {
-                    if (idOrName == null || idOrName.isBlank()) throw new IllegalArgumentException("Falta la tabla a combinar.");
-                    return idToName.getOrDefault(idOrName, idOrName);
-                }
-            });
+            a = ScriptSqlEdit.apply(before, name, steps, cols, env(appId, idToName));
         } catch (ScriptSqlEdit.Unsupported | IllegalArgumentException | io.datasense.engine.Expressions.ExpressionError e) { throw bad(e.getMessage()); }
         if (a.text().equals(before)) { prep.clearSteps(appId, tableId); return Map.of("rows", rowCount(appId, tableId, false) == null ? 0 : rowCount(appId, tableId, false), "columns", cols.size(), "duration_ms", 0, "script_changed", false, "warnings", a.warnings()); }
         io.datasense.auth.UserRecord user = io.datasense.auth.AccessService.current(request);
@@ -354,6 +353,205 @@ public class PrepareController {
         out.put("joined", new ArrayList<>(joined));
         out.put("retired", retired);
         return out;
+    }
+
+    /* ------------------------- Menú «⋮» de la tabla (como el de las consultas de Power Query) ------------------------- */
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    private static final java.util.regex.Pattern TABLE_NAME = java.util.regex.Pattern.compile("[\\p{L}\\p{N}_ ()\\-.]{1,64}");
+
+    /** Tabla con bloque propio en el script y sin conexión registrada: la que se puede duplicar, renombrar o eliminar. */
+    private Map<String, Object> requireOwnBlock(String appId, String tableId, String what) {
+        Map<String, Object> t = requireTable(appId, tableId);
+        String name = String.valueOf(t.get("name"));
+        if (!scriptMode(appId, t) || connections.tableSources(appId).get(tableId) != null)
+            throw bad("«" + name + "» no tiene su propio bloque CREATE TABLE en el script (viene de una conexión, una cápsula, big data o consulta directa): "
+                    + what + " desde Carga de datos o Conexiones realizadas.");
+        return t;
+    }
+
+    /** Valida el nombre de una tabla nueva (único en la app, sin distinguir mayúsculas) o propone «<base>_2», «<base>_3»… */
+    private String newTableName(String appId, Object wanted, String base) {
+        Set<String> used = new HashSet<>();
+        for (Map<String, Object> t : tables.listTables(appId)) used.add(String.valueOf(t.get("name")).strip().toLowerCase(java.util.Locale.ROOT));
+        try { for (var st : io.datasense.engine.connect.ScriptSql.statements(scriptText(appId))) used.add(st.name().strip().toLowerCase(java.util.Locale.ROOT)); }
+        catch (RuntimeException ignored) { /* script no SQL */ }
+        String n = wanted == null ? "" : String.valueOf(wanted).strip();
+        if (n.isEmpty()) {
+            n = base;
+            for (int k = 2; used.contains(n.toLowerCase(java.util.Locale.ROOT)); k++) n = base + "_" + k;
+            return n;
+        }
+        if (!TABLE_NAME.matcher(n).matches()) throw bad("Nombre de tabla inválido: usa letras, números, espacios, «_», «-», «.» o paréntesis (máximo 64).");
+        if (used.contains(n.toLowerCase(java.util.Locale.ROOT))) throw bad("Ya existe una tabla llamada «" + n + "».");
+        return n;
+    }
+
+    /** Ejecuta solo la tabla nueva del texto; si no se construye, 400 con el motivo y nada se guarda. */
+    private String buildNew(String appId, jakarta.servlet.http.HttpServletRequest request, String text, String name) {
+        List<String> log = new ArrayList<>();
+        Set<String> built = scripts.buildScriptTables(appId, io.datasense.auth.AccessService.current(request), text, log,
+                Set.of(name.toLowerCase(java.util.Locale.ROOT)));
+        String id = null;
+        for (Map<String, Object> t : tables.listTables(appId)) if (String.valueOf(t.get("name")).equalsIgnoreCase(name)) id = String.valueOf(t.get("id"));
+        if (id == null || !built.contains(id)) {
+            if (id != null) { tables.deleteTable(id); store.delete(appId, id); }
+            String why = log.stream().filter(l -> l.startsWith("ADVERTENCIA")).findFirst().orElse("la sentencia no se pudo ejecutar.")
+                    .replaceFirst("^ADVERTENCIA: no se pudo crear la tabla «[^»]*» desde el script: ", "");
+            throw bad("No se creó la tabla (el script no se modificó): " + why);
+        }
+        return id;
+    }
+
+    /**
+     * Tabla nueva a partir de otra, como «Duplicar» y «Referencia» de Power Query. Body {@code {mode: duplicate|reference,
+     * name?, steps?}}. duplicate copia el bloque entero (mismo origen y mismos pasos); reference escribe
+     * {@code CREATE TABLE <nuevo> AS SELECT <columnas> FROM <tabla>} y lee el resultado de la original. Con {@code steps}
+     * (p. ej. un merge, append o map) los pasos se escriben en el SELECT de la tabla nueva («Combinar consultas como
+     * nuevas»). La sentencia va justo después del bloque original. Devuelve {@code {table_id, name, rows, columns, version}}.
+     */
+    @PostMapping("/{tableId}/derive")
+    public Map<String, Object> derive(@PathVariable String appId, @PathVariable String tableId,
+                                      @RequestBody(required = false) Map<String, Object> body, jakarta.servlet.http.HttpServletRequest request) {
+        Map<String, Object> b = body == null ? Map.of() : body;
+        String mode = b.get("mode") == null ? "reference" : String.valueOf(b.get("mode"));
+        if (!Set.of("duplicate", "reference").contains(mode)) throw bad("Modo inválido: «" + mode + "» (duplicate o reference).");
+        Map<String, Object> t = requireOwnBlock(appId, tableId, mode.equals("duplicate") ? "duplícala" : "referénciala");
+        String orig = String.valueOf(t.get("name"));
+        List<Map<String, Object>> steps = steps(b);
+        String name = newTableName(appId, b.get("name"), mode.equals("duplicate") ? orig + "_2" : orig + (steps.isEmpty() ? "_ref" : "_nueva"));
+        String before = scriptText(appId);
+        String stmt;
+        try {
+            stmt = mode.equals("duplicate") ? ScriptSqlEdit.copyBlock(before, orig, name)
+                    : ScriptSqlEdit.referenceBlock(orig, name, header(appId, tableId, false));
+        } catch (IllegalArgumentException e) { throw bad(e.getMessage()); }
+        String text = ScriptSqlEdit.insertAfter(before, orig, stmt);
+        String newId = buildNew(appId, request, text, name);
+        String msg = "Preparar datos: " + (mode.equals("duplicate") ? "duplicar " : "referenciar ") + orig + " como " + name;
+        List<String> warnings = new ArrayList<>();
+        if (steps.stream().anyMatch(s -> !Boolean.FALSE.equals(s.get("enabled")))) {
+            try {
+                ScriptSqlEdit.Applied a = ScriptSqlEdit.apply(text, name, steps, header(appId, newId, false), env(appId, tableNames(appId)));
+                warnings.addAll(a.warnings());
+                List<String> log = new ArrayList<>();
+                Set<String> built = scripts.buildScriptTables(appId, io.datasense.auth.AccessService.current(request), a.text(), log,
+                        Set.of(name.toLowerCase(java.util.Locale.ROOT)));
+                if (!built.contains(newId)) throw new IllegalArgumentException(log.stream().filter(l -> l.startsWith("ADVERTENCIA")).findFirst()
+                        .orElse("la sentencia no se pudo ejecutar.").replaceFirst("^ADVERTENCIA: no se pudo crear la tabla «[^»]*» desde el script: ", ""));
+                text = a.text();
+                if (!a.message().isBlank()) msg += " — " + a.message();
+            } catch (ScriptSqlEdit.Unsupported | IllegalArgumentException | io.datasense.engine.Expressions.ExpressionError e) {
+                tables.deleteTable(newId); store.delete(appId, newId);
+                throw bad("No se creó la tabla (el script no se modificó): " + e.getMessage());
+            }
+        }
+        Map<String, Object> saved = saveScript(appId, text, msg, request);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("table_id", newId);
+        out.put("name", name);
+        out.put("rows", rowCount(appId, newId, false));
+        out.put("columns", tables.listColumns(newId).size());
+        out.put("version", saved.get("version"));
+        out.put("warnings", warnings);
+        return out;
+    }
+
+    /**
+     * Renombra la tabla: su bloque del script, las sentencias que la leen (FROM, JOIN, UNION, calificadores y su archivo
+     * {@code read_file('lib://DataFiles/<tabla>.csv')}), el registro de la tabla y el Modelado de datos. Body {@code {name}}.
+     */
+    @PostMapping("/{tableId}/rename")
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> renameTable(@PathVariable String appId, @PathVariable String tableId, @RequestBody Map<String, Object> body,
+                                           jakarta.servlet.http.HttpServletRequest request) {
+        Map<String, Object> t = requireOwnBlock(appId, tableId, "renómbrala");
+        String old = String.valueOf(t.get("name"));
+        String name = body.get("name") == null ? "" : String.valueOf(body.get("name")).strip();
+        if (name.isEmpty()) throw bad("Escribe el nombre nuevo de la tabla.");
+        if (name.equals(old)) return Map.of("table_id", tableId, "name", name, "changed", false);
+        if (!name.equalsIgnoreCase(old)) newTableName(appId, name, name);
+        else if (!TABLE_NAME.matcher(name).matches()) throw bad("Nombre de tabla inválido.");
+        String text = ScriptSqlEdit.renameTable(scriptText(appId), old, name);
+        jdbc.update("UPDATE tables SET name = ? WHERE id = ? AND app_id = ?", name, tableId, appId);
+        Map<String, Object> saved;
+        try { saved = saveScript(appId, text, "Preparar datos: renombrar la tabla " + old + " → " + name, request); }
+        catch (RuntimeException e) { jdbc.update("UPDATE tables SET name = ? WHERE id = ? AND app_id = ?", old, tableId, appId); throw e; }
+        // Modelado de datos: relaciones, asociaciones, posiciones y tablas de enlace van por nombre.
+        Map<String, Object> doc = models.doc(appId);
+        boolean changed = false;
+        if (doc.get("relations") instanceof List<?> l) for (Object o : l) if (o instanceof Map<?, ?> m)
+            for (String k : List.of("from_table", "to_table", "link_table")) changed |= swap((Map<String, Object>) m, k, old, name);
+        if (doc.get("auto_overrides") instanceof List<?> l) for (Object o : l) if (o instanceof Map<?, ?> m)
+            for (String k : List.of("left", "right", "by_link")) changed |= swap((Map<String, Object>) m, k, old, name);
+        if (doc.get("link_tables") instanceof List<?> l) for (Object o : l)
+            if (o instanceof Map<?, ?> m && m.get("tables") instanceof List<?> ts) {
+                List<Object> tl = (List<Object>) ts;
+                for (int k = 0; k < tl.size(); k++) if (old.equals(String.valueOf(tl.get(k)))) { tl.set(k, name); changed = true; }
+            }
+        if (doc.get("positions") instanceof Map<?, ?> p && p.containsKey(old)) {
+            Map<String, Object> pm = (Map<String, Object>) p;
+            pm.put(name, pm.remove(old));
+            changed = true;
+        }
+        if (changed) models.save(appId, doc);
+        return Map.of("table_id", tableId, "name", name, "changed", true, "version", saved.get("version"));
+    }
+
+    private static boolean swap(Map<String, Object> m, String k, String old, String now) {
+        if (!old.equals(String.valueOf(m.get(k)))) return false;
+        m.put(k, now);
+        return true;
+    }
+
+    /**
+     * ACCIÓN DESTRUCTIVA: elimina la tabla. Quita su bloque del script, respalda sus datos en
+     * {@code backups/tablas-retiradas/{app}/} y la retira del modelo. 409 si otras tablas la leen.
+     */
+    @DeleteMapping("/{tableId}")
+    public Map<String, Object> deleteTable(@PathVariable String appId, @PathVariable String tableId, jakarta.servlet.http.HttpServletRequest request) {
+        Map<String, Object> t = requireOwnBlock(appId, tableId, "elimínala");
+        String name = String.valueOf(t.get("name"));
+        String before = scriptText(appId);
+        List<String> deps = ScriptSqlEdit.dependents(before, name);
+        if (!deps.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "No se puede eliminar «" + name + "»: la usan " + String.join(", ", deps) + ". Elimina o cambia primero esas tablas.");
+        String text = ScriptSqlEdit.removeBlock(before, name);
+        Map<String, Object> saved = saveScript(appId, text, "Preparar datos: eliminar la tabla " + name, request);
+        List<String> files;
+        try { files = store.moveToBackup(appId, tableId, store.backupRoot().resolve("tablas-retiradas").resolve(appId)); }
+        catch (Exception e) { throw bad("Se quitó del script, pero no se pudo respaldar «" + name + "»: " + e.getMessage()); }
+        tables.deleteTable(tableId);
+        prep.clearSteps(appId, tableId);
+        models.forgetTables(appId, List.of(name));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("deleted", name);
+        out.put("backup", files);
+        out.put("version", saved.get("version"));
+        return out;
+    }
+
+    private Map<String, Object> saveScript(String appId, String text, String msg, jakarta.servlet.http.HttpServletRequest request) {
+        Map<String, String> put = new LinkedHashMap<>();
+        put.put("text", text);
+        put.put("message", msg.length() > 240 ? msg.substring(0, 237) + "…" : msg);
+        return scripts.put(appId, put, request);
+    }
+
+    private ScriptSqlEdit.Env env(String appId, Map<String, String> idToName) {
+        return new ScriptSqlEdit.Env() {
+            @Override public List<String> columnsOf(String table) {
+                String id = idToName.entrySet().stream().filter(e -> e.getValue().equals(table)).map(Map.Entry::getKey).findFirst().orElse(null);
+                if (id == null) throw new IllegalArgumentException("No existe la tabla «" + table + "» en esta app.");
+                return header(appId, id, false);
+            }
+            @Override public String tableName(String idOrName) {
+                if (idOrName == null || idOrName.isBlank()) throw new IllegalArgumentException("Falta la tabla a combinar.");
+                return idToName.getOrDefault(idOrName, idOrName);
+            }
+        };
     }
 
     /* ------------------------------ Utilidades ------------------------------ */
