@@ -251,8 +251,18 @@ export const runScript = (appId) =>
 
 /* ----------------------- Query (Analizar) ----------------------- */
 export const getFields = (appId) => request(`/apps/${encodeURIComponent(appId)}/fields`);
-export const query = (appId, spec) =>
-  request(`/apps/${encodeURIComponent(appId)}/query`, { method: "POST", body: spec });
+// Consultas idénticas en curso (mismo app y mismo cuerpo) se resuelven con UNA sola petición; cada quien recibe su copia.
+const inflightQueries = new Map();
+export const query = (appId, spec) => {
+  const key = `${appId}|${JSON.stringify(spec)}`;
+  let p = inflightQueries.get(key);
+  if (!p) {
+    p = request(`/apps/${encodeURIComponent(appId)}/query`, { method: "POST", body: spec });
+    inflightQueries.set(key, p);
+    p.finally(() => inflightQueries.delete(key)).catch(() => {});
+  }
+  return p.then((r) => (r && typeof r === "object" ? structuredClone(r) : r));
+};
 // Diagrama de caja / distribución: {basis, groups:[{label, count, min, q1, median, q3, max, mean, whiskerLow, whiskerHigh, outliers, points?}]}.
 export const queryDistribution = (appId, spec) =>
   request(`/apps/${encodeURIComponent(appId)}/query/distribution`, { method: "POST", body: spec });

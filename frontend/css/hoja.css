@@ -630,6 +630,11 @@
 .ho-sel-on { cursor: pointer; }
 .ho-sel-on:hover { filter: brightness(.94); }
 .ho-sel-off { opacity: .35; }
+.ho-nosheet-acts { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.ho-nosheet-acts a.ho-btn { text-decoration: none; display: inline-flex; align-items: center; }
+/* Objeto con campos de tablas sin relación (aviso unrelated_tables del motor). */
+.ho-obj-msg.ho-unrel { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; text-align: center; padding: 12px; color: var(--q-text); }
+.ho-obj-msg.ho-unrel span { color: var(--q-muted); font-size: 12.5px; max-width: 320px; }
 /* Orden por encabezado en las tablas (wireHeaderSort). */
 .ho-table th.ho-sortable { cursor: pointer; user-select: none; }
 .ho-table th.ho-sortable:hover { text-decoration: underline; }

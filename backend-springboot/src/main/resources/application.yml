@@ -7,6 +7,12 @@ server:
   error:
     # Los 400/404 de los controladores llevan un mensaje legible para el usuario.
     include-message: always
+  # Compresión gzip de HTML, CSS, JS, JSON y SVG (el frontend y la API pesaban unas 4 veces más sin ella).
+  # Solo esos tipos: las subidas y descargas de archivos no cambian.
+  compression:
+    enabled: true
+    mime-types: text/html,text/css,text/plain,application/javascript,text/javascript,application/json,image/svg+xml
+    min-response-size: 1024
 
 spring:
   application:

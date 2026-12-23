@@ -38,11 +38,12 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        // setCachePeriod(0) + sin resourceChain: el navegador siempre recibe la
-        // última versión del frontend (evita ver una página cacheada/antigua).
+        // Cache-Control: no-cache (no «no-store»): el navegador guarda el archivo pero pregunta en cada uso si cambió y,
+        // si no, recibe un 304 sin cuerpo (Last-Modified). Sigue viendo siempre la última versión del frontend, sin
+        // volver a bajar ~1 MB en cada página.
         registry.addResourceHandler("/**")
                 .addResourceLocations("file:" + (frontendDir.endsWith("/") ? frontendDir : frontendDir + "/"))
-                .setCachePeriod(0)
+                .setCacheControl(org.springframework.http.CacheControl.noCache())
                 .resourceChain(false);
     }
 }

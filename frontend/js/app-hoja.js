@@ -626,7 +626,11 @@ export async function render(mount, ctx) {
         <div class="ho-nosheet">
           ${typeIcon("bar")}
           <p class="ho-nosheet-title">Esta aplicación todavía no tiene hojas.</p>
-          ${canEdit ? `<button class="ho-btn primary" id="hoFirstSheet">+ Crear nueva hoja</button>` : `<p class="muted">Pide a un editor que cree una hoja.</p>`}
+          ${canEdit && !(st.fields || []).length ? `<p class="muted">Primero carga tus datos: con ellos se arman los gráficos de la hoja.</p>` : ""}
+          ${canEdit ? `<div class="ho-nosheet-acts">
+            ${!(st.fields || []).length ? `<a class="ho-btn primary" href="#editor">Cargar datos</a>` : ""}
+            <button class="ho-btn ${(st.fields || []).length ? "primary" : ""}" id="hoFirstSheet">+ Crear nueva hoja</button></div>`
+            : `<p class="muted">Pide a un editor que cree una hoja.</p>`}
         </div>`;
       grid.style.height = "";
       grid.classList.remove("has-sheet");
@@ -1586,21 +1590,30 @@ export async function render(mount, ctx) {
       // --- El resto parte de una consulta dim + medidas estándar ---
       const spec = buildQuery(def, p, resolveItem, st.selections);
       if (!spec) { renderEmptyState(body, o, def); return; }
+      // Tabla: la fila de totales (una consulta sin dimensión: values[i] = medida i) se pide EN PARALELO con la principal.
+      const totalsP = r === "table" && p.look.totals !== false && spec.measures.length && dimFields.length
+        ? api.query(ctx.appId, { measures: spec.measures, selections: spec.selections })
+          .then((x) => spec.measures.map((_, i) => x.values?.[i] ?? null)).catch(() => null)
+        : null;
       const result = await api.query(ctx.appId, spec);
       if (tokens.get(o.id) !== token) return;
+
+      // Campos de tablas sin relación: en vez de un gráfico vacío (o una tabla con solo el total), se explica por qué.
+      if (result.warning?.code === "unrelated_tables") {
+        const tbs = (result.warning.tables || []).map((t) => `«${esc(t)}»`).join(" y ");
+        body.innerHTML = `<div class="ho-obj-msg ho-unrel"><strong>Las tablas ${tbs} no están relacionadas.</strong>
+          <span>Este objeto usa campos de las dos. Relaciónalas por su campo común en Modelado de datos.</span>
+          <a class="q-btn sm" href="#modelo">Ir a Modelado de datos</a></div>`;
+        return;
+      }
 
       const dimField = spec.dimension?.field;
       const onSelect = !st.edit && dimField ? (v) => toggleSelection(dimField, v) : null;
       const selectedValues = dimField ? st.selections[dimField] || [] : [];
 
       if (r === "table") {
-        let totals = null;
-        if (p.look.totals !== false && spec.measures.length && dimFields.length) {
-          // Una sola consulta sin dimensión devuelve el total de todas las medidas (values[i] = medida i).
-          totals = await api.query(ctx.appId, { measures: spec.measures, selections: spec.selections })
-            .then((x) => spec.measures.map((_, i) => x.values?.[i] ?? null)).catch(() => null);
-          if (tokens.get(o.id) !== token) return;
-        }
+        const totals = totalsP ? await totalsP : null;
+        if (tokens.get(o.id) !== token) return;
         const chainFields = r === "table" ? dimFields.map((d) => d.field) : [];
         const chained = chainFields.length >= 1 && !!result.dimension_labels;
         renderTable(body, p, result, totals, {
