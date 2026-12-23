@@ -17,7 +17,7 @@ import java.io.File;
 import java.util.List;
 
 /**
- * Conexión a la base de datos de PROTHEO: <b>PostgreSQL</b>, con un pool HikariCP.
+ * Conexión a la base de datos de ZENTRA: <b>PostgreSQL</b>, con un pool HikariCP.
  *
  * <p>El esquema NO lo crea el backend: lo define y versiona Prisma ({@code database/prisma/schema.prisma}) y lo
  * aplica {@code prisma migrate deploy} (servicio {@code db-migrate} de Docker). El backend se conecta con un usuario
@@ -75,7 +75,7 @@ public class DatabaseConfig {
     }
 
     /**
-     * Comprueba al arrancar que la base tiene el esquema de PROTHEO (las migraciones de Prisma ya se aplicaron).
+     * Comprueba al arrancar que la base tiene el esquema de ZENTRA (las migraciones de Prisma ya se aplicaron).
      * Los componentes que leen tablas al iniciar dependen de este bean para correr después de la comprobación.
      */
     public static class SchemaInitializer {
@@ -98,7 +98,7 @@ public class DatabaseConfig {
                     "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()", String.class);
             List<String> missing = REQUIRED.stream().filter(t -> !present.contains(t)).toList();
             if (!missing.isEmpty()) {
-                throw new IllegalStateException("La base de datos no tiene el esquema de PROTHEO (faltan: " + String.join(", ", missing)
+                throw new IllegalStateException("La base de datos no tiene el esquema de ZENTRA (faltan: " + String.join(", ", missing)
                         + "). Aplica las migraciones de Prisma: «cd database && npx prisma migrate deploy» "
                         + "o «docker compose up db-migrate».");
             }

@@ -518,7 +518,7 @@ export const deleteConnectionGlobal = (connId) =>
 // Usuarios con quienes se puede compartir: [{id, name, email, role}]
 export const connectionShareTargets = () => request("/connections/share-targets");
 
-/* Gateways de datos (agente en la red del cliente, conexión saliente a PROTHEO). El token en claro solo llega al crear o regenerar. */
+/* Gateways de datos (agente en la red del cliente, conexión saliente a ZENTRA). El token en claro solo llega al crear o regenerar. */
 export const listGateways = () => request("/gateways");
 export const createGateway = (name) => request("/gateways", { method: "POST", body: { name } });
 export const renameGateway = (id, name) => request(`/gateways/${encodeURIComponent(id)}`, { method: "PUT", body: { name } });

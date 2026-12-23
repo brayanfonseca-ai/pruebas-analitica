@@ -1,6 +1,6 @@
 # 15. Agentes y el asistente (la estrellita)
 
-PROTHEO incluye inteligencia artificial que **lee tus datos reales**. Nunca inventa cifras: si no puede comprobar un dato, lo dice.
+ZENTRA incluye inteligencia artificial que **lee tus datos reales**. Nunca inventa cifras: si no puede comprobar un dato, lo dice.
 
 > La IA usa Amazon Bedrock. Si ves «El motor de IA no tiene credenciales de AWS», avisa a quien administra el servidor.
 

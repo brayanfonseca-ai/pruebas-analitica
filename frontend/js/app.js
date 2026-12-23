@@ -251,7 +251,7 @@ async function boot() {
   try {
     const app = await getApp(APP_ID);
     document.getElementById("appName").textContent = app.name || "Aplicación";
-    document.title = `PROTHEO · ${app.name || "Aplicación"}`;
+    document.title = `ZENTRA · ${app.name || "Aplicación"}`;
     ctx.app = app;
     // En una copia publicada nadie edita (el servidor también lo impide): las vistas reciben can() sin permisos de edición.
     const readOnly = isPublishedCopy(app);

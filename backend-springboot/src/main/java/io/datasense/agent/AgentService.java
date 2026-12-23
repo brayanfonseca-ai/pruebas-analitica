@@ -29,7 +29,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Agentes de IA propios de PROTHEO. Un agente es un rol (plantilla + instrucciones), una app de la que sabe, unas
+ * Agentes de IA propios de ZENTRA. Un agente es un rol (plantilla + instrucciones), una app de la que sabe, unas
  * herramientas de <b>solo lectura</b> sobre los datos, memoria de la conversación, conocimiento (la base personal de
  * quien conversa, si la tiene activa) y límites (pasos máximos, ocultar datos personales). El cerebro es el modelo
  * interno de la plataforma (Amazon Bedrock); no hay conexiones externas.
@@ -88,12 +88,12 @@ public class AgentService {
                     List.of("medidas", "salud", "preguntar"), "detailed",
                     List.of("¿Qué medidas están certificadas?", "¿Cómo se calcula el % de margen?", "¿Qué tan confiables son los datos?")),
             new Template("capsules", "Analista de cápsulas", "◉", "#22d3ee", "Analiza las cápsulas que puedes ver, sin necesidad de una aplicación.",
-                    "Eres un analista de datos que trabaja sobre las cápsulas de PROTHEO: tablas ya preparadas, comprimidas y versionadas. "
+                    "Eres un analista de datos que trabaja sobre las cápsulas de ZENTRA: tablas ya preparadas, comprimidas y versionadas. "
                             + "Antes de responder, describe la cápsula para conocer sus campos y luego agrupa o filtra con la herramienta; nunca supongas cifras.",
                     List.of("capsulas", "conocimiento"), "executive",
                     List.of("¿Qué cápsulas tengo y qué contienen?", "Resume la cápsula más reciente", "¿Qué grupo concentra la mayor parte de los registros?")),
             new Template("custom", "En blanco", "✦", "#f59e0b", "Empieza de cero con tus propias instrucciones.",
-                    "Eres un asistente experto en análisis de datos que trabaja dentro de PROTHEO.", List.of("preguntar"), "concise", List.of()));
+                    "Eres un asistente experto en análisis de datos que trabaja dentro de ZENTRA.", List.of("preguntar"), "concise", List.of()));
 
     public static final Map<String, String> STYLES = new LinkedHashMap<>(Map.of(
             "concise", "Responde breve: 2 a 4 frases con la cifra clave.",
@@ -139,7 +139,7 @@ public class AgentService {
         m.put("templates", TEMPLATES);
         m.put("tools", TOOLS);
         m.put("styles", List.of(Map.of("id", "concise", "label", "Breve"), Map.of("id", "executive", "label", "Ejecutivo"), Map.of("id", "detailed", "label", "Detallado")));
-        m.put("brain", Map.of("label", "Motor PROTHEO", "provider", "Amazon Bedrock (interno)", "model", bedrock.getModelId(), "region", bedrock.getRegion()));
+        m.put("brain", Map.of("label", "Motor ZENTRA", "provider", "Amazon Bedrock (interno)", "model", bedrock.getModelId(), "region", bedrock.getRegion()));
         m.put("limits", Map.of("max_steps", 8, "memory", 20));
         return m;
     }
@@ -305,7 +305,7 @@ public class AgentService {
                 if (!ctx.isBlank()) sys.append("\n\nDiccionario de datos:\n").append(clip(ctx, 3500));
             } catch (RuntimeException ignored) {}
         }
-        // Cifra ya calculada por el intérprete de PROTHEO para esta misma pregunta: ancla al modelo en un dato exacto
+        // Cifra ya calculada por el intérprete de ZENTRA para esta misma pregunta: ancla al modelo en un dato exacto
         // (los modelos pequeños a veces eligen mal la herramienta y terminan sin cifra).
         if (appId != null && tools.contains("preguntar")) {
             try {
@@ -315,7 +315,7 @@ public class AgentService {
                     pseudo.put("tool", "preguntar");
                     pseudo.put("input", message);
                     String res = runTool(u, appId, "preguntar", pseudo, pii);
-                    sys.append("\n\nDATO YA CALCULADO por PROTHEO para esta pregunta (es exacto). Si responde lo que piden, contesta con esa cifra "
+                    sys.append("\n\nDATO YA CALCULADO por ZENTRA para esta pregunta (es exacto). Si responde lo que piden, contesta con esa cifra "
                             + "en tus propias palabras; NO copies este encabezado ni digas «dato ya calculado». Si piden otra cosa, usa las herramientas:\n")
                        .append(clip(res, 2500));
                 }
@@ -338,7 +338,7 @@ public class AgentService {
             sys.append("Recibirás el resultado y podrás seguir (máximo ").append(maxSteps).append(" herramientas). Cuando tengas la respuesta final, escríbela sin la palabra HERRAMIENTA.");
             sys.append("\nREGLA: antes de dar una cifra, una lista de medidas o un dato de la aplicación, consúltalo con una herramienta en este turno "
                     + "(el diccionario y el conocimiento previo son contexto, no la fuente de la cifra). Tu PRIMERA respuesta a una pregunta sobre datos debe ser una línea HERRAMIENTA, "
-                    + "salvo que el DATO YA CALCULADO por PROTHEO responda exactamente la pregunta: entonces responde directo con esa cifra.");
+                    + "salvo que el DATO YA CALCULADO por ZENTRA responda exactamente la pregunta: entonces responde directo con esa cifra.");
         }
         if (!kbHits.isEmpty()) {
             sys.append("\n\nConocimiento previo de esta persona (úsalo si sirve y cítalo como [K1], [K2]…):\n");
@@ -444,7 +444,7 @@ public class AgentService {
         out.put("knowledge", am.get("knowledge"));
         out.put("tools_available", tools);
         out.put("duration_ms", System.currentTimeMillis() - t0);
-        out.put("brain", localEngine ? "Motor local de PROTHEO" : bedrock.getModelId());
+        out.put("brain", localEngine ? "Motor local de ZENTRA" : bedrock.getModelId());
         out.put("local", localEngine);
         return out;
     }

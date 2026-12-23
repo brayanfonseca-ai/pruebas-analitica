@@ -7,14 +7,14 @@ subido o un objeto de S3.
 ## Diseño
 
 - **Autenticación: credenciales de aplicación (OAuth2 «client credentials»)** con una app registrada en
-  Microsoft Entra ID (antes Azure AD). PROTHEO pide el token a
+  Microsoft Entra ID (antes Azure AD). ZENTRA pide el token a
   `https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token` con `scope=https://graph.microsoft.com/.default`.
-- **Por qué no el flujo delegado (authorization code + refresh token)**: las conexiones de PROTHEO son un JSON de
+- **Por qué no el flujo delegado (authorization code + refresh token)**: las conexiones de ZENTRA son un JSON de
   configuración que se prueba, se comparte entre usuarios y se usa sin nadie delante (recarga de script, cápsulas,
   automatizaciones). No existe ningún endpoint de retorno OAuth en el backend, y un refresh token delegado caduca o se
   revoca cuando el usuario cambia la contraseña, lo que rompería las recargas desatendidas. El coste del flujo de
   aplicación es que un administrador de Microsoft 365 debe conceder el consentimiento y que la app ve todos los
-  OneDrive/sitios del inquilino (salvo con `Sites.Selected`). Por eso PROTHEO solo pide permisos de **lectura**.
+  OneDrive/sitios del inquilino (salvo con `Sites.Selected`). Por eso ZENTRA solo pide permisos de **lectura**.
 - **Un ejecutor, dos conectores**: `onedrive` (unidad de un usuario, de un sitio o un Drive ID) y `sharepoint`
   (sitio + biblioteca). Código: `engine/connect/MsGraphClient.java` (HTTP, token, errores, reintentos) y
   `engine/connect/MsGraphExecutor.java` (test, browse, load).

@@ -1,6 +1,6 @@
 # 8. Selecciones y filtros
 
-Esta es la idea que hace especial a PROTHEO: **explorar con clics**, sin escribir filtros.
+Esta es la idea que hace especial a ZENTRA: **explorar con clics**, sin escribir filtros.
 
 ## Hacer una selección
 

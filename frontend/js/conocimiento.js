@@ -1,4 +1,4 @@
-// conocimiento.js — Base de conocimiento personal de PROTHEO.
+// conocimiento.js — Base de conocimiento personal de ZENTRA.
 //
 // Apagada por defecto: la persona la activa. Al activarla se alimenta sola con lo que hace en la plataforma
 // (preguntas, IA, qué cambió, informes, agentes, hojas, medidas, cuadernos) y se ve como una red neuronal:
@@ -42,7 +42,7 @@ function offView() {
       <div>
         <span class="ag-kicker">Opcional · solo para ti</span>
         <h1>Tu base de conocimiento</h1>
-        <p>Cuando la actives, PROTHEO guardará lo que <b>preguntas</b>, lo que te responde la <b>IA</b>, los <b>«qué cambió»</b>, tus <b>informes</b>,
+        <p>Cuando la actives, ZENTRA guardará lo que <b>preguntas</b>, lo que te responde la <b>IA</b>, los <b>«qué cambió»</b>, tus <b>informes</b>,
           tus conversaciones con <b>agentes</b> y las <b>hojas y medidas</b> que creas. Conecta todo como una red: «Andina», «Ventas netas» y «E-commerce»
           quedan unidos si aparecieron juntos. Luego puedes <b>buscar</b> en todo y tus <b>agentes lo usan como memoria</b>.</p>
         <ul class="kb-off-list"><li>Nadie más la ve, ni el administrador.</li><li>Eliges qué fuentes la alimentan y cuánto tiempo se guarda.</li>
@@ -76,7 +76,7 @@ function render() {
   if (!st.settings?.enabled) return offView();
   const s = st.settings.stats;
   main.innerHTML = `
-    <div class="kb-head"><div><h1>Conocimiento</h1><p>Lo que has preguntado, analizado e informado en PROTHEO, conectado como una red.</p></div></div>
+    <div class="kb-head"><div><h1>Conocimiento</h1><p>Lo que has preguntado, analizado e informado en ZENTRA, conectado como una red.</p></div></div>
     <div class="kb-status"><span class="kb-dot"></span><b>Base activa</b> · ${s.docs} documentos · ${s.entities} entidades · ${s.edges} conexiones${s.last_at ? ` · último ${esc(fmt(s.last_at))}` : ""}</div>
     <div class="cfg-tabs kb-tabs">${[["grafo", "Vista de grafo"], ["lista", "Vista de lista"], ["fuentes", "Fuentes"], ["ajustes", "Ajustes"]].map(([id, l]) =>
       `<button type="button" class="cfg-tab ${st.tab === id ? "on" : ""}" data-tab="${id}">${l}</button>`).join("")}</div>
@@ -339,7 +339,7 @@ function noteModal() {
   back.innerHTML = `<div class="q-modal cfg-modal" role="dialog" aria-modal="true"><div class="q-modal-head"><h2>Nueva nota</h2><button class="q-modal-x" data-x>✕</button></div>
     <div class="q-modal-body cfg-modal-body"><div class="cfg-form"><label>Título<input id="nT" maxlength="200" placeholder="p. ej. Acuerdos del comité comercial"/></label>
       <label>Aplicación<select id="nA"><option value="">Ninguna</option>${st.apps.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}</select></label>
-      <label>Texto<textarea id="nX" rows="6" placeholder="Lo que quieras que PROTHEO y tus agentes recuerden."></textarea></label></div><p class="cfg-err" id="nE" hidden></p></div>
+      <label>Texto<textarea id="nX" rows="6" placeholder="Lo que quieras que ZENTRA y tus agentes recuerden."></textarea></label></div><p class="cfg-err" id="nE" hidden></p></div>
     <div class="q-modal-foot"><button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn primary" id="nS">Guardar nota</button></div></div>`;
   document.body.appendChild(back);
   const close = () => back.remove();

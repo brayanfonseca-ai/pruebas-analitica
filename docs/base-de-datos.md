@@ -1,6 +1,6 @@
 # Base de datos: PostgreSQL + Prisma
 
-PROTHEO guarda sus metadatos en **PostgreSQL 16**, en la base **`protheo`**: apps, hojas, modelo, usuarios,
+ZENTRA guarda sus metadatos en **PostgreSQL 16**, en la base **`protheo`**: apps, hojas, modelo, usuarios,
 sesiones, conexiones, experimentos de ML, automatizaciones, agentes, conocimiento y auditoría. Los **datos** de cada
 tabla cargada siguen en CSV (`backend-springboot/data/tables/<appId>/<tableId>.csv`), que es lo que lee el motor
 analítico.
@@ -33,7 +33,7 @@ Java usa el driver oficial de PostgreSQL.
 ## Conectarse
 
 **pgAdmin 4 Desktop** (interfaz gráfica): `winget install -e --id PostgreSQL.pgAdmin`. En pgAdmin:
-*Register → Server…* · pestaña *General*: nombre `PROTHEO` · pestaña *Connection*: host `127.0.0.1`, puerto `5432`,
+*Register → Server…* · pestaña *General*: nombre `ZENTRA` · pestaña *Connection*: host `127.0.0.1`, puerto `5432`,
 base `protheo`, usuario `protheo`, contraseña `POSTGRES_PASSWORD` de `.env` (marca «Save password»).
 
 ```powershell
@@ -107,7 +107,7 @@ Los respaldos van a `backups/` en la raíz (fuera de git: contienen usuarios y c
 El respaldo es un `pg_dump -Fc` (comprimido). La restauración detiene la aplicación, ejecuta `pg_restore --clean`,
 vuelve a aplicar los permisos de `protheo_app` (servicio `db-migrate`) y arranca todo de nuevo.
 
-Hasta diciembre de 2026 PROTHEO usaba SQLite. Sus datos se pasaron a PostgreSQL una sola vez; el primer respaldo
+Hasta diciembre de 2026 ZENTRA usaba SQLite. Sus datos se pasaron a PostgreSQL una sola vez; el primer respaldo
 de `backups/` es el estado justo después de esa importación.
 
 Respalda también `backend-springboot/data/tables/` (los CSV y, en las cargas big data, las carpetas `<tableId>.big` con los segmentos Parquet, que pueden ser grandes). `docker compose down` conserva los datos; 

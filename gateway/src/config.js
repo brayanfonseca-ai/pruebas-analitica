@@ -1,5 +1,5 @@
 'use strict';
-// Lee gateway.config.json (junto al agente) y las variables de entorno PROTHEO_URL / GATEWAY_TOKEN.
+// Lee gateway.config.json (junto al agente) y las variables de entorno ZENTRA_URL / GATEWAY_TOKEN.
 
 const fs = require('fs');
 const path = require('path');
@@ -9,9 +9,9 @@ const FILE = process.env.GATEWAY_CONFIG || path.join(ROOT, 'gateway.config.json'
 
 const DEFAULTS = {
   url: '',                    // https://protheo.tu-empresa.com
-  token: '',                  // gwt_… (se muestra una sola vez al crear el gateway en PROTHEO)
-  workers: 2,                 // trabajos simultáneos (igual o menor que el máximo que admite PROTHEO)
-  batchRows: 2000,            // filas por lote enviado a PROTHEO
+  token: '',                  // gwt_… (se muestra una sola vez al crear el gateway en ZENTRA)
+  workers: 2,                 // trabajos simultáneos (igual o menor que el máximo que admite ZENTRA)
+  batchRows: 2000,            // filas por lote enviado a ZENTRA
   maxRowsPerJob: 1000000,     // tope duro de filas por consulta (probar, vista previa, cargas normales)
   maxRowsBigJob: 50000000,    // tope duro de filas de una carga big data (toda la tabla por lotes)
   queryTimeoutSeconds: 600,   // tiempo máximo de una consulta en el SQL Server
@@ -28,7 +28,7 @@ function load() {
     catch (e) { throw new Error(`No se pudo leer ${FILE}: ${e.message}`); }
   }
   const cfg = { ...DEFAULTS, ...fromFile };
-  if (process.env.PROTHEO_URL) cfg.url = process.env.PROTHEO_URL;
+  if (process.env.ZENTRA_URL) cfg.url = process.env.ZENTRA_URL;
   if (process.env.GATEWAY_TOKEN) cfg.token = process.env.GATEWAY_TOKEN;
   cfg.url = String(cfg.url || '').trim().replace(/\/+$/, '');
   cfg.token = String(cfg.token || '').trim();
@@ -41,7 +41,7 @@ function load() {
   cfg.connectTimeoutSeconds = Math.max(parseInt(cfg.connectTimeoutSeconds, 10) || 15, 3);
   cfg.allowedHosts = (Array.isArray(cfg.allowedHosts) ? cfg.allowedHosts : []).map((h) => String(h).trim().toLowerCase()).filter(Boolean);
 
-  if (!cfg.url) throw new Error(`Falta "url" (dirección de PROTHEO) en ${FILE} o la variable PROTHEO_URL.`);
+  if (!cfg.url) throw new Error(`Falta "url" (dirección de ZENTRA) en ${FILE} o la variable ZENTRA_URL.`);
   if (!cfg.token.startsWith('gwt_')) throw new Error(`Falta "token" (empieza por gwt_) en ${FILE} o la variable GATEWAY_TOKEN.`);
   let u;
   try { u = new URL(cfg.url); } catch { throw new Error(`La "url" no es válida: ${cfg.url}`); }

@@ -9,7 +9,7 @@
 
 ## La barra superior
 
-- **Logo de PROTHEO** (centro): te lleva a Inicio desde cualquier página.
+- **Logo de ZENTRA** (centro): te lleva a Inicio desde cualquier página.
 - **? (Ayuda)** o la tecla `F1`: el centro de ayuda con buscador.
 - **Campana**: tu actividad (apps, hojas, datos, conexiones que creaste) y los avisos que te conciernen (tus alertas y cargas programadas, lo que compartan contigo, comentarios en tus apps). Nadie ve la campana de otro, tampoco el administrador.
 - **Sol/luna**: cambia entre modo claro y oscuro.

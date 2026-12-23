@@ -4,7 +4,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Catálogo de roles, permisos y etapas de PROTHEO, y la regla que decide qué permiso exige cada
+ * Catálogo de roles, permisos y etapas de ZENTRA, y la regla que decide qué permiso exige cada
  * endpoint. Fuente de verdad única: el frontend (página Configuración) y el MCP lo leen de
  * {@code GET /api/v1/auth/catalog}.
  *

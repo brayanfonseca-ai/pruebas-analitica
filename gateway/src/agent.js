@@ -1,7 +1,7 @@
 'use strict';
-// Gateway de datos de PROTHEO.
+// Gateway de datos de ZENTRA.
 //
-// Se conecta SIEMPRE hacia PROTHEO (HTTPS, long-polling): no abre ningún puerto en la red del cliente. Pregunta por
+// Se conecta SIEMPRE hacia ZENTRA (HTTPS, long-polling): no abre ningún puerto en la red del cliente. Pregunta por
 // trabajo, lo ejecuta contra el SQL Server local y devuelve los resultados por lotes.
 
 const os = require('os');
@@ -24,7 +24,7 @@ function hello() {
   return { version: VERSION, host: `${os.hostname()} (${os.platform()} ${os.arch()})`, publicKey: secrets.publicKey };
 }
 
-/** POST JSON a PROTHEO con el token del gateway. Lanza Error con `status` si la respuesta no es 2xx. */
+/** POST JSON a ZENTRA con el token del gateway. Lanza Error con `status` si la respuesta no es 2xx. */
 async function post(path, body, timeoutMs) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -36,7 +36,7 @@ async function post(path, body, timeoutMs) {
       signal: ctl.signal,
     });
     if (!res.ok) {
-      const err = new Error(`PROTHEO respondió ${res.status}`);
+      const err = new Error(`ZENTRA respondió ${res.status}`);
       err.status = res.status;
       throw err;
     }
@@ -44,7 +44,7 @@ async function post(path, body, timeoutMs) {
   } finally { clearTimeout(timer); }
 }
 
-/** Envía un lote con reintentos. Devuelve true si PROTHEO pidió detener el trabajo. */
+/** Envía un lote con reintentos. Devuelve true si ZENTRA pidió detener el trabajo. */
 async function sendChunk(jobId, chunk) {
   let last;
   for (let attempt = 1; attempt <= 4; attempt++) {
@@ -57,7 +57,7 @@ async function sendChunk(jobId, chunk) {
       await sleep(Math.min(500 * 2 ** attempt, 5000));
     }
   }
-  throw new Error(`No se pudo enviar resultados a PROTHEO: ${last && last.message}`);
+  throw new Error(`No se pudo enviar resultados a ZENTRA: ${last && last.message}`);
 }
 
 async function runJob(job) {
@@ -66,7 +66,7 @@ async function runJob(job) {
   const conn = (job.payload && job.payload.conn) || {};
   busy += 1;
   try {
-    // Confirma la recepción: si el agente se reinició, PROTHEO detecta el trabajo «perdido» y lo reencola.
+    // Confirma la recepción: si el agente se reinició, ZENTRA detecta el trabajo «perdido» y lo reencola.
     await send({ type: 'ack' });
     switch (job.op) {
       case 'ping':
@@ -80,7 +80,7 @@ async function runJob(job) {
         break;
       case 'query': {
         const r = await db.query(conn, cfg, { sql: job.payload.sql, maxRows: job.payload.maxRows, big: job.payload.big === true }, send);
-        log.info(`${job.payload.big === true ? 'big data' : 'query'} ${job.id.slice(0, 8)}: ${r.rows} filas${r.cancelled ? ' (cancelada por PROTHEO)' : ''} en ${Date.now() - t0} ms`);
+        log.info(`${job.payload.big === true ? 'big data' : 'query'} ${job.id.slice(0, 8)}: ${r.rows} filas${r.cancelled ? ' (cancelada por ZENTRA)' : ''} en ${Date.now() - t0} ms`);
         return;
       }
       default:
@@ -90,7 +90,7 @@ async function runJob(job) {
   } catch (e) {
     const msg = db.friendly(e, conn);
     log.warn(`${job.op} ${job.id.slice(0, 8)} falló: ${msg}`);
-    try { await send({ type: 'error', message: msg }); } catch (e2) { log.error(`No se pudo informar el error a PROTHEO: ${e2.message}`); }
+    try { await send({ type: 'error', message: msg }); } catch (e2) { log.error(`No se pudo informar el error a ZENTRA: ${e2.message}`); }
   } finally { busy -= 1; }
 }
 
@@ -104,10 +104,10 @@ async function worker(n) {
     } catch (e) {
       if (stopping) break;
       if (e.status === 401) {
-        log.error('PROTHEO rechazó el token: fue revocado o regenerado. Actualiza "token" en gateway.config.json y reinicia el gateway.');
+        log.error('ZENTRA rechazó el token: fue revocado o regenerado. Actualiza "token" en gateway.config.json y reinicia el gateway.');
         backoff = 60000;
       } else {
-        log.warn(`Sin conexión con PROTHEO (worker ${n}): ${e.name === 'AbortError' ? 'tiempo agotado' : e.message}. Reintento en ${Math.round(backoff / 1000)} s.`);
+        log.warn(`Sin conexión con ZENTRA (worker ${n}): ${e.name === 'AbortError' ? 'tiempo agotado' : e.message}. Reintento en ${Math.round(backoff / 1000)} s.`);
       }
       await sleep(backoff);
       backoff = Math.min(backoff * 2, 60000);
@@ -116,10 +116,10 @@ async function worker(n) {
 }
 
 async function main() {
-  log.info(`PROTHEO Gateway ${VERSION} · ${os.hostname()} · node ${process.version}`);
+  log.info(`ZENTRA Gateway ${VERSION} · ${os.hostname()} · node ${process.version}`);
   log.info(`Conectando de forma saliente a ${cfg.url} · ${cfg.workers} trabajo(s) simultáneo(s)` +
     (cfg.allowedHosts.length ? ` · servidores permitidos: ${cfg.allowedHosts.join(', ')}` : ' · sin lista de servidores permitidos'));
-  // Señal de vida independiente: PROTHEO ve el gateway «en línea» aunque todos los workers estén ejecutando una consulta larga.
+  // Señal de vida independiente: ZENTRA ve el gateway «en línea» aunque todos los workers estén ejecutando una consulta larga.
   const hb = setInterval(() => { post('/heartbeat', hello(), 15000).catch(() => {}); }, 20000);
   const stop = () => { if (stopping) return; stopping = true; clearInterval(hb); log.info('Deteniendo el gateway…'); setTimeout(() => process.exit(0), 1500); };
   process.on('SIGINT', stop);

@@ -1,6 +1,6 @@
 'use strict';
 // Par de claves RSA del gateway. La privada se genera en este equipo, no sale de aquí (gateway.keys.json) y es lo único
-// que puede abrir las contraseñas que PROTHEO envía cifradas (RSA-OAEP-256 + AES-256-GCM).
+// que puede abrir las contraseñas que ZENTRA envía cifradas (RSA-OAEP-256 + AES-256-GCM).
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -25,7 +25,7 @@ function loadOrCreate() {
 
 const keys = loadOrCreate();
 
-/** Abre el sobre {alg, ek, iv, ct} que arma PROTHEO y devuelve el objeto JSON original. */
+/** Abre el sobre {alg, ek, iv, ct} que arma ZENTRA y devuelve el objeto JSON original. */
 function open(envelope) {
   if (!envelope || envelope.alg !== 'RSA-OAEP-256+A256GCM') throw new Error('Sobre cifrado no reconocido.');
   const aes = crypto.privateDecrypt(

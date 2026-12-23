@@ -1,7 +1,7 @@
 /* chrome.css — barra superior común: logo centrado y lanzador de 9 puntos (estilo Google), que solo aparece dentro de
    una app; en el hub la navegación es el menú lateral. Lo carga js/topbar.js en todas las páginas con barra superior. */
 
-/* Logo de PROTHEO centrado en la barra (no a la izquierda). En pantallas angostas se queda solo el símbolo. */
+/* Logo de ZENTRA centrado en la barra (no a la izquierda). En pantallas angostas se queda solo el símbolo. */
 .q-topbar { position: sticky; }
 .q-topbar .q-logo { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1; cursor: pointer; margin: 0; }
 .q-topbar .q-top-actions { margin-left: auto; }

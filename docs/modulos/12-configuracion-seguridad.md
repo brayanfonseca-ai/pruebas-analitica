@@ -1,6 +1,6 @@
 # 12 · Configuración, usuarios, permisos y etapas
 
-Seguridad real de PROTHEO: usuarios con contraseña, roles, permisos por persona, **grupos** y **espacios** (Personal ·
+Seguridad real de ZENTRA: usuarios con contraseña, roles, permisos por persona, **grupos** y **espacios** (Personal ·
 compartidos de desarrollo · gestionados de producción) con publicación de apps y de hojas. Todo lo aplica el **servidor**
 en cada petición a `/api/v1/**`; la interfaz solo oculta lo que no se puede usar.
 

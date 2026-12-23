@@ -1,5 +1,5 @@
 /**
- * Tools de PLATAFORMA del MCP de PROTHEO: cubren todo lo que hace la UI y no
+ * Tools de PLATAFORMA del MCP de ZENTRA: cubren todo lo que hace la UI y no
  * estaba en las tools de contexto/accion originales.
  *
  *  - Conexiones realizadas (stack global): listar, explorar, vista previa, cargar, borrar.
@@ -12,7 +12,7 @@
  *  - Experimentos de ML: CRUD, entrenar, ejecuciones, "Asociar a" (tabla + hoja).
  *  - Colecciones (solo organizan), grupos de usuarios y espacios (compartidos/gestionados), mover, publicar y duplicar apps.
  *
- * REGLA DEL PROYECTO: toda funcionalidad nueva de PROTHEO debe exponerse aqui
+ * REGLA DEL PROYECTO: toda funcionalidad nueva de ZENTRA debe exponerse aqui
  * (o en action/context-tools) en el mismo cambio. Ver .kiro/steering/mcp-paridad.md.
  */
 
@@ -346,7 +346,7 @@ export const platformTools: ContextTool[] = [
   {
     name: "list_gateways",
     title: "Gateways de datos",
-    description: "Lista tus gateways de datos (agentes que el cliente instala en su red y que se conectan de forma saliente a PROTHEO para llegar a un SQL Server que PROTHEO no ve). Cada uno trae {id, name, status: online|offline|pending|revoked, last_seen_at, version, host, token_hint, connections (cuántas conexiones lo usan)}. Nunca devuelve el token. Para usar uno, crea la conexion SQL Server con config.gatewayId = id. GET /api/v1/gateways.",
+    description: "Lista tus gateways de datos (agentes que el cliente instala en su red y que se conectan de forma saliente a ZENTRA para llegar a un SQL Server que ZENTRA no ve). Cada uno trae {id, name, status: online|offline|pending|revoked, last_seen_at, version, host, token_hint, connections (cuántas conexiones lo usan)}. Nunca devuelve el token. Para usar uno, crea la conexion SQL Server con config.gatewayId = id. GET /api/v1/gateways.",
     inputShape: {},
     handler: async () => toToolText(await get("/api/v1/gateways")),
   },
@@ -395,7 +395,7 @@ export const platformTools: ContextTool[] = [
   {
     name: "create_gateway_connection",
     title: "Crear una conexion SQL Server via gateway",
-    description: "Atajo para crear una conexion Microsoft SQL Server que se ejecuta por un gateway (en vez de salir desde PROTHEO). El gateway debe ser tuyo y no estar revocado. 'host' es el servidor tal como lo ve el equipo del gateway (admite SERVIDOR\\INSTANCIA y servidor,puerto). authType sql (usuario/contraseña, recomendado un usuario db_datareader) o windows (con domain). La contraseña viaja cifrada con la clave publica del gateway. Despues usa test_connection / browse_connection / preview_connection / load_connection como con cualquier conexion. Devuelve 201 con la conexion. POST /api/v1/connections con connector 'sqlserver' y config.gatewayId.",
+    description: "Atajo para crear una conexion Microsoft SQL Server que se ejecuta por un gateway (en vez de salir desde ZENTRA). El gateway debe ser tuyo y no estar revocado. 'host' es el servidor tal como lo ve el equipo del gateway (admite SERVIDOR\\INSTANCIA y servidor,puerto). authType sql (usuario/contraseña, recomendado un usuario db_datareader) o windows (con domain). La contraseña viaja cifrada con la clave publica del gateway. Despues usa test_connection / browse_connection / preview_connection / load_connection como con cualquier conexion. Devuelve 201 con la conexion. POST /api/v1/connections con connector 'sqlserver' y config.gatewayId.",
     inputShape: {
       name: id("Nombre de la conexion."), gatewayId: id("Id del gateway (list_gateways)."), host: id("Servidor SQL (nombre, IP, SERVIDOR\\INSTANCIA o servidor,puerto)."),
       database: id("Base de datos."), port: z.string().optional().describe("Puerto (vacio = 1433 o el de la instancia)."),
@@ -1544,7 +1544,7 @@ export const platformTools: ContextTool[] = [
   {
     name: "run_action_list",
     title: "Ejecutar lista de accion",
-    description: "Ejecuta la lista: cuenta los registros y devuelve una muestra; con send=true la envia tambien a su webhook (ENVIA DATOS FUERA de PROTHEO). Devuelve {count, sent, status ok|fail|no_webhook, message, columns, rows}. POST /api/v1/apps/{appId}/actions/{actionId}/run.",
+    description: "Ejecuta la lista: cuenta los registros y devuelve una muestra; con send=true la envia tambien a su webhook (ENVIA DATOS FUERA de ZENTRA). Devuelve {count, sent, status ok|fail|no_webhook, message, columns, rows}. POST /api/v1/apps/{appId}/actions/{actionId}/run.",
     inputShape: { ...appId, actionId: id("Id de la lista."), send: z.boolean().optional() },
     handler: async (a) => toToolText(await post(`${A(a.appId)}/actions/${E(a.actionId)}/run`, { send: a.send === true })),
   },
@@ -2646,7 +2646,7 @@ export const platformTools: ContextTool[] = [
     name: "get_help",
     title: "Centro de ayuda (manual técnico y FAQ)",
     description:
-      "Contenido del centro de ayuda de PROTHEO (botón «?»): primeros pasos, manual técnico, preguntas frecuentes y " +
+      "Contenido del centro de ayuda de ZENTRA (botón «?»): primeros pasos, manual técnico, preguntas frecuentes y " +
       "atajos. Con 'query' devuelve solo los artículos que contienen todas las palabras; con 'section' (inicio | manual | " +
       "faq | atajos) solo esa sección. Fuente: GET /help/ayuda.json.",
     inputShape: {

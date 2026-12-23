@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Gestión de gateways de datos desde PROTHEO (Conexiones → Gateways): crear (el token en claro se muestra una sola
+ * Gestión de gateways de datos desde ZENTRA (Conexiones → Gateways): crear (el token en claro se muestra una sola
  * vez), ver el estado (online / offline / pendiente / revocado) y la última señal, probar, regenerar el token,
  * revocar y eliminar. Cada gateway es de su dueño; las conexiones que lo usan se comparten como cualquier conexión.
  */

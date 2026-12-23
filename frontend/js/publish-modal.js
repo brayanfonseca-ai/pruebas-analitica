@@ -58,6 +58,9 @@ export async function openPublishModal(app, { onDone } = {}) {
   }
   const st = { space: spaces[0].id, mode: "new", target: "" };
   const pubsIn = () => pubs.filter((p) => p.space_id === st.space);
+  // Si la app ya está publicada en el espacio, lo normal es reemplazar esa versión (no duplicarla en producción).
+  const defaultMode = () => { st.mode = pubsIn().length ? "replace" : "new"; };
+  defaultMode();
   const paint = () => {
     const inSpace = pubsIn();
     if (st.mode === "replace" && !inSpace.some((p) => p.id === st.target)) st.target = inSpace[0]?.id || "";
@@ -81,7 +84,7 @@ export async function openPublishModal(app, { onDone } = {}) {
   };
   try { paint(); } catch (e) { showErr($("#pbErr"), `No se pudo preparar la publicación: ${e.message}`); return m; }
   body.addEventListener("change", (e) => {
-    if (e.target.id === "pbSpace") { st.space = e.target.value; paint(); }
+    if (e.target.id === "pbSpace") { st.space = e.target.value; defaultMode(); paint(); }
     else if (e.target.name === "pbMode") { st._name = $("#pbName")?.value ?? st._name; st.mode = e.target.value; paint(); }
     else if (e.target.id === "pbTarget") st.target = e.target.value;
   });

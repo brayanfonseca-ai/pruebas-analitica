@@ -185,7 +185,7 @@ Las conexiones **ya no pertenecen a una app**: son del usuario que las crea y se
 Las rutas `/apps/{id}/connections…` siguen como alias de compatibilidad (el editor de carga las usa) y aplican las mismas reglas.
 
 ### Pantalla
-`frontend/pages/conexiones.html` + `js/conexiones.js`, con tres pestañas: **Mis conexiones** (agrupadas por proveedor, con distintivos Tuya/Compartida por, probar, editar, compartir, eliminar), **Catálogo de conectores** y **Conectar un agente** (bloque `mcp.json` para usar el MCP de PROTHEO).
+`frontend/pages/conexiones.html` + `js/conexiones.js`, con tres pestañas: **Mis conexiones** (agrupadas por proveedor, con distintivos Tuya/Compartida por, probar, editar, compartir, eliminar), **Catálogo de conectores** y **Conectar un agente** (bloque `mcp.json` para usar el MCP de ZENTRA).
 El catálogo (`js/connections.js`) se organiza por proveedor: **AWS**, **Microsoft**, **Google**, **Bases de datos**, **APIs y archivos web** e **IA y agentes (MCP)**. Con ejecutor real (**Disponible**): s3, athena, postgres, mysql, mariadb, sqlserver, oracle, redshift, webfile, rest, onedrive y sharepoint (Microsoft Graph, ver [29](./29-onedrive-sharepoint.md)). El resto guarda la configuración pero responde con un aviso honesto al probar/cargar (**Vista previa**).
 
 ### MCP
@@ -198,9 +198,9 @@ y para big data `start_big_load`, `get_big_load`, `list_big_loads`, `cancel_big_
 ## SQL Server: conexión directa y vía gateway
 
 ### Causa del «no conecta» y qué se corrigió
-- PROTHEO en la nube no ve la red interna del cliente: ninguna URL JDBC lo arregla. Para eso existe el **gateway** (abajo).
+- ZENTRA en la nube no ve la red interna del cliente: ninguna URL JDBC lo arregla. Para eso existe el **gateway** (abajo).
 - El campo servidor no entendía `SERVIDOR\INSTANCIA`, `SERVIDOR,PUERTO`, `tcp:SERVIDOR` ni `SERVIDOR:PUERTO` (`JdbcExecutor.sqlServerTarget`). Ahora los separa en host, puerto e instancia; lo escrito en los campos Puerto o Instancia manda. Con instancia sin puerto el driver consulta SQL Browser (UDP 1434).
-- La URL JDBC fija `encrypt` (por defecto `true`) y `trustServerCertificate` (por defecto `true`, porque casi todo SQL Server local usa certificado propio), `loginTimeout=8` y `applicationName=PROTHEO`. Ambos se pueden cambiar en el formulario.
+- La URL JDBC fija `encrypt` (por defecto `true`) y `trustServerCertificate` (por defecto `true`, porque casi todo SQL Server local usa certificado propio), `loginTimeout=8` y `applicationName=ZENTRA`. Ambos se pueden cambiar en el formulario.
 - Autenticación de Windows (`authType: windows`, con `domain`): NTLM en Java con usuario y contraseña. No usa el inicio de sesión del equipo (no hay SSO).
 - Los errores del driver (inglés y crípticos) se traducen en `JdbcExecutor` a mensajes en español con la causa probable: servidor o puerto inalcanzable, inicio de sesión rechazado, base inexistente, TLS o certificado, falla NTLM.
 - Errores no mostrados: en **Seleccionar datos** la vista previa fallida decía solo «La extracción falló.» porque el área de trabajo se repintaba y borraba el motivo. Ahora el estado muestra la causa (`frontend/js/data-selector.js`, `validate()`).

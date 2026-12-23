@@ -1,6 +1,6 @@
 # 6. El modelo de datos
 
-Después de cargar datos, PROTHEO arma un **modelo**: el conjunto de tablas y la forma en que se conectan. Entenderlo evita
+Después de cargar datos, ZENTRA arma un **modelo**: el conjunto de tablas y la forma en que se conectan. Entenderlo evita
 sorpresas en los gráficos.
 
 ## Tablas y campos
@@ -10,7 +10,7 @@ Abre **Datos → Tablas y campos**.
 - Ves cada tabla cargada con su número de filas, sus **campos** (columnas) y una **vista previa**.
 - Para cada campo puedes **renombrarlo**, **cambiar su tipo** (Texto, Número o Fecha) y **ocultarlo**. Pulsa **Aplicar cambios**
   para guardar. Los datos de origen **no se borran**: es solo la forma en que se muestran.
-- Si PROTHEO adivinó mal un tipo (por ejemplo, un número que quedó como texto), cámbialo aquí.
+- Si ZENTRA adivinó mal un tipo (por ejemplo, un número que quedó como texto), cámbialo aquí.
 - Si cargaste una tabla con **Big data**, la vista previa y el perfil de campos se calculan sobre una **muestra de 20.000 filas**;
   los gráficos usan todas las filas.
 
@@ -26,7 +26,7 @@ relación. Las apps creadas antes de este cambio conservaron sus uniones por nom
 
 **Relaciones propias (aunque los campos se llamen distinto).** Arrastra un campo de una tarjeta y suéltalo sobre el campo
 equivalente de otra (p. ej. `ventas.id_prod` sobre `productos.codigo`), o pulsa **Nueva relación** y elige las dos tablas y
-campos. PROTHEO muestra la **cardinalidad** detectada (1:1, 1:\*, \*:1, \*:\*) y el **% de coincidencia** antes de crearla.
+campos. ZENTRA muestra la **cardinalidad** detectada (1:1, 1:\*, \*:1, \*:\*) y el **% de coincidencia** antes de crearla.
 La línea lleva la cardinalidad en cada extremo. Pulsa una línea (o la relación en el panel) para **seleccionarla**: una barra te deja **editarla o
 borrarla** (también con la tecla Supr). **Sugerir relaciones** es opcional: solo propone uniones (por nombre igual o por valores
 que coinciden) y no crea ninguna hasta que pulsas **Crear**.
@@ -42,7 +42,7 @@ que coinciden) y no crea ninguna hasta que pulsas **Crear**.
 ### Tabla de enlace (link table)
 
 Para dos tablas de hechos que comparten varias dimensiones (p. ej. **ventas** y **presupuesto** por fecha y producto), pulsa
-**Tabla de enlace**, marca las tablas y PROTHEO crea `Link_ventas_presupuesto` con todas las combinaciones de los campos
+**Tabla de enlace**, marca las tablas y ZENTRA crea `Link_ventas_presupuesto` con todas las combinaciones de los campos
 comunes y una clave `%Key_…`. Cada tabla de hechos se une a ella, y las relaciones de esas tablas con sus dimensiones (p. ej.
 `id_prod ↔ codigo`) pasan a salir de la tabla de enlace. Así desaparecen la clave sintética y el bucle, y un gráfico con
 «Ventas» y «Meta» por categoría cuadra. La tabla se recalcula con los datos en cada consulta; el icono de papelera de su

@@ -1,6 +1,6 @@
 {
   "version": "2026.11",
-  "titulo": "Centro de ayuda de PROTHEO",
+  "titulo": "Centro de ayuda de ZENTRA",
   "secciones": [
     {
       "id": "inicio",
@@ -8,8 +8,8 @@
       "tipo": "guia",
       "items": [
         {
-          "titulo": "¿Qué es PROTHEO?",
-          "cuerpo": "PROTHEO es una plataforma de analítica **local y autocontenida**: cargas datos (Excel, CSV o conexiones reales como Amazon S3 y Athena), construyes un modelo asociativo, diseñas hojas interactivas, generas informes PDF, entrenas modelos de Machine Learning y conversas con un asistente de IA que lee tus datos reales.\n\nTodo corre en tu equipo: el backend guarda la información en `backend-springboot/data/` y el navegador solo muestra lo que el servidor calcula."
+          "titulo": "¿Qué es ZENTRA?",
+          "cuerpo": "ZENTRA es una plataforma de analítica **local y autocontenida**: cargas datos (Excel, CSV o conexiones reales como Amazon S3 y Athena), construyes un modelo asociativo, diseñas hojas interactivas, generas informes PDF, entrenas modelos de Machine Learning y conversas con un asistente de IA que lee tus datos reales.\n\nTodo corre en tu equipo: el backend guarda la información en `backend-springboot/data/` y el navegador solo muestra lo que el servidor calcula."
         },
         {
           "titulo": "Tu primera aplicación en 5 pasos",
@@ -17,7 +17,7 @@
         },
         {
           "titulo": "Navegación general",
-          "cuerpo": "- **Barra superior**: el logo de PROTHEO en el centro (vuelve a Inicio), Crear, **Ayuda (?)**, **Notificaciones**, modo claro/oscuro, el botón de **9 puntos** y tu perfil.\n- **Botón de 9 puntos** (junto al avatar): abre todas las secciones como una cuadrícula de iconos, al estilo de Google: Inicio, Crear, Colecciones, Aplicaciones, Espacios, Analizar, Experimentos de ML, Automatizaciones, Agentes, Cápsulas, Conexiones, Notas para agente, Embedding, Temas y Configuración. Solo ves las que tu permiso permite. Se recorre con las flechas y se cierra con `Esc`.\n- **Inicio** es el tablero de uso: visitas y personas de los últimos 7, 30 o 90 días con su tendencia, visitas por día, uso de cada tablero con sus hojas más vistas y los que nadie abrió. **Aplicaciones** reúne «Pregúntale a tus datos», lo que abriste hace poco y todas las apps.\n- Dentro de una app, el **menú lateral de la app** agrupa sus secciones: *Explorar* (Hojas, Explicar y actuar), *Comunicar* (Informes), *Inteligencia* (Modelos de ML), *Datos* (Carga de datos, Tablas y campos, Modelado de datos, Capa de negocio) y *Operar* (Automatizar). Atajos `Alt + Shift + letra`; «‹ Aplicaciones» vuelve a la lista.\n- **Ctrl + K** abre la paleta de comandos en cualquier página."
+          "cuerpo": "- **Barra superior**: el logo de ZENTRA en el centro (vuelve a Inicio), Crear, **Ayuda (?)**, **Notificaciones**, modo claro/oscuro, el botón de **9 puntos** y tu perfil.\n- **Botón de 9 puntos** (junto al avatar): abre todas las secciones como una cuadrícula de iconos, al estilo de Google: Inicio, Crear, Colecciones, Aplicaciones, Espacios, Analizar, Experimentos de ML, Automatizaciones, Agentes, Cápsulas, Conexiones, Notas para agente, Embedding, Temas y Configuración. Solo ves las que tu permiso permite. Se recorre con las flechas y se cierra con `Esc`.\n- **Inicio** es el tablero de uso: visitas y personas de los últimos 7, 30 o 90 días con su tendencia, visitas por día, uso de cada tablero con sus hojas más vistas y los que nadie abrió. **Aplicaciones** reúne «Pregúntale a tus datos», lo que abriste hace poco y todas las apps.\n- Dentro de una app, el **menú lateral de la app** agrupa sus secciones: *Explorar* (Hojas, Explicar y actuar), *Comunicar* (Informes), *Inteligencia* (Modelos de ML), *Datos* (Carga de datos, Tablas y campos, Modelado de datos, Capa de negocio) y *Operar* (Automatizar). Atajos `Alt + Shift + letra`; «‹ Aplicaciones» vuelve a la lista.\n- **Ctrl + K** abre la paleta de comandos en cualquier página."
         },
         {
           "titulo": "Cuentas, roles y permisos",
@@ -29,7 +29,7 @@
         },
         {
           "titulo": "Guía de usuario",
-          "cuerpo": "Hay una guía paso a paso, pensada para personas que nunca usaron una herramienta de BI, en `docs/guia-usuario/` (empieza por su `README.md`): entrar a PROTHEO, espacios y roles, crear una app, cargar datos, editar el script, hojas y gráficos, selecciones, publicar a producción, colecciones, grupos, cápsulas, automatizaciones, modelos de ML, el asistente, MCP y Swagger, y solución de problemas."
+          "cuerpo": "Hay una guía paso a paso, pensada para personas que nunca usaron una herramienta de BI, en `docs/guia-usuario/` (empieza por su `README.md`): entrar a ZENTRA, espacios y roles, crear una app, cargar datos, editar el script, hojas y gráficos, selecciones, publicar a producción, colecciones, grupos, cápsulas, automatizaciones, modelos de ML, el asistente, MCP y Swagger, y solución de problemas."
         },
         {
           "titulo": "Grupos",
@@ -100,7 +100,7 @@
         },
         {
           "titulo": "Servidor MCP",
-          "cuerpo": "`mcp-server/` expone la plataforma como herramientas para agentes de IA (apps, datos, consultas, hojas, conexiones, ML, usuarios y permisos, etapas, notificaciones, ayuda…). Se compila con `npm run build` y se registra en `~/.kiro/settings/mcp.json`. El MCP inicia sesión con las variables de entorno `DATASENSE_USER` y `DATASENSE_PASSWORD` (por defecto, la cuenta administradora de demostración): si cambias esa contraseña, actualízalas en `mcp.json`. **Regla del proyecto**: todo lo que hace PROTHEO debe poder hacerse también desde el MCP."
+          "cuerpo": "`mcp-server/` expone la plataforma como herramientas para agentes de IA (apps, datos, consultas, hojas, conexiones, ML, usuarios y permisos, etapas, notificaciones, ayuda…). Se compila con `npm run build` y se registra en `~/.kiro/settings/mcp.json`. El MCP inicia sesión con las variables de entorno `DATASENSE_USER` y `DATASENSE_PASSWORD` (por defecto, la cuenta administradora de demostración): si cambias esa contraseña, actualízalas en `mcp.json`. **Regla del proyecto**: todo lo que hace ZENTRA debe poder hacerse también desde el MCP."
         },
         {
           "titulo": "Notificaciones",
@@ -116,7 +116,7 @@
         },
         {
           "titulo": "Gateway de datos (SQL Server en la red del cliente)",
-          "cuerpo": "Si el SQL Server está en una red interna que PROTHEO no ve, instala un **gateway**: un pequeño servicio (carpeta `gateway/`, Node 18+) que corre en un equipo de esa red y se conecta **de salida** a PROTHEO por HTTPS; no hay que abrir puertos de entrada.\n\n1. **Conexiones → Gateways → Nuevo gateway**: ponle nombre y copia el token (se muestra **una sola vez**).\n2. En el equipo del cliente copia la carpeta `gateway/`, escribe la URL de PROTHEO, el token y los servidores permitidos (`allowedHosts`) en `gateway.config.json`, y arráncalo con `start-gateway.bat` o como servicio de Windows con `install-service.ps1`.\n3. Cuando la tarjeta diga **En línea** (con su última señal), crea la conexión SQL Server y elige **Conectar vía gateway**; el servidor se escribe tal como lo ve el equipo del gateway.\n\nEl gateway solo ejecuta consultas de lectura (rechaza `INSERT`, `UPDATE`, `DELETE`, `DROP`, `INTO`…), trae las tablas grandes por lotes (modo *Big data*) y no guarda ni registra contraseñas ni el token. **Regenerar token** invalida el anterior; **Revocar** corta el gateway y sus conexiones fallan con un mensaje claro hasta que uses otro gateway.\n\nAPI: `GET/POST /api/v1/gateways`. MCP: `list_gateways`, `create_gateway`, `revoke_gateway`, `create_gateway_connection`."
+          "cuerpo": "Si el SQL Server está en una red interna que ZENTRA no ve, instala un **gateway**: un pequeño servicio (carpeta `gateway/`, Node 18+) que corre en un equipo de esa red y se conecta **de salida** a ZENTRA por HTTPS; no hay que abrir puertos de entrada.\n\n1. **Conexiones → Gateways → Nuevo gateway**: ponle nombre y copia el token (se muestra **una sola vez**).\n2. En el equipo del cliente copia la carpeta `gateway/`, escribe la URL de ZENTRA, el token y los servidores permitidos (`allowedHosts`) en `gateway.config.json`, y arráncalo con `start-gateway.bat` o como servicio de Windows con `install-service.ps1`.\n3. Cuando la tarjeta diga **En línea** (con su última señal), crea la conexión SQL Server y elige **Conectar vía gateway**; el servidor se escribe tal como lo ve el equipo del gateway.\n\nEl gateway solo ejecuta consultas de lectura (rechaza `INSERT`, `UPDATE`, `DELETE`, `DROP`, `INTO`…), trae las tablas grandes por lotes (modo *Big data*) y no guarda ni registra contraseñas ni el token. **Regenerar token** invalida el anterior; **Revocar** corta el gateway y sus conexiones fallan con un mensaje claro hasta que uses otro gateway.\n\nAPI: `GET/POST /api/v1/gateways`. MCP: `list_gateways`, `create_gateway`, `revoke_gateway`, `create_gateway_connection`."
         }
       ]
     },

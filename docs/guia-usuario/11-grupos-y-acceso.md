@@ -1,6 +1,6 @@
 # 11. Grupos y acceso (para administradores)
 
-Este capítulo es para quien administra PROTHEO (rol **Administrador**). Explica cómo dar acceso a mucha gente sin hacerlo persona
+Este capítulo es para quien administra ZENTRA (rol **Administrador**). Explica cómo dar acceso a mucha gente sin hacerlo persona
 por persona.
 
 ## Qué es un grupo
@@ -8,7 +8,7 @@ por persona.
 Un **grupo** es una lista de personas con un nombre, por ejemplo **«Vigía»** o **«Finanzas»**. En vez de agregar a cada una a
 un espacio, agregas el grupo una vez. Cuando alguien entra o sale del grupo, su acceso cambia solo.
 
-Los **permisos generales** de cada persona (qué puede hacer en PROTHEO) siguen viniendo de su **rol de cuenta**. El grupo solo
+Los **permisos generales** de cada persona (qué puede hacer en ZENTRA) siguen viniendo de su **rol de cuenta**. El grupo solo
 define su rol **dentro de un espacio**.
 
 ## Crear un grupo
@@ -50,7 +50,7 @@ sin poder cambiar nada.
 
 ## Espacios que ya existen
 
-Al actualizar PROTHEO, las apps que estaban en las etapas *Desarrollo* y *Producción* pasaron a dos espacios con el mismo nombre
+Al actualizar ZENTRA, las apps que estaban en las etapas *Desarrollo* y *Producción* pasaron a dos espacios con el mismo nombre
 («Desarrollo» compartido y «Producción» gestionado), con **Todos los usuarios** como miembro (*Editar* en Desarrollo y *Ver* en
 Producción). Todo quedó visible como antes. Cuando quieras controlar más el acceso, **quita «Todos los usuarios»** de esos
 espacios y agrega grupos.

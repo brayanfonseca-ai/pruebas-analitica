@@ -44,9 +44,19 @@ public class AssociationRepository {
         String id = Ids.newId();
         Object fields = body.getOrDefault("fields", List.of());
         Object conf = body.get("confidence");
+        // La recomendación (GET …/associations/recommend) viene como {left, right, …}: se acepta tal cual, igual que
+        // {left_table, right_table}. Sin las dos tablas, error claro (antes, un 500 por la restricción NOT NULL).
+        String left = str(body.get("left_table") != null ? body.get("left_table") : body.get("left"));
+        String right = str(body.get("right_table") != null ? body.get("right_table") : body.get("right"));
+        if (left == null || left.isBlank() || right == null || right.isBlank())
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Indica las dos tablas de la asociación (left_table y right_table).");
+        if (!(fields instanceof List<?> fl) || fl.isEmpty())
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Indica al menos un campo común (fields).");
         jdbc.update("INSERT INTO associations (id, app_id, left_table, right_table, fields_json, basis, confidence, is_custom) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                id, appId, str(body.get("left_table")), str(body.get("right_table")),
+                id, appId, left, right,
                 write(fields), str(body.get("basis")),
                 conf == null ? null : ((Number) conf).doubleValue(), custom ? 1 : 0);
         return list(appId).stream().filter(a -> id.equals(a.get("id"))).findFirst().orElseThrow();

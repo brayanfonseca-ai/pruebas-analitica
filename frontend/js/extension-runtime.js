@@ -1,10 +1,10 @@
 // extension-runtime.js — «Gráficas personalizadas»: ejecuta extensiones de visualización de Qlik Sense (.qext +
-// módulo AMD) dentro de las hojas de PROTHEO.
+// módulo AMD) dentro de las hojas de ZENTRA.
 //
 // · Cargador AMD mínimo por extensión: define/require, rutas relativas a sus archivos, «text!» y «css!».
 // · Módulos simulados: «qlik» (Promise, navigation, currApp con campos y variables básicos), «jquery» (se descarga
 //   solo si la extensión lo pide) y «angular» (vacío).
-// · Los datos salen del motor de PROTHEO (/apps/{id}/query) y se entregan como un hipercubo de Qlik
+// · Los datos salen del motor de ZENTRA (/apps/{id}/query) y se entregan como un hipercubo de Qlik
 //   (layout.qHyperCube con qDimensionInfo, qMeasureInfo, qDataPages, qGrandTotalRow…).
 // · backendApi.getData / selectValues: las selecciones usan el mismo mecanismo que los gráficos nativos.
 //
@@ -263,7 +263,7 @@ function measCell(v, fmt) {
     : { qText: normFormat(fmt) ? String(formatValue(Number(v), fmt)) : numFmt.format(Number(v)), qNum: Number(v), qElemNumber: 0, qState: "L" };
 }
 
-/** Consulta PROTHEO y arma el hipercubo de Qlik (hasta 2 dimensiones y las medidas pedidas). */
+/** Consulta ZENTRA y arma el hipercubo de Qlik (hasta 2 dimensiones y las medidas pedidas). */
 async function buildCube(ctx) {
   const { appId, dims, measures, measureSpec, selections } = ctx;
   const specs = measures.map((m) => measureSpec(m, { label: m.label }));

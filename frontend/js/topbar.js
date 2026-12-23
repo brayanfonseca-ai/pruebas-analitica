@@ -195,7 +195,7 @@ function openLauncher() {
   if (!launchEl) {
     launchEl = document.createElement("div");
     launchEl.className = "ds-launch-bd";
-    launchEl.innerHTML = `<nav class="ds-launch" aria-label="Secciones de PROTHEO"><div class="ds-launch-grid"></div></nav>`;
+    launchEl.innerHTML = `<nav class="ds-launch" aria-label="Secciones de ZENTRA"><div class="ds-launch-grid"></div></nav>`;
     document.body.appendChild(launchEl);
     launchEl.addEventListener("mousedown", (e) => closeAndPass(launchEl, e, closeLauncher, launchBtn));
     launchEl.addEventListener("keydown", (e) => {
@@ -228,8 +228,8 @@ function mountLauncher() {
   launchBtn.type = "button";
   launchBtn.id = "dsLaunch";
   launchBtn.className = "q-top-ico ds-launch-btn";
-  launchBtn.title = "Secciones de PROTHEO";
-  launchBtn.setAttribute("aria-label", "Secciones de PROTHEO");
+  launchBtn.title = "Secciones de ZENTRA";
+  launchBtn.setAttribute("aria-label", "Secciones de ZENTRA");
   launchBtn.setAttribute("aria-haspopup", "true");
   launchBtn.setAttribute("aria-expanded", "false");
   launchBtn.innerHTML = DOTS;

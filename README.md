@@ -1,4 +1,4 @@
-# PROTHEO — plataforma de analítica local estilo Qlik
+# ZENTRA — plataforma de analítica local estilo Qlik
 
 Plataforma analítica autocontenida inspirada en **Qlik Sense**: cargas datos (Excel, CSV o
 conexiones reales), construyes un modelo asociativo, diseñas hojas y dashboards, generas
@@ -76,10 +76,10 @@ y `protheo` (la aplicación, que espera a que las migraciones acaben bien).
   Usuarios, conexión, respaldos y cambios de esquema en [`docs/base-de-datos.md`](./docs/base-de-datos.md).
 - **CSV de las tablas**: `backend-springboot/data/tables/`.
 - **AWS** (IA, S3, Athena): se monta `%USERPROFILE%\.aws` en solo lectura. Ver [Credenciales de AWS](#credenciales-de-aws-ia-athena-y-s3).
-- **Otro puerto**: `$env:PROTHEO_PORT=8090; docker compose up -d`.
+- **Otro puerto**: `$env:ZENTRA_PORT=8090; docker compose up -d`.
 - **Firewall de Windows**: si otros equipos no entran, permite el puerto una vez (PowerShell como administrador),
   con el perfil de tu red (`Domain` en una red corporativa):
-  `New-NetFirewallRule -DisplayName "PROTHEO 8080" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Domain,Private`.
+  `New-NetFirewallRule -DisplayName "ZENTRA 8080" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Domain,Private`.
 - El frontend va dentro de la imagen: tras cambiarlo, `docker compose up -d --build`.
 
 ## Credenciales de AWS (IA, Athena y S3)
@@ -136,7 +136,7 @@ Detalle en [`docs/arquitectura.md`](./docs/arquitectura.md).
 
 ## Barra superior: secciones, ayuda y notificaciones
 
-- **Logo de PROTHEO**: centrado en la barra; lleva a Inicio.
+- **Logo de ZENTRA**: centrado en la barra; lleva a Inicio.
 - **⋮⋮⋮ (9 puntos, junto al avatar)**: lanzador de secciones al estilo de Google (Inicio, Crear, Colecciones,
   Aplicaciones, Espacios, Analizar, Experimentos de ML, Automatizaciones, Agentes, Cápsulas, Conexiones, Notas para agente,
   Embedding, Temas y Configuración, según tus permisos). Reemplaza el menú lateral del hub: el contenido usa todo

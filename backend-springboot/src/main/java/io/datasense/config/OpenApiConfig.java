@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Documentación OpenAPI de PROTHEO (Swagger UI en {@code /swagger-ui.html}, JSON en {@code /v3/api-docs}).
+ * Documentación OpenAPI de ZENTRA (Swagger UI en {@code /swagger-ui.html}, JSON en {@code /v3/api-docs}).
  * Se configura aquí, sin anotar cada controlador: las etiquetas salen del nombre de la clase y los grupos
  * del prefijo de la ruta. La UI y el JSON son públicos (no contienen datos); cada llamada de la API sigue
  * exigiendo el Bearer en {@code AuthInterceptor}, que solo protege {@code /api/v1/**}.
@@ -77,10 +77,10 @@ public class OpenApiConfig {
         String version = OpenApiConfig.class.getPackage().getImplementationVersion();
         return new OpenAPI()
                 .info(new Info()
-                        .title("PROTHEO API")
+                        .title("ZENTRA API")
                         .version(version != null ? version : "1.0.0")
                         .description("""
-                                API REST de PROTHEO (`/api/v1/**`).
+                                API REST de ZENTRA (`/api/v1/**`).
 
                                 **Cómo autenticarte**
                                 1. Ejecuta `POST /api/v1/auth/login` con tu usuario y contraseña (grupo *Autenticación y usuarios*).

@@ -27,10 +27,10 @@ Un asistente conversacional flotante (botón ✦) integrado en los módulos, imp
   tokens, vencieron, no son válidos, sin permiso sobre Bedrock, servicio saturado, sin red o modelo no disponible. El
   detalle técnico solo va al registro del servidor. Lo mismo para las conexiones Athena/S3.
 - **Motor local** (`ask/LocalAnalyst.java`): el analista de las hojas (`/ai/analizar`) y los agentes siguen
-  respondiendo sin IA generativa. Usan el intérprete de preguntas de PROTHEO (`AskService`) sobre los datos de la app
+  respondiendo sin IA generativa. Usan el intérprete de preguntas de ZENTRA (`AskService`) sobre los datos de la app
   y la descripción de las cápsulas, así que las cifras son exactas aunque la redacción sea simple. Cada respuesta
   termina con una nota que explica por qué («faltan los tokens de acceso del motor de IA»). La respuesta lleva
-  `local: true` y el agente reporta `brain: "Motor local de PROTHEO"`. Estas respuestas no se guardan en la base de
+  `local: true` y el agente reporta `brain: "Motor local de ZENTRA"`. Estas respuestas no se guardan en la base de
   conocimiento. Modelar y Diseñar necesitan el modelo y solo muestran el mensaje.
 
 - **Permisos de Athena**: si las credenciales existen pero IAM niega la acción, la conexión dice qué permiso falta
@@ -42,9 +42,9 @@ Los system prompts son **conversacionales y abiertos pero anclados a datos**: sa
 ## Datos verificados (anclaje)
 Los modelos pequeños (Nova Micro) inventaban campos y totales. Para evitarlo:
 - **Analista** (`/ai/analizar`): antes de llamar a Bedrock, `LocalAnalyst.facts(appId, pregunta)` añade al prompt las
-  tablas con su número real de filas, los campos reales con su tipo y, si el intérprete de PROTHEO entiende la
+  tablas con su número real de filas, los campos reales con su tipo y, si el intérprete de ZENTRA entiende la
   pregunta, la cifra ya calculada. El modelo solo redacta.
-- **Agentes**: si el agente tiene «Preguntar a los datos», PROTHEO calcula la pregunta con `AskService` y la pone en
+- **Agentes**: si el agente tiene «Preguntar a los datos», ZENTRA calcula la pregunta con `AskService` y la pone en
   el prompt como dato exacto. Si la respuesta copia el encabezado, se quita antes de mostrarla.
 - **Herramienta «registros»**: ignora los campos que son expresiones (`count(*)`) y, si un campo no existe, reintenta
   con todas las columnas. Así siempre devuelve el total real en lugar de fallar.

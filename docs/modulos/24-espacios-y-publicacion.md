@@ -1,6 +1,6 @@
 # 24 · Espacios, grupos, publicación y colecciones
 
-PROTHEO sigue el modelo de **Qlik Cloud** para decidir quién ve y quién edita cada aplicación. Un **espacio** es un lugar
+ZENTRA sigue el modelo de **Qlik Cloud** para decidir quién ve y quién edita cada aplicación. Un **espacio** es un lugar
 con miembros y roles; una app vive en un espacio (o en ninguno) y su **etapa** (Personal · Desarrollo · Producción) se
 **deriva del espacio**. Para llevar una app a Producción no se le cambia la etapa: se **publica una copia** en un espacio
 gestionado. Las **colecciones** solo organizan: no dan acceso a nadie.
@@ -49,7 +49,7 @@ En **Espacios → (abrir un espacio) → Miembros** se da acceso a tres tipos de
 
 - **Usuario**: una persona concreta.
 - **Grupo**: un conjunto de personas creado en **Configuración → Grupos** (por ejemplo «Vigía»).
-- **Todos los usuarios**: cualquier persona con cuenta en PROTHEO.
+- **Todos los usuarios**: cualquier persona con cuenta en ZENTRA.
 
 **Los roles se suman.** Los roles de una persona en un espacio son la unión de los que tiene directamente, los de cada grupo
 al que pertenece y los de «Todos los usuarios». Ejemplo: si «Todos los usuarios» tiene *Ver* y el grupo «Vigía» tiene

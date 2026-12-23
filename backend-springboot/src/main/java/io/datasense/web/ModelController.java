@@ -79,21 +79,71 @@ public class ModelController {
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> createAssociation(@PathVariable String appId, @RequestBody Map<String, Object> body) {
         appsExist(appId);
-        return assocRepo.save(appId, body, true);
+        Map<String, Object> a = assocRepo.save(appId, body, true);
+        linkInModel(appId, a);
+        return a;
     }
 
     @PutMapping("/associations")
     public Map<String, Object> acceptAssociation(@PathVariable String appId, @RequestBody Map<String, Object> body) {
         appsExist(appId);
-        return assocRepo.save(appId, body, false);
+        Map<String, Object> a = assocRepo.save(appId, body, false);
+        linkInModel(appId, a);
+        return a;
     }
 
     @DeleteMapping("/associations/{assocId}")
     public org.springframework.http.ResponseEntity<Void> deleteAssociation(
             @PathVariable String appId, @PathVariable String assocId) {
         appsExist(appId);
+        unlinkInModel(appId, assocId);
         assocRepo.delete(assocId);
         return org.springframework.http.ResponseEntity.noContent().build();
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.engine.DataModelService dataModels;
+
+    /**
+     * Una asociación aceptada o creada aquí une de verdad las tablas en el análisis: se añade como relación del Modelado de
+     * datos (lo que usa el motor de consultas), marcada con {@code assoc_id}. Si esa relación ya existe (mismas tablas y
+     * campos, en cualquier sentido), solo se reactiva. Antes se guardaba aparte y los gráficos seguían sin relacionarlas.
+     */
+    @SuppressWarnings("unchecked")
+    private void linkInModel(String appId, Map<String, Object> a) {
+        String l = String.valueOf(a.get("left_table")), r = String.valueOf(a.get("right_table"));
+        List<String> fields = a.get("fields") instanceof List<?> fl ? fl.stream().map(String::valueOf).toList() : List.of();
+        if (fields.isEmpty()) return;
+        Map<String, Object> doc = dataModels.doc(appId);
+        List<Object> rels = doc.get("relations") instanceof List<?> x ? (List<Object>) x : new java.util.ArrayList<>();
+        for (Object o : rels) {
+            if (!(o instanceof Map<?, ?> m)) continue;
+            String ft = String.valueOf(m.get("from_table")), tt = String.valueOf(m.get("to_table"));
+            boolean same = ((ft.equals(l) && tt.equals(r)) || (ft.equals(r) && tt.equals(l)))
+                    && fields.equals(m.get("from_fields")) && fields.equals(m.get("to_fields"));
+            if (same) { ((Map<String, Object>) m).put("active", true); ((Map<String, Object>) m).put("assoc_id", a.get("id")); doc.put("relations", rels); dataModels.save(appId, doc); return; }
+        }
+        Map<String, Object> rel = new java.util.LinkedHashMap<>();
+        rel.put("id", "rel_" + io.datasense.repo.Ids.newId());
+        rel.put("from_table", l);
+        rel.put("from_fields", fields);
+        rel.put("to_table", r);
+        rel.put("to_fields", fields);
+        rel.put("active", true);
+        rel.put("origin", "manual");
+        rel.put("assoc_id", a.get("id"));
+        rel.put("created_at", io.datasense.repo.Ids.now());
+        rels.add(rel);
+        doc.put("relations", rels);
+        dataModels.save(appId, doc);
+    }
+
+    /** Al quitar la asociación se quita también la relación del modelo que creó. */
+    @SuppressWarnings("unchecked")
+    private void unlinkInModel(String appId, String assocId) {
+        Map<String, Object> doc = dataModels.doc(appId);
+        if (doc.get("relations") instanceof List<?> x && ((List<Object>) x).removeIf(o -> o instanceof Map<?, ?> m && assocId.equals(String.valueOf(m.get("assoc_id")))))
+            dataModels.save(appId, doc);
     }
 
     private void appsExist(String appId) {

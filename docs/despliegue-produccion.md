@@ -1,6 +1,6 @@
 # Despliegue en producción (AWS EC2)
 
-PROTHEO corre en una máquina Ubuntu 24.04 de AWS con Docker. Los mismos tres contenedores del entorno local:
+ZENTRA corre en una máquina Ubuntu 24.04 de AWS con Docker. Los mismos tres contenedores del entorno local:
 `protheo-postgres`, `protheo-db-migrate` (migraciones, corre y termina) y `protheo` (aplicación en el puerto 80).
 
 | Dato | Valor |
@@ -69,7 +69,7 @@ ls -lh /var/backups/protheo                      # respaldos
 ```
 
 Los contenedores tienen `restart: unless-stopped` y Docker arranca con la máquina: tras un reinicio de la
-instancia PROTHEO vuelve solo.
+instancia ZENTRA vuelve solo.
 
 ## Restaurar un respaldo
 
@@ -100,7 +100,7 @@ respaldo, sus carpetas quedan sin registro en la base y se pueden borrar a mano.
 ## Configuración de `.env` en producción
 
 - `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`: generadas al instalar. No cambiarlas después: quedan fijas en el volumen.
-- `PROTHEO_PORT=80`.
+- `ZENTRA_PORT=80`.
 - `DATASENSE_ADMIN_EMAIL` / `DATASENSE_ADMIN_PASSWORD`: administrador inicial. Con ellas **no** se crean las
   cuentas de demostración (`admin123`, `editor123`, `viewer123`). Solo se usan cuando la base no tiene usuarios.
 - `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, `DATASENSE_AI_REGION`: IA (Bedrock). Lo recomendable es
@@ -129,12 +129,12 @@ real es la memoria: para ~1.000.000 de filas por extracción hace falta una inst
 
 ### Disco y big data
 
-Una carga big data **no usa memoria por cada fila, usa disco**: Athena exporta la tabla a segmentos Parquet y PROTHEO los guarda
+Una carga big data **no usa memoria por cada fila, usa disco**: Athena exporta la tabla a segmentos Parquet y ZENTRA los guarda
 en el disco del servidor, en `/opt/protheo/backend-springboot/data/tables/<appId>/<tableId>.big/segmento-NNNNN.parquet`
 (más una muestra de 20.000 filas en CSV). Con el disco de 19 GB hay poco margen:
 
 - Antes de cargar una tabla grande, mira el espacio libre: `df -h /` y `du -sh /opt/protheo/backend-springboot/data`.
-- PROTHEO se niega a empezar una carga si quedan menos de **2 GB libres**, pero eso no garantiza que la tabla entera quepa:
+- ZENTRA se niega a empezar una carga si quedan menos de **2 GB libres**, pero eso no garantiza que la tabla entera quepa:
   el tamaño final es el del Parquet comprimido de la tabla y depende de los datos. Consulta en Athena el tamaño de la tabla
   (o carga antes una consulta acotada y mide su carpeta `.big`) antes de pedir la tabla completa.
 - Mientras corre, la carga ocupa además una carpeta temporal `_carga-<id>.big` y DuckDB puede desbordar a `tables/_duckdb_tmp`.

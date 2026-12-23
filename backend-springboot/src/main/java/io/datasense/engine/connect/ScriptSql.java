@@ -73,7 +73,7 @@ public final class ScriptSql {
     private static final Pattern DROP_LINE = Pattern.compile("(?i)^DROP\\s+TABLES?\\s+(.+?);?\\s*$");
 
     /**
-     * Qlik → SQL. {@code connExists}: dice si una conexión con ese nombre existe en PROTHEO (null = no se comprueba); si no
+     * Qlik → SQL. {@code connExists}: dice si una conexión con ese nombre existe en ZENTRA (null = no se comprueba); si no
      * existe, el {@code USE CONNECTION} queda con un comentario {@code -- REVISAR:}. Lo que no tiene equivalente (variables
      * LET, DROP TABLE, RESIDENT, tablas derivadas) se convierte lo más fiel posible y se marca con {@code -- REVISAR:}.
      */
@@ -124,7 +124,7 @@ public final class ScriptSql {
             if (lc.matches()) {
                 String q = lc.group(1), nm = q.substring(1, q.length() - 1).replace("''", "'");
                 if (connExists != null && !connExists.test(nm))
-                    out.append("-- REVISAR: la conexión «").append(nm).append("» no existe en PROTHEO con ese nombre; créala en Conexiones o cambia el nombre aquí.\n");
+                    out.append("-- REVISAR: la conexión «").append(nm).append("» no existe en ZENTRA con ese nombre; créala en Conexiones o cambia el nombre aquí.\n");
                 out.append("USE CONNECTION ").append(q).append(";\n");
                 continue;
             }
@@ -420,7 +420,7 @@ public final class ScriptSql {
     }
 
     /**
-     * Mensaje claro cuando el script no se puede interpretar: la primera sentencia que no es SQL de PROTHEO, con su pestaña y
+     * Mensaje claro cuando el script no se puede interpretar: la primera sentencia que no es SQL de ZENTRA, con su pestaña y
      * su línea; null si el script se interpreta entero. Un script que no está en SQL no se valida aquí.
      */
     public static String interpretError(String script) {

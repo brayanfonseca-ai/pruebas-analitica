@@ -1,6 +1,6 @@
 # 25 · Extensiones (Gráficas personalizadas)
 
-PROTHEO admite **extensiones de visualización de Qlik Sense**: un `.zip` con un manifiesto `.qext` y un módulo
+ZENTRA admite **extensiones de visualización de Qlik Sense**: un `.zip` con un manifiesto `.qext` y un módulo
 JavaScript AMD del mismo nombre (más css, imágenes o fuentes). Un administrador las instala y cualquier diseñador
 de hojas las usa como un gráfico más.
 

@@ -1,7 +1,7 @@
 {
   "name": "protheo-gateway",
   "version": "1.0.0",
-  "description": "Gateway de datos de PROTHEO: agente que se instala en la red del cliente, se conecta de forma saliente a PROTHEO y ejecuta consultas de solo lectura en su SQL Server.",
+  "description": "Gateway de datos de ZENTRA: agente que se instala en la red del cliente, se conecta de forma saliente a ZENTRA y ejecuta consultas de solo lectura en su SQL Server.",
   "private": true,
   "main": "src/agent.js",
   "scripts": {

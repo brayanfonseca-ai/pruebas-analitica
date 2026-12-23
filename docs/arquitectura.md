@@ -2,7 +2,7 @@
 
 ## Visión general
 
-PROTHEO es una aplicación **cliente-servidor monolítica local**:
+ZENTRA es una aplicación **cliente-servidor monolítica local**:
 
 - **Backend**: Spring Boot (Java 21). Expone una API REST bajo `/api/v1/**`, sirve el frontend estático y es la **única fuente de verdad** de los datos (apps, tablas, hojas, modelo, conexiones, modelo lógico). Persiste los metadatos en **PostgreSQL** (base `protheo`) y materializa las tablas como **CSV** en `backend-springboot/data/tables/<appId>/<tableId>.csv`.
 - **Base de datos**: PostgreSQL 16. El esquema (46 tablas) lo define y versiona **Prisma** en `database/prisma/schema.prisma`; `prisma migrate deploy` lo aplica. El backend entra con un usuario de solo filas (`protheo_app`) y no crea tablas. Ver [`base-de-datos.md`](./base-de-datos.md).
@@ -111,7 +111,7 @@ Módulo ES cargado en todas las páginas con barra superior.
 ### Identidad visual y temas (`frontend/css/theme.css` + `frontend/js/theme.js`)
 
 `theme.css` se carga **después** del resto de hojas en todas las páginas y define la
-identidad «Neon Grid» de PROTHEO: marco oscuro (barra superior + menú lateral) con una
+identidad «Neon Grid» de ZENTRA: marco oscuro (barra superior + menú lateral) con una
 línea de neón animada, fondo con rejilla y aurora que deriva lentamente, tarjetas con
 miniaturas generativas (rejilla + mini-gráfico), borde en degradado y brillo que sigue al
 cursor, botones principales con degradado animado y KPIs con texto en degradado. Solo

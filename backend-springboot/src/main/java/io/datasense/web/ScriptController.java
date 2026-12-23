@@ -705,7 +705,7 @@ public class ScriptController {
     /**
      * ¿La sentencia (con {@code USE CONNECTION} activo) se ejecuta en la conexión? Sí si su origen es una consulta entre
      * paréntesis, o si las tablas que lee no son del modelo ni se crean antes en el script (entonces son tablas remotas).
-     * Leer un archivo ({@code read_file}) o una tabla del modelo se resuelve en PROTHEO, como siempre.
+     * Leer un archivo ({@code read_file}) o una tabla del modelo se resuelve en ZENTRA, como siempre.
      */
     private boolean remoteStatement(String appId, io.datasense.engine.connect.ScriptSql.Stmt st, Map<String, Object> ex, java.util.Set<String> seen) {
         String self = st.name().strip().toLowerCase(java.util.Locale.ROOT);

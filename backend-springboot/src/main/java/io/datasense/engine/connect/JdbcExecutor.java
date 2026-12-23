@@ -25,7 +25,7 @@ import java.util.Properties;
  *
  * <p><b>SQL Server</b>: acepta {@code SERVIDOR\INSTANCIA} y {@code servidor,puerto} en el host, cifrado configurable,
  * autenticación SQL o de Windows (NTLM) y traduce los fallos habituales a mensajes en español. Si la conexión trae
- * {@code gatewayId}, NINGUNA operación sale de PROTHEO hacia la base de datos: se delega en el gateway de datos
+ * {@code gatewayId}, NINGUNA operación sale de ZENTRA hacia la base de datos: se delega en el gateway de datos
  * instalado en la red del cliente ({@link GatewayService}).</p>
  */
 public class JdbcExecutor implements ConnectionExecutor {
@@ -104,7 +104,7 @@ public class JdbcExecutor implements ConnectionExecutor {
                 u.append(";databaseName=").append(prop(database));
                 u.append(";encrypt=").append(flag(config.get("encrypt"), true));
                 u.append(";trustServerCertificate=").append(flag(config.get("trustServerCertificate"), true));
-                u.append(";loginTimeout=8;applicationName=PROTHEO");
+                u.append(";loginTimeout=8;applicationName=ZENTRA");
                 if ("windows".equals(AwsSupport.str(config.get("authType")))) {
                     // Autenticación de Windows sin librerías nativas (NTLM en Java): requiere dominio, usuario y contraseña.
                     u.append(";integratedSecurity=true;authenticationScheme=NTLM");
@@ -160,15 +160,15 @@ public class JdbcExecutor implements ConnectionExecutor {
                     + "Si el servidor solo admite autenticación de Windows, elige «Autenticación de Windows».";
         } else if (low.contains("unknownhostexception") || low.contains("no such host") || low.contains("name or service not known")
                 || low.contains("could not be resolved")) {
-            why = "El nombre «" + t.host() + "» no se resuelve desde el servidor de PROTHEO. Si SQL Server está en la red interna del cliente, "
-                    + "PROTHEO no lo ve: instala un gateway de datos y elige «Conectar vía gateway».";
+            why = "El nombre «" + t.host() + "» no se resuelve desde el servidor de ZENTRA. Si SQL Server está en la red interna del cliente, "
+                    + "ZENTRA no lo ve: instala un gateway de datos y elige «Conectar vía gateway».";
         } else if (low.contains("named instance") || low.contains("sql server browser") || (!t.instance().isBlank() && low.contains("instance"))) {
             // Va antes que los fallos de red: el driver informa la instancia no encontrada como «Receive timed out» del UDP 1434.
             why = "No se encontró la instancia «" + t.instance() + "» en " + t.host() + ". El servicio SQL Server Browser (UDP 1434) no responde: "
                     + "escribe el puerto fijo de la instancia (SERVIDOR,PUERTO o el campo Puerto) o revisa el nombre de la instancia.";
         } else if (low.contains("connection refused") || low.contains("timed out") || low.contains("connect timed out")
                 || low.contains("no route to host") || low.contains("network is unreachable")) {
-            why = "No se pudo abrir la conexión con " + where + " desde el servidor de PROTHEO (puerto cerrado, firewall o servidor apagado). "
+            why = "No se pudo abrir la conexión con " + where + " desde el servidor de ZENTRA (puerto cerrado, firewall o servidor apagado). "
                     + "Si SQL Server está en la red interna del cliente, instala un gateway de datos y elige «Conectar vía gateway».";
         } else if (low.contains("pkix") || low.contains("certificate") || low.contains("trust anchor")) {
             why = "El certificado TLS del servidor no es de confianza. Activa «Confiar en el certificado del servidor» o instala un certificado válido.";

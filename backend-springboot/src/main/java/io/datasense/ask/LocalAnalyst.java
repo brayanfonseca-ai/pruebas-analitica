@@ -13,7 +13,7 @@ import java.util.*;
 
 /**
  * Motor local de respuestas: contesta sin el modelo generativo (Bedrock) cuando este no está disponible
- * (faltan tokens, vencieron, no hay red…). Usa el intérprete de preguntas de PROTHEO ({@link AskService}) sobre los
+ * (faltan tokens, vencieron, no hay red…). Usa el intérprete de preguntas de ZENTRA ({@link AskService}) sobre los
  * datos de la app y la descripción de las cápsulas, así que las cifras son exactas aunque la redacción sea más simple.
  * Lo usan el analista de las hojas ({@code /ai/analizar}) y los agentes.
  */
@@ -48,7 +48,7 @@ public class LocalAnalyst {
         try {
             Map<String, Object> r = ask.ask(appId, question);
             if (Boolean.TRUE.equals(r.get("ok"))) {
-                s.append("\nCifra calculada por PROTHEO para la pregunta: ").append(r.get("answer"));
+                s.append("\nCifra calculada por ZENTRA para la pregunta: ").append(r.get("answer"));
                 String table = table(r.get("result"));
                 if (!table.isEmpty()) s.append('\n').append(table);
             }
@@ -58,7 +58,7 @@ public class LocalAnalyst {
 
     /** Nota corta que acompaña cada respuesta del motor local. */
     public static String note(String reason) {
-        return "— Respondo con el motor local de PROTHEO (cifras exactas, redacción simple) porque "
+        return "— Respondo con el motor local de ZENTRA (cifras exactas, redacción simple) porque "
                 + shortReason(reason) + ". Cuando el administrador configure los tokens, responderá la IA completa.";
     }
 

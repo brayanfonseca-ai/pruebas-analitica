@@ -1,9 +1,9 @@
 # 20 · Identidad visual propia (fase 1: marco y nombres)
 
-PROTHEO deja de imitar la interfaz de Qlik sin perder ninguna función. La fase 1 cambia lo que se ve en todas las pantallas: el marco (barra superior y menú) y los nombres.
+ZENTRA deja de imitar la interfaz de Qlik sin perder ninguna función. La fase 1 cambia lo que se ve en todas las pantallas: el marco (barra superior y menú) y los nombres.
 
 ## Marco común
-- **Lanzador de 9 puntos en el hub.** El logo **PROTHEO** va centrado y lleva a Inicio en todas las páginas (`js/topbar.js`); el botón de 9 puntos junto al avatar abre todas las secciones y reemplaza el menú lateral del hub (ver [00](./00-login-hub.md)). Se quitó el subtítulo junto al logo («Analítica», «Aplicación», «Catálogo»).
+- **Lanzador de 9 puntos en el hub.** El logo **ZENTRA** va centrado y lleva a Inicio en todas las páginas (`js/topbar.js`); el botón de 9 puntos junto al avatar abre todas las secciones y reemplaza el menú lateral del hub (ver [00](./00-login-hub.md)). Se quitó el subtítulo junto al logo («Analítica», «Aplicación», «Catálogo»).
 - **Menú lateral dentro de la app.** El selector desplegable de vistas (Analizar / Narrar / Preparar…) se sustituyó por un menú lateral agrupado, igual al del hub: se pliega con **☰**, plegado muestra solo iconos con su nombre al pasar el cursor, y la elección se recuerda (`ds.side`). Arriba, **‹ Aplicaciones** vuelve a la lista.
 - **Miga de la barra:** nombre de la app · espacio donde está (Personal, o el nombre de su espacio; la etapa Desarrollo / Producción se deriva de él) › sección actual. Desde la miga se abre **Mover a espacio…** y **Publicar…** ([24](./24-espacios-y-publicacion.md)).
 - Cambiar de sección rápido ya no deja un error «Cannot set properties of null»: solo se pinta la última sección pedida (`app.js`, `viewSeq`).
@@ -36,7 +36,7 @@ Las rutas y atajos no cambian (`#hoja`, `#editor`, `#datos`, `#modelo`, `#logico
 - **Mapa de relaciones:** los iconos de clave tienen su tamaño real (antes `hub.css` los estiraba) y cada relación se rotula con los campos que comparte, en lugar de «association».
 
 ## Archivos
-`pages/app.html`, `js/app.js`, `js/topbar.js`, `js/hub-nav.js`, `pages/inicio.html`, `pages/catalogo.html`, `js/app-editor.js`, `js/app-datos.js`, `js/app-modelo.js`, `js/app-logico.js`, `js/app-menu.js`, `js/app-hoja.js`, `help/ayuda.json`, `css/theme.css` (sección «Identidad PROTHEO»).
+`pages/app.html`, `js/app.js`, `js/topbar.js`, `js/hub-nav.js`, `pages/inicio.html`, `pages/catalogo.html`, `js/app-editor.js`, `js/app-datos.js`, `js/app-modelo.js`, `js/app-logico.js`, `js/app-menu.js`, `js/app-hoja.js`, `help/ayuda.json`, `css/theme.css` (sección «Identidad ZENTRA»).
 
 ## Fase 2: pantallas por dentro
 ### Carga de datos
@@ -80,14 +80,14 @@ Archivos de la fase 2: `js/app-editor.js`, `js/app-hoja.js`, `js/app-modelo.js`,
 - **Botón del asistente.** Botón pequeño con icono de conversación abajo a la izquierda (sobre la barra lateral), del color de la superficie y sin animaciones; el nombre «Asistente» aparece al pasar el cursor. El chat se abre encima del botón.
 - **Desplegable de filtros activos.** En la barra «Filtros», un clic en la píldora de un campo (p. ej. `region: Bogotá`) abre la lista de valores de ese campo con su estado (verde seleccionado, blanco posible, gris excluido), buscador y «Quitar». Cada clic añade o quita un valor sin cerrar la lista; se cierra con Esc o al hacer clic fuera (`openSelPopover` en `js/app-hoja.js`, estilos `.ho-selpop` en `css/hoja.css`).
 - **Eje de categorías.** Las etiquetas no se giran; Chart.js salta las que no caben (`autoSkip`). El eje de valores muestra como mucho 6 marcas. En líneas y combinados el tooltip agrupa todas las series del mismo punto.
-- **Aspecto en modo diseño** (Aspecto → Presentación / Colores y leyenda): «Paleta» (PROTHEO, Cálida, Fría, Pastel, Sobria; `PALETTES` en `js/chart-types.js`) para varias series y «Colorear por dimensión»; «Tamaño de letra» (pequeña, normal, grande) para ejes, leyenda y etiquetas; «Espaciado y relleno» (márgenes internos del gráfico); «Barra de desplazamiento» (el gráfico se ensancha a 56 px por categoría, 26 px en horizontal, y se desplaza).
+- **Aspecto en modo diseño** (Aspecto → Presentación / Colores y leyenda): «Paleta» (ZENTRA, Cálida, Fría, Pastel, Sobria; `PALETTES` en `js/chart-types.js`) para varias series y «Colorear por dimensión»; «Tamaño de letra» (pequeña, normal, grande) para ejes, leyenda y etiquetas; «Espaciado y relleno» (márgenes internos del gráfico); «Barra de desplazamiento» (el gráfico se ensancha a 56 px por categoría, 26 px en horizontal, y se desplaza).
 - **Selector de datos (Seleccionar datos → Transformar).** Se reorganizó en tarjetas plegables (Columnas · Columnas calculadas · Filas), una abierta a la vez; los pasos aplicados son una tira de chips arriba en lugar de una columna lateral. Se retiró el texto «igual que un LOAD de Qlik» (`js/data-selector.js` `drawTransform`, `css/editor.css` `.ed-ds-card`, `.ed-ds-tf-steps`).
 
-## Fase 5: nuevo nombre, PROTHEO
-- El producto se llama **PROTHEO** (antes DataSense) en todas las pantallas, títulos de pestaña, ayuda, PDFs, textos de la IA, automatizaciones (remitente, `User-Agent` de webhooks, `source` del payload) y descripciones del MCP.
-- **Logo nuevo**: un hexágono de datos con tres barras crecientes y una línea de tendencia con nodos; el último nodo late suavemente (se desactiva con «reducir movimiento»). Es el mismo dibujo en el favicon (`frontend/favicon.svg`, con fondo oscuro) y en la barra superior de cada página (SVG en línea, clase `q-logo-mark`), y más grande en el inicio de sesión. Estilos: `css/theme.css`, sección «Marca PROTHEO».
+## Fase 5: nuevo nombre, ZENTRA
+- El producto se llama **ZENTRA** (antes DataSense) en todas las pantallas, títulos de pestaña, ayuda, PDFs, textos de la IA, automatizaciones (remitente, `User-Agent` de webhooks, `source` del payload) y descripciones del MCP.
+- **Logo nuevo**: un hexágono de datos con tres barras crecientes y una línea de tendencia con nodos; el último nodo late suavemente (se desactiva con «reducir movimiento»). Es el mismo dibujo en el favicon (`frontend/favicon.svg`, con fondo oscuro) y en la barra superior de cada página (SVG en línea, clase `q-logo-mark`), y más grande en el inicio de sesión. Estilos: `css/theme.css`, sección «Marca ZENTRA».
 - **No cambian** (para no romper datos ni integraciones): el paquete Java `io.datasense`, la clase `DataSenseApplication`, las variables de entorno `DATASENSE_*`, el id `datasense` del servidor MCP en `mcp.json`, las claves `ds.*` del navegador y el valor interno `datasense` de la paleta.
-- **Embedding**: el SDK expone `PROTHEO.embed(...)`; `DataSense.embed(...)` sigue funcionando como alias para los tableros ya incrustados.
+- **Embedding**: el SDK expone `ZENTRA.embed(...)`; `DataSense.embed(...)` sigue funcionando como alias para los tableros ya incrustados.
 
 ## Modo oscuro: gráficos e indicadores legibles
 - **Etiquetas de valor** de barras y líneas: el color se lee del tema en cada pintado (`#e2e8f0` en oscuro, `#334155` en claro) y llevan un halo del color del fondo para leerse sobre líneas y rejilla. Al cambiar de tema se repintan solas (`js/hoja-render.js`, `valueLabelsPlugin`).

@@ -138,7 +138,7 @@ public class PrepareController {
      */
     private boolean scriptMode(String appId, Map<String, Object> t) {
         String id = String.valueOf(t.get("id")), name = String.valueOf(t.get("name"));
-        // Big data y consulta directa: su consulta va entera al origen y no se transforma en PROTHEO.
+        // Big data y consulta directa: su consulta va entera al origen y no se transforma en ZENTRA.
         if (bigTables.isBig(appId, id) || directTables.isDirect(appId, id)) return false;
         try {
             String text = scriptText(appId);

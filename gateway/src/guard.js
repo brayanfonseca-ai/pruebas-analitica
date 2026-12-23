@@ -1,6 +1,6 @@
 'use strict';
 // El gateway solo ejecuta CONSULTAS DE LECTURA. Es una defensa adicional: el usuario de SQL Server que se configure
-// en PROTHEO debería tener, además, solo permiso de lectura (db_datareader).
+// en ZENTRA debería tener, además, solo permiso de lectura (db_datareader).
 
 const FORBIDDEN = [
   'insert', 'update', 'delete', 'merge', 'drop', 'alter', 'create', 'truncate', 'exec', 'execute', 'grant', 'revoke',

@@ -1,7 +1,7 @@
 # 14. Modelos de Machine Learning
 
 **Machine Learning (ML)** es dejar que el computador **aprenda patrones de tus datos**: agrupar clientes parecidos, predecir cuánto
-se venderá o detectar datos raros. En PROTHEO se hace con **experimentos**, sin escribir código.
+se venderá o detectar datos raros. En ZENTRA se hace con **experimentos**, sin escribir código.
 
 Abre **Experimentos de ML** desde el botón de 9 puntos (o **Crear → Experimento de ML**). Necesitas el permiso correspondiente; si
 no ves la sección, tu cuenta no lo tiene.
@@ -24,7 +24,7 @@ comparar. Tiene tres pestañas:
 | **Predecir un número** (ventas, precio) | Regresión | Lineal, Ridge, Lasso, Polinómica, Árbol, Bosque aleatorio, Gradient Boosting, KNN |
 | **Predecir una categoría** (¿se irá el cliente? sí/no) | Clasificación | Logística, Naive Bayes, Árbol, Bosque aleatorio, Gradient Boosting, KNN |
 | Proyectar una serie en el tiempo | Series | Pronóstico |
-| Que PROTHEO pruebe varios y elija el mejor | AutoML | AutoML de regresión o de clasificación |
+| Que ZENTRA pruebe varios y elija el mejor | AutoML | AutoML de regresión o de clasificación |
 
 Si dudas, empieza con **AutoML**.
 

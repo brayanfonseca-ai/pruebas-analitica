@@ -1,6 +1,6 @@
 # 2. Espacios y roles: qué puede hacer cada persona
 
-En PROTHEO **quién ve y quién edita una aplicación depende del espacio donde está**. Es el mismo modelo de Qlik Cloud.
+En ZENTRA **quién ve y quién edita una aplicación depende del espacio donde está**. Es el mismo modelo de Qlik Cloud.
 
 ## Los tres lugares donde puede estar una app
 

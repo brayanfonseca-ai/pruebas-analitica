@@ -1,4 +1,4 @@
-// agentes.js — Estudio de agentes de PROTHEO.
+// agentes.js — Estudio de agentes de ZENTRA.
 //
 //  · Galería: qué es un agente y para qué sirve, plantillas y «Tus agentes».
 //  · Estudio por nodos (como n8n): el agente al centro, conectado a sus canales de entrada, a lo que produce y a sus
@@ -60,10 +60,10 @@ function galleryView() {
   main.innerHTML = `
     <section class="ag-hero">
       <div class="ag-hero-txt">
-        <span class="ag-kicker">Agentes de IA · motor PROTHEO</span>
+        <span class="ag-kicker">Agentes de IA · motor ZENTRA</span>
         <h1>Agentes que <em>trabajan con tus datos</em></h1>
         <p>Un agente es un <b>especialista</b> al que le das un rol, una aplicación y unas herramientas. Cuando le preguntas, <b>decide qué consultar</b>,
-          usa las cifras reales de PROTHEO y te responde citando de dónde sale cada número. No inventa: si no lo puede comprobar, te lo dice.</p>
+          usa las cifras reales de ZENTRA y te responde citando de dónde sale cada número. No inventa: si no lo puede comprobar, te lo dice.</p>
         <div class="ag-hero-cta">${canBuild() ? `<button type="button" class="q-btn primary" id="agNew">＋ Crear agente</button>` : ""}
           <a class="q-btn" href="#porque" id="agWhy">¿Para qué sirve?</a></div>
       </div>
@@ -84,7 +84,7 @@ function galleryView() {
         <b>Base de conocimiento ${kbOn ? "activa" : "apagada"}</b>
         <p>${kbOn
           ? `Tiene <b>${st.kb.stats.docs}</b> documentos y <b>${st.kb.stats.entities}</b> entidades conectadas. Se alimenta con tus preguntas, informes, agentes y hojas.`
-          : "Es opcional y es tuya. Al activarla, PROTHEO guarda lo que preguntas, analizas e informas, lo conecta como una red neuronal y tus agentes lo usan como memoria. Nadie más la ve."}</p>
+          : "Es opcional y es tuya. Al activarla, ZENTRA guarda lo que preguntas, analizas e informas, lo conecta como una red neuronal y tus agentes lo usan como memoria. Nadie más la ve."}</p>
       </div>
       ${st.kb ? (kbOn ? `<a class="q-btn primary" href="conocimiento.html">Abrir conocimiento →</a>` : `<button type="button" class="q-btn primary" id="kbOn">Activar base de conocimiento</button>`) : ""}
     </section>
@@ -161,14 +161,14 @@ function nodes() {
   const pos = (id, x, y) => ({ x: L[id]?.x ?? x, y: L[id]?.y ?? y });
   const toolList = a.tools.map((t) => st.catalog.tools.find((x) => x.id === t)).filter(Boolean);
   const out = [
-    { id: "in:chat", kind: "in", icon: "💬", title: "Chat en PROTHEO", sub: "Pruébalo aquí al lado", ...pos("in:chat", 40, 210) },
+    { id: "in:chat", kind: "in", icon: "💬", title: "Chat en ZENTRA", sub: "Pruébalo aquí al lado", ...pos("in:chat", 40, 210) },
     { id: "in:flow", kind: "in", icon: "⚡", title: "Automatizaciones", sub: "Nodo «Agente de IA»", ...pos("in:flow", 40, 330) },
     { id: "in:mcp", kind: "in", icon: "⧉", title: "MCP", sub: "Tools agent_chat", ...pos("in:mcp", 40, 450) },
     { id: "agent", kind: "agent", ...pos("agent", 420, 300) },
     { id: "out:answer", kind: "out", icon: "✓", title: "Respuesta con fuentes", sub: "Cifra + de dónde sale", ...pos("out:answer", 900, 210) },
     { id: "out:trace", kind: "out", icon: "⌁", title: "Traza de herramientas", sub: "Qué consultó y cuánto tardó", ...pos("out:trace", 900, 330) },
     { id: "out:kb", kind: "out", icon: "✺", title: "Conocimiento", sub: st.kb?.enabled ? "Se guarda la conversación" : "Apagado", ...pos("out:kb", 900, 450), off: !st.kb?.enabled },
-    { id: "p:brain", kind: "part", icon: "⬡", title: "Cerebro", sub: "Motor PROTHEO", ...pos("p:brain", 170, 590) },
+    { id: "p:brain", kind: "part", icon: "⬡", title: "Cerebro", sub: "Motor ZENTRA", ...pos("p:brain", 170, 590) },
     { id: "p:app", kind: "part", icon: "▦", title: "Datos", sub: a.app_name || "Sin aplicación", ...pos("p:app", 360, 600), off: !a.app_id },
     { id: "p:memory", kind: "part", icon: "↺", title: "Memoria", sub: a.memory ? `Últimos ${a.memory} turnos` : "Sin memoria", ...pos("p:memory", 550, 610), off: !a.memory },
     { id: "p:kb", kind: "part", icon: "✺", title: "Conocimiento", sub: a.knowledge ? (st.kb?.enabled ? "Usa tu base" : "Tu base está apagada") : "No lo usa", ...pos("p:kb", 740, 600), off: !a.knowledge || !st.kb?.enabled },

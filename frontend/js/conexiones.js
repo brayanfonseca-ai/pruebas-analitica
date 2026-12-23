@@ -5,7 +5,7 @@
 //
 //  · Mis conexiones: propias y compartidas conmigo; probar, editar, compartir y eliminar.
 //  · Catálogo: conectores agrupados por proveedor (AWS, Microsoft, Google, bases de datos, APIs, IA y MCP).
-//  · Conectar un agente: configuración para que un agente de IA use PROTHEO por MCP.
+//  · Conectar un agente: configuración para que un agente de IA use ZENTRA por MCP.
 
 import { renderNav, wireAppsButton, renderProfileMenu, svg } from "./hub-nav.js";
 import { authService } from "./auth-service.js";
@@ -174,7 +174,7 @@ function gatewaysView() {
       <span style="flex:1"></span>
       <button type="button" class="q-btn primary" id="gwNew">+ Nuevo gateway</button></div>`;
   const how = `<p class="cfg-hint cn-cat-hint">Un <strong>gateway</strong> es un agente que instalas en un equipo de la red de tu cliente que ya llega al servidor de base de datos.
-    Se conecta <strong>hacia PROTHEO</strong> (HTTPS saliente), así que no hay que abrir puertos ni crear VPN. PROTHEO le envía las consultas y él devuelve los datos.
+    Se conecta <strong>hacia ZENTRA</strong> (HTTPS saliente), así que no hay que abrir puertos ni crear VPN. ZENTRA le envía las consultas y él devuelve los datos.
     Después, al crear una conexión de <em>Microsoft SQL Server</em>, elige «Conectar vía gateway».</p>`;
   if (!st.gws.length) {
     return how + bar + `<div class="cfg-card cn-empty">
@@ -194,7 +194,7 @@ function tokenModal(name, token, regenerated) {
     body: `<p class="cn-status err" style="margin-top:0">Copia el token ahora: <strong>no se vuelve a mostrar</strong>. Si lo pierdes, genera uno nuevo.</p>
       <div class="cn-code"><button type="button" class="cn-code-copy" data-copy="tok">${svg("copy")} Copiar</button><pre><code id="gwTok">${esc(token)}</code></pre></div>
       <ol class="cn-steps">
-        <li>En un equipo del cliente con acceso al SQL Server, instala <strong>Node.js 18 o superior</strong> y copia la carpeta <code>gateway/</code> de PROTHEO.</li>
+        <li>En un equipo del cliente con acceso al SQL Server, instala <strong>Node.js 18 o superior</strong> y copia la carpeta <code>gateway/</code> de ZENTRA.</li>
         <li>Abre PowerShell <strong>como administrador</strong> dentro de esa carpeta y ejecuta:</li>
       </ol>
       <div class="cn-code cn-code-wrap"><button type="button" class="cn-code-copy" data-copy="cmd">${svg("copy")} Copiar</button><pre><code id="gwCmd">${esc(cmd)}</code></pre></div>
@@ -267,7 +267,7 @@ async function gatewayAction(g, act, btn) {
     return;
   }
   if (act === "revoke") {
-    const ok = await confirmBox({ title: "Revocar gateway", message: `<strong>${esc(g.name)}</strong> dejará de poder conectarse a PROTHEO de inmediato. Las conexiones que lo usan fallarán hasta que generes un token nuevo o elijas otro gateway.`, okLabel: "Revocar", danger: true });
+    const ok = await confirmBox({ title: "Revocar gateway", message: `<strong>${esc(g.name)}</strong> dejará de poder conectarse a ZENTRA de inmediato. Las conexiones que lo usan fallarán hasta que generes un token nuevo o elijas otro gateway.`, okLabel: "Revocar", danger: true });
     if (!ok) return;
     try { await api.revokeGateway(g.id); toast("Gateway revocado."); await loadGateways(); render(); } catch (e) { toast(e.message, "err"); }
     return;
@@ -308,8 +308,8 @@ function agenteView() {
   }, null, 2);
   return `
     <div class="cfg-card cfg-pad cn-agent">
-      <h3>${svg("assist")} Usa PROTHEO desde un agente de IA</h3>
-      <p>PROTHEO incluye un servidor <strong>MCP</strong> (Model Context Protocol) con todas las acciones de la plataforma: crear aplicaciones, cargar datos,
+      <h3>${svg("assist")} Usa ZENTRA desde un agente de IA</h3>
+      <p>ZENTRA incluye un servidor <strong>MCP</strong> (Model Context Protocol) con todas las acciones de la plataforma: crear aplicaciones, cargar datos,
         consultar, crear hojas, compartir conexiones, escribir notas para el agente y más. Cualquier agente compatible (Kiro, Claude, etc.) puede usarlo.</p>
       <ol class="cn-steps">
         <li>Compila el servidor una vez: <code>npm install &amp;&amp; npm run build</code> dentro de <code>mcp-server/</code>.</li>
@@ -321,7 +321,7 @@ function agenteView() {
         Para que un agente entienda tus datos, documenta las columnas en <a href="notas.html">Notas para agente</a>.</p>
     </div>
     <div class="cfg-card cfg-pad cn-agent">
-      <h3>${svg("plug")} Que PROTHEO use un servidor MCP externo</h3>
+      <h3>${svg("plug")} Que ZENTRA use un servidor MCP externo</h3>
       <p>También puedes registrar servidores MCP de otros (stdio o HTTP/SSE) como conexión para tenerlos guardados junto a tus demás conectores.</p>
       <div class="cn-tiles">${["mcp-stdio", "mcp-http"].map(connectorById).map((c) => `
         <button type="button" class="cn-pick" data-new="${c.id}">${connectorTile(c.id)}<span class="cn-pick-t"><b>${esc(c.name)}</b><i class="cn-badge soon">Vista previa</i></span></button>`).join("")}</div>

@@ -138,7 +138,7 @@ archivo que otra. Duplicar un bloque con otro nombre (y, por ejemplo, un `CASE W
   nombre entre las propias y las compartidas con quien ejecuta (`ScriptController.buildRemote`). Va a la conexión si el `FROM`
   es una consulta entre paréntesis (`FROM ( SELECT … ) AS origen`, el bloque que escribe el asistente) o una tabla que no es del
   modelo ni se crea antes en el script (`FROM dbo.clientes`). Con `FROM ( … ) AS origen` la consulta interna va al conector y el
-  SELECT exterior (renombres, `CASE WHEN`, `WHERE`) se aplica en PROTHEO; con `FROM` una tabla remota o con `JOIN`, `GROUP BY`…
+  SELECT exterior (renombres, `CASE WHEN`, `WHERE`) se aplica en ZENTRA; con `FROM` una tabla remota o con `JOIN`, `GROUP BY`…
   el SELECT completo va tal cual al conector (en el dialecto de ese origen).
   La tabla nueva se crea con su origen (`table_sources`, parámetros con `from_script: true`) y en cada carga se vuelve a traer
   desde su sentencia: editar la consulta interna o el SELECT exterior cambia la tabla. Las tablas registradas desde Conexiones

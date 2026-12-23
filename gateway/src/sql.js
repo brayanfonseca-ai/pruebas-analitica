@@ -50,7 +50,7 @@ function poolConfig(conn, cfg, requestTimeoutSeconds) {
     options: {
       encrypt: flag(conn.encrypt, true),
       trustServerCertificate: flag(conn.trustServerCertificate, true),
-      appName: 'PROTHEO Gateway',
+      appName: 'ZENTRA Gateway',
       enableArithAbort: true,
     },
   };
@@ -150,7 +150,7 @@ async function browse(conn, cfg) {
 
 const pad = (n, l = 2) => String(n).padStart(l, '0');
 
-/** Valor → texto igual que el JDBC de PROTHEO (null se conserva). */
+/** Valor → texto igual que el JDBC de ZENTRA (null se conserva). */
 function format(v, decl) {
   if (v === null || v === undefined) return null;
   if (v instanceof Date) {
@@ -171,7 +171,7 @@ function format(v, decl) {
 
 /**
  * Ejecuta una consulta de solo lectura y entrega las filas por lotes mediante `send({type, ...})`.
- * `send` devuelve true si hay que detenerse (PROTHEO canceló el trabajo).
+ * `send` devuelve true si hay que detenerse (ZENTRA canceló el trabajo).
  */
 async function query(conn, cfg, job, send) {
   assertReadOnly(job.sql);
@@ -190,7 +190,7 @@ async function query(conn, cfg, job, send) {
     let truncated = false;
     let stop = false;
     let failure = null;      // error de SQL Server
-    let sendError = null;    // no se pudo entregar un lote a PROTHEO
+    let sendError = null;    // no se pudo entregar un lote a ZENTRA
     let chain = Promise.resolve();
     const abort = () => { try { req.cancel(); } catch { /* ya terminó */ } };
     // Los envíos se encadenan en orden; un fallo de envío cancela la consulta en el servidor.
@@ -214,7 +214,7 @@ async function query(conn, cfg, job, send) {
         if (total >= limit) truncated = true;
         if (batch.length >= cfg.batchRows || bytes >= 1500000 || truncated) {
           const rows = batch; batch = []; bytes = 0;
-          req.pause(); // contrapresión: no se lee más de SQL Server hasta que PROTHEO reciba el lote
+          req.pause(); // contrapresión: no se lee más de SQL Server hasta que ZENTRA reciba el lote
           enqueue(async () => {
             if (await send({ type: 'rows', rows })) stop = true;
             if (stop || truncated) abort(); else req.resume();

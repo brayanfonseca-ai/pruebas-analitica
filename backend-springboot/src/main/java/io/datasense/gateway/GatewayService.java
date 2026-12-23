@@ -20,8 +20,8 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Corazón del gateway de datos. El agente del cliente se conecta SIEMPRE hacia PROTHEO (HTTPS, sin abrir puertos en su
- * red) y pregunta por trabajo con long-polling ({@code POST /gateway-agent/poll}). Cuando PROTHEO necesita algo de la
+ * Corazón del gateway de datos. El agente del cliente se conecta SIEMPRE hacia ZENTRA (HTTPS, sin abrir puertos en su
+ * red) y pregunta por trabajo con long-polling ({@code POST /gateway-agent/poll}). Cuando ZENTRA necesita algo de la
  * base de datos del cliente (probar, explorar, previsualizar, cargar), deja un trabajo en la cola del gateway y espera
  * los resultados, que el agente devuelve por lotes ({@code POST /gateway-agent/jobs/{id}/chunk}).
  *
@@ -171,11 +171,11 @@ public class GatewayService {
         if (j == null || !j.gatewayId.equals(g.id()) || j.cancelled) return false;
         j.acked = true;
         if ("ack".equals(chunk.get("type"))) return true; // solo confirma la recepción; no es un resultado
-        // Contrapresión: si PROTHEO va más lento que el agente, el POST espera y el agente se detiene.
+        // Contrapresión: si ZENTRA va más lento que el agente, el POST espera y el agente se detiene.
         return j.results.offer(chunk, 30, TimeUnit.SECONDS) && !j.cancelled;
     }
 
-    /* ------------------------------------------------------------------ lado de PROTHEO */
+    /* ------------------------------------------------------------------ lado de ZENTRA */
 
     /** Trabajo abierto: lee lotes hasta {@code done}/{@code error}. Cierra siempre (libera el cupo del gateway). */
     public final class Stream implements AutoCloseable {
@@ -260,7 +260,7 @@ public class GatewayService {
     private String offlineMessage(Gateway g) {
         String last = g.lastSeenAt();
         return "El gateway «" + g.name() + "» está desconectado" + (last == null ? " (nunca se ha conectado)" : " (última señal: " + last + ")")
-                + ". Comprueba que el servicio del gateway esté en ejecución en el servidor del cliente y que pueda salir a internet por HTTPS hacia PROTHEO.";
+                + ". Comprueba que el servicio del gateway esté en ejecución en el servidor del cliente y que pueda salir a internet por HTTPS hacia ZENTRA.";
     }
 
     private Gateway requireGateway(String gatewayId) {

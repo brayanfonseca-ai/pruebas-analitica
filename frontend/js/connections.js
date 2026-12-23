@@ -34,14 +34,14 @@ const OAUTH = [ F("authType", "Autenticación", { type: "select", options: [["oa
 // Microsoft 365 (OneDrive / SharePoint) vía Microsoft Graph: aplicación registrada en Microsoft Entra ID.
 const M365_GUIDE = `<details class="cn-guide"><summary>Cómo registrar la aplicación en Azure (Microsoft Entra ID)</summary>
   <ol>
-    <li>Entra al <b>portal de Azure</b> → <b>Microsoft Entra ID</b> → <b>Registros de aplicaciones</b> → <b>Nuevo registro</b>. Ponle un nombre (por ejemplo «PROTHEO») y deja «Solo esta organización».</li>
+    <li>Entra al <b>portal de Azure</b> → <b>Microsoft Entra ID</b> → <b>Registros de aplicaciones</b> → <b>Nuevo registro</b>. Ponle un nombre (por ejemplo «ZENTRA») y deja «Solo esta organización».</li>
     <li>En la página <b>Información general</b> copia el <b>Id. de aplicación (cliente)</b> y el <b>Id. de directorio (inquilino)</b>.</li>
     <li><b>Certificados y secretos</b> → <b>Nuevo secreto de cliente</b> → copia el <b>Valor</b> (solo se muestra una vez; no uses el «Id. de secreto»).</li>
     <li><b>Permisos de API</b> → <b>Agregar un permiso</b> → <b>Microsoft Graph</b> → <b>Permisos de aplicación</b> → marca <b>Files.Read.All</b> y <b>Sites.Read.All</b> (con <b>Sites.Selected</b> limitas el acceso a sitios concretos).</li>
     <li>Pulsa <b>Conceder consentimiento de administrador</b> (necesita un administrador global). Sin este paso Microsoft responde 403.</li>
     <li>Rellena el formulario. «Probar conexión» comprueba el token, la unidad y la carpeta.</li>
   </ol>
-  <p>PROTHEO solo lee archivos (CSV, TSV, TXT y Excel). El secreto se guarda en el servidor y la interfaz nunca lo vuelve a mostrar (aparece enmascarado).</p></details>`;
+  <p>ZENTRA solo lee archivos (CSV, TSV, TXT y Excel). El secreto se guarda en el servidor y la interfaz nunca lo vuelve a mostrar (aparece enmascarado).</p></details>`;
 const M365_APP = [
   F("tenantId", "ID de directorio (Tenant ID)", { required: true, placeholder: "00000000-0000-0000-0000-000000000000", help: "También sirve el dominio, por ejemplo empresa.onmicrosoft.com." }),
   F("clientId", "ID de aplicación (Client ID)", { required: true, placeholder: "00000000-0000-0000-0000-000000000000" }),
@@ -303,7 +303,7 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
       // Las opciones se cargan al abrir el formulario (GET /gateways).
       return `<label class="ed-field cn-wide"><span>${esc(f.label)}</span>
         <select id="${id}" data-field="${f.name}" data-gateway="${esc(has && val ? val : "")}">
-          <option value="">Directo desde PROTHEO (el servidor debe ser visible desde PROTHEO)</option></select>
+          <option value="">Directo desde ZENTRA (el servidor debe ser visible desde ZENTRA)</option></select>
         <small class="cn-help" id="cnGwHelp">Cargando gateways…</small></label>`;
     }
     if (f.type === "checkbox") {
@@ -330,7 +330,7 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
       });
       sel.value = wanted && list.some((g) => g.id === wanted) ? wanted : "";
       help.textContent = list.length
-        ? "Con un gateway, PROTHEO no se conecta al servidor: lo hace el agente instalado en la red del cliente."
+        ? "Con un gateway, ZENTRA no se conecta al servidor: lo hace el agente instalado en la red del cliente."
         : "Aún no tienes gateways. Créalo en Conexiones → Gateways e instálalo en un equipo de la red del cliente.";
     } catch (e) {
       help.textContent = "No se pudieron cargar los gateways: " + e.message;
@@ -394,7 +394,7 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
     if (help) {
       help.textContent = gw && gw.value
         ? "Escríbelo tal como lo ve el equipo del gateway (IP o nombre de la red del cliente; «localhost» si el SQL Server está en ese mismo equipo)."
-        : "Nombre o dirección IP visible desde PROTHEO. También se entiende SERVIDOR\\INSTANCIA o SERVIDOR,PUERTO.";
+        : "Nombre o dirección IP visible desde ZENTRA. También se entiende SERVIDOR\\INSTANCIA o SERVIDOR,PUERTO.";
     }
   }
 

@@ -12,7 +12,7 @@ import java.util.zip.DeflaterOutputStream;
 import java.util.zip.InflaterInputStream;
 
 /**
- * Formato de archivo de las cápsulas ({@code .pcap}, «PROTHEO capsule»): columnar, con diccionario por columna
+ * Formato de archivo de las cápsulas ({@code .pcap}, «ZENTRA capsule»): columnar, con diccionario por columna
  * (la misma idea de un QVD) y comprimido.
  *
  * <pre>
@@ -104,7 +104,7 @@ public final class CapsuleFormat {
     /** Lee el archivo completo. {@code limit} &gt; 0 devuelve solo las primeras filas (vista previa). */
     public static DataFrame read(byte[] bytes, int limit) {
         if (bytes.length < 9 || !Arrays.equals(Arrays.copyOf(bytes, 4), MAGIC))
-            throw new IllegalArgumentException("El archivo no es una cápsula de PROTHEO (.pcap).");
+            throw new IllegalArgumentException("El archivo no es una cápsula de ZENTRA (.pcap).");
         if (bytes[4] != VERSION) throw new IllegalArgumentException("Versión de cápsula no soportada: " + bytes[4]);
         long expected = ((bytes[5] & 0xFFL) << 24) | ((bytes[6] & 0xFFL) << 16) | ((bytes[7] & 0xFFL) << 8) | (bytes[8] & 0xFFL);
         byte[] plain;

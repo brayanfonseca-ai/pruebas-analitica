@@ -1,15 +1,15 @@
 # Módulo: Gateway de datos (SQL Server en la red del cliente)
 
-Cuando PROTHEO corre en la nube (por ejemplo un EC2 de AWS) y el SQL Server está en la red interna del cliente, PROTHEO
+Cuando ZENTRA corre en la nube (por ejemplo un EC2 de AWS) y el SQL Server está en la red interna del cliente, ZENTRA
 no puede abrir esa conexión. El **gateway** es un agente pequeño que el cliente instala en un equipo de su red que sí ve el
-SQL Server. El agente se conecta **hacia afuera** a PROTHEO por HTTPS, recibe las peticiones y las ejecuta en el SQL Server
+SQL Server. El agente se conecta **hacia afuera** a ZENTRA por HTTPS, recibe las peticiones y las ejecuta en el SQL Server
 local. Es el mismo modelo que el *On-premises data gateway* de Power BI.
 
 ## A nivel de usuario
 
 ### Crear un gateway
 1. **Conexiones → pestaña Gateways → + Nuevo gateway**, con un nombre (por ejemplo «Oficina Bogotá»).
-2. PROTHEO muestra el token `gwt_…` **una sola vez**. Se copia y se entrega a quien instala el agente.
+2. ZENTRA muestra el token `gwt_…` **una sola vez**. Se copia y se entrega a quien instala el agente.
 3. Cada tarjeta muestra el estado (**En línea**, **Desconectado**, **Pendiente** hasta la primera señal, **Revocado**), la
    última señal, la versión del agente, el equipo y cuántas conexiones lo usan. Acciones: **Probar**, **Renombrar**,
    **Nuevo token**, **Revocar** y **Eliminar**.
@@ -18,15 +18,15 @@ local. Es el mismo modelo que el *On-premises data gateway* de Power BI.
 Pasos completos en [`gateway/README.md`](../../gateway/README.md). Resumen:
 
 1. Equipo Windows de la red del cliente con Node.js 18 o superior y acceso TCP al SQL Server.
-2. Copiar la carpeta `gateway/` (por ejemplo a `C:\PROTHEO\gateway`).
+2. Copiar la carpeta `gateway/` (por ejemplo a `C:\ZENTRA\gateway`).
 3. PowerShell como administrador:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install-service.ps1 -Url https://protheo.tu-empresa.com -Token gwt_xxxxx
    ```
    Opcional: `-AllowedHost sql01.miempresa.local,10.0.0.5` para limitar a qué servidores puede conectarse.
-4. En unos segundos el gateway aparece **En línea** en PROTHEO.
+4. En unos segundos el gateway aparece **En línea** en ZENTRA.
 
-Red necesaria: solo **salida HTTPS (443)** del equipo hacia PROTHEO. No se abre ningún puerto de entrada, no hace falta VPN ni
+Red necesaria: solo **salida HTTPS (443)** del equipo hacia ZENTRA. No se abre ningún puerto de entrada, no hace falta VPN ni
 publicar el SQL Server. Esta versión no usa un proxy HTTP explícito.
 
 ### Crear una conexión vía gateway
@@ -42,7 +42,7 @@ mientras la prueba está en curso. Conectando por **IP con cifrado**, el agente 
 SNI); con «Confiar en el certificado del servidor» desactivado y una IP, el certificado no puede validarse: usa el nombre del servidor.
 
 ### Conexión directa a SQL Server (sin gateway)
-Sirve cuando PROTHEO sí ve el servidor. Admite `SERVIDOR\INSTANCIA`, `SERVIDOR,PUERTO`, `tcp:SERVIDOR` y `SERVIDOR:PUERTO`,
+Sirve cuando ZENTRA sí ve el servidor. Admite `SERVIDOR\INSTANCIA`, `SERVIDOR,PUERTO`, `tcp:SERVIDOR` y `SERVIDOR:PUERTO`,
 autenticación SQL o de Windows (`authType`, `domain`), `encrypt` y `trustServerCertificate`. Los errores salen en español con
 la causa probable: servidor o puerto inalcanzable (con la sugerencia de usar un gateway), inicio de sesión rechazado, base
 inexistente, certificado no confiable, instancia con nombre sin SQL Browser.
@@ -56,7 +56,7 @@ inexistente, certificado no confiable, instancia con nombre sin SQL Browser.
 
 ### Arquitectura
 ```
- Cliente (red interna)                          PROTHEO (nube)
+ Cliente (red interna)                          ZENTRA (nube)
  ┌──────────────┐   HTTPS saliente   ┌───────────────────────────┐
  │ Agente       │ ─── poll (≈20 s) ─▶│ GatewayAgentController    │
  │ gateway/     │ ◀── trabajo ─────── │   /api/v1/gateway-agent   │
@@ -75,14 +75,14 @@ persistentes. El agente pregunta cada ~20 s; mientras ejecuta trabajos largos en
   `database/prisma/migrations/20270105000000_gateways`).
 - **Peticiones**: `GatewayService.call()` encola un trabajo (`ping`, `test`, `browse`, `query`) para el gateway; el agente lo
   recoge en `POST /gateway-agent/poll`. Los resultados llegan por `POST /gateway-agent/jobs/{id}/chunk` como lotes
-  (`columns`, `rows`, `done`, `error`), que PROTHEO consume en streaming hacia el `RowSink` de la carga. Si PROTHEO cancela, la
+  (`columns`, `rows`, `done`, `error`), que ZENTRA consume en streaming hacia el `RowSink` de la carga. Si ZENTRA cancela, la
   respuesta al lote trae `cancel:true` y el agente detiene la consulta.
 - **Conector**: `engine/connect/JdbcExecutor` envía las operaciones del conector `sqlserver` al gateway cuando `config.gatewayId`
   está presente. `BigLoadService` escribe los lotes a CSV y luego a Parquet (mismo flujo que Athena).
 - **Estado**: En línea si hubo señal en los últimos 60 s; Desconectado si no; Pendiente si nunca se conectó; Revocado.
-- **Límites en PROTHEO** (`application.yml`, valores por defecto): `datasense.gateway.max-concurrent` 2 trabajos por gateway,
+- **Límites en ZENTRA** (`application.yml`, valores por defecto): `datasense.gateway.max-concurrent` 2 trabajos por gateway,
   `job-timeout-seconds` 900, `big-timeout-seconds` 14400, `idle-timeout-seconds` 120 (sin lotes). Si el agente no recoge un
-  trabajo a tiempo, se reintenta una vez. El agente confirma cada trabajo con un lote `ack` apenas lo recibe; si PROTHEO no
+  trabajo a tiempo, se reintenta una vez. El agente confirma cada trabajo con un lote `ack` apenas lo recibe; si ZENTRA no
   recibe esa confirmación en 10 s (por ejemplo, el agente se reinició y dejó una petición de polling colgada que «se llevó» el
   trabajo), lo reencola en vez de esperar los 120 s de inactividad.
 - **Límites en el agente** (`gateway.config.json`): `workers`, `batchRows`, `maxRowsPerJob`, `maxRowsBigJob`,
@@ -92,7 +92,7 @@ persistentes. El agente pregunta cada ~20 s; mientras ejecuta trabajos largos en
 - Autenticación del agente con `Authorization: Bearer gwt_…`; las rutas `/gateway-agent/**` no usan sesión de usuario.
 - **Revocar** o **Nuevo token** invalida el anterior al instante; el agente con el token viejo recibe 401 y se detiene.
 - Cada gateway es de su dueño (permiso `connections:share`). Las conexiones que lo usan se comparten como cualquier otra.
-- La **contraseña de la base** se cifra en PROTHEO con la clave pública RSA del gateway (OAEP SHA-256 + AES-256-GCM,
+- La **contraseña de la base** se cifra en ZENTRA con la clave pública RSA del gateway (OAEP SHA-256 + AES-256-GCM,
   `GatewayCrypto`). La clave privada nace en el equipo del cliente (`gateway.keys.json`) y no sale de él. Los secretos se
   muestran como `••••••` en la API.
 - El agente valida que la consulta sea de solo lectura (`guard.js`), aplica `allowedHosts` y no escribe contraseñas, tokens ni
@@ -124,8 +124,8 @@ persistentes. El agente pregunta cada ~20 s; mientras ejecuta trabajos largos en
 ## Solución de problemas
 | Síntoma | Causa probable |
 |---|---|
-| El gateway queda en **Pendiente** | El equipo no llega a PROTHEO por HTTPS, o el token / la URL están mal en `gateway.config.json` |
-| **Desconectado** | El servicio se detuvo o el equipo se apagó: revisa la tarea «PROTHEO Gateway» y `logs/gateway.log` |
+| El gateway queda en **Pendiente** | El equipo no llega a ZENTRA por HTTPS, o el token / la URL están mal en `gateway.config.json` |
+| **Desconectado** | El servicio se detuvo o el equipo se apagó: revisa la tarea «ZENTRA Gateway» y `logs/gateway.log` |
 | «Inicio de sesión rechazado» | Usuario o contraseña incorrectos; o el servidor solo admite autenticación de Windows |
 | «La base de datos … no existe … o no tiene permiso» | Nombre de base mal escrito, o el usuario no puede abrirla |
 | «No se pudo abrir la conexión» | El equipo del gateway no llega al servidor: nombre, puerto o firewall; escribe el servidor como lo ve ese equipo |
@@ -136,6 +136,6 @@ persistentes. El agente pregunta cada ~20 s; mientras ejecuta trabajos largos en
 ## Limitaciones conocidas
 - Solo Microsoft SQL Server; otros motores no usan gateway.
 - Sin proxy HTTP explícito en el agente.
-- Los trabajos pendientes viven en memoria: si se reinicia PROTHEO se pierden y la carga en curso falla (se vuelve a lanzar).
-- Con varias instancias de PROTHEO detrás de un balanceador, el agente y el usuario deben llegar a la misma instancia (el
+- Los trabajos pendientes viven en memoria: si se reinicia ZENTRA se pierden y la carga en curso falla (se vuelve a lanzar).
+- Con varias instancias de ZENTRA detrás de un balanceador, el agente y el usuario deben llegar a la misma instancia (el
   estado de los trabajos es local a cada proceso).

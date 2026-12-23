@@ -60,7 +60,7 @@ verás tal cual. Esta ventana solo carga: no cambia tipos, nombres ni valores (e
 
 **Para terminar**, abajo a la derecha: **Confirmar carga** trae cada tabla marcada con el modo elegido (una detrás de otra) y
 añade **una pestaña de script por tabla** al final, sin tocar las que ya tienes. Si una tabla ya tiene un bloque en el
-script, PROTHEO pregunta si reemplazar solo ese bloque, añadir otra pestaña o no tocar el script. **Cancelar** cierra sin
+script, ZENTRA pregunta si reemplazar solo ese bloque, añadir otra pestaña o no tocar el script. **Cancelar** cierra sin
 cargar.
 
 Cuando ejecutas el script, las tablas que vienen de una conexión se vuelven a traer con los mismos parámetros.

@@ -253,7 +253,7 @@ async function membersModal(space) {
   const candidates = () => {
     const have = new Set([...owners, ...members].map(key));
     const n = norm(q);
-    const all = [{ principal_type: "all", principal_id: "*", name: "Todos los usuarios", sub: "Cualquier persona con cuenta en PROTHEO" }]
+    const all = [{ principal_type: "all", principal_id: "*", name: "Todos los usuarios", sub: "Cualquier persona con cuenta en ZENTRA" }]
       .concat(targets.groups.map((g) => ({ principal_type: "group", principal_id: g.id, name: g.name, sub: "Grupo" })))
       .concat(targets.users.map((u) => ({ principal_type: "user", principal_id: u.id, name: u.name, sub: u.email })));
     return all.filter((c) => !have.has(key(c)) && (!n || norm(`${c.name} ${c.sub || ""}`).includes(n))).slice(0, 8);

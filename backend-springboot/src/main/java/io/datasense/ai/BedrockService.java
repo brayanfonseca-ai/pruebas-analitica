@@ -57,7 +57,7 @@ public class BedrockService {
     /**
      * Resultado de una invocación: ok indica éxito; text el contenido o message el mensaje para la persona.
      * {@code unavailable}: el motor generativo no puede responder (tokens, permisos, red, servicio); quien llama
-     * puede entonces responder con el motor local de PROTHEO.
+     * puede entonces responder con el motor local de ZENTRA.
      */
     public record AiResult(boolean ok, String text, String message, boolean unavailable) {
         public static AiResult success(String text) {

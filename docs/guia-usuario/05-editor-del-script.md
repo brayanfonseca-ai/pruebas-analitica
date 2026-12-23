@@ -1,7 +1,7 @@
 # 5. La carga de datos
 
-La **carga de datos** es el script que le dice a PROTHEO **qué tablas cargar**. Si usas el selector de datos o
-subes archivos, PROTHEO lo escribe por ti. No tienes que programar, pero conviene saber dónde está y qué hace cada botón.
+La **carga de datos** es el script que le dice a ZENTRA **qué tablas cargar**. Si usas el selector de datos o
+subes archivos, ZENTRA lo escribe por ti. No tienes que programar, pero conviene saber dónde está y qué hace cada botón.
 
 Ábrela en **Datos → Carga de datos**.
 
@@ -32,7 +32,7 @@ Un script largo se ordena en pestañas, por ejemplo una para traer los datos, ot
 > Eliminar o agregar una pestaña **no se guarda solo**: pulsa **Guardar script** para conservar el cambio.
 
 Si eliminas la pestaña de una tabla (o vacías el script), esa tabla **sale del modelo la próxima vez que ejecutes el
-script**, como en Qlik: el modelo tiene solo lo que el script carga. PROTHEO te avisa al eliminar la pestaña, al guardar y
+script**, como en Qlik: el modelo tiene solo lo que el script carga. ZENTRA te avisa al eliminar la pestaña, al guardar y
 antes de ejecutar, y en **Tablas y campos** muestra las tablas pendientes con el botón **Retirar del modelo**. Sus datos
 quedan en un respaldo del servidor y la sección se puede recuperar desde el historial de versiones.
 

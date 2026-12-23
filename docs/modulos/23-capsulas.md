@@ -1,7 +1,7 @@
 # 23 · Cápsulas
 
 Una **cápsula** es una tabla ya extraída y preparada que se guarda una sola vez, comprimida y versionada, para que
-cualquier app la cargue sin volver a la fuente. Es el equivalente de PROTHEO a un QVD: una extracción alimenta a
+cualquier app la cargue sin volver a la fuente. Es el equivalente de ZENTRA a un QVD: una extracción alimenta a
 muchas apps, y quien la crea decide quién puede verla.
 
 ## A nivel de usuario

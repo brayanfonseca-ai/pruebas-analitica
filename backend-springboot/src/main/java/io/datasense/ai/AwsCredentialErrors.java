@@ -15,7 +15,7 @@ public final class AwsCredentialErrors {
     /** Mensaje para el motor de IA cuando no hay credenciales (lo usan también /ai/status y la documentación). */
     public static final String IA_SIN_CREDENCIALES =
             "Faltan los tokens de acceso del motor de IA (credenciales de AWS). Pide al administrador que los configure "
-                    + "en el archivo .env o con «aws sso login», y reinicia PROTHEO.";
+                    + "en el archivo .env o con «aws sso login», y reinicia ZENTRA.";
 
     /** Mensaje para conexiones Athena/S3 sin credenciales. */
     public static final String CONEXION_SIN_CREDENCIALES =

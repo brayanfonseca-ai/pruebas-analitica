@@ -4,7 +4,7 @@ Documento de diseño y guía del modo de carga **Consulta directa** para conexio
 
 ## Decisión
 
-Al cargar una tabla en este modo **no se descarga ninguna fila**. PROTHEO guarda solo el esquema (campos, tipos, claves de partición) y una muestra mínima para la vista previa. Cada objeto de la hoja (KPI, barras, línea, tabla, tabla dinámica, panel de filtrado…) traduce su consulta a SQL de agregación (`GROUP BY`, `SUM/COUNT/COUNT DISTINCT/AVG/MIN/MAX`, `WHERE` con las selecciones), la ejecuta en Athena y recibe solo el resultado agregado. El resto del sistema (frontend, MCP) usa los mismos endpoints `POST /query` y `POST /fields/values`; la tabla marcada como directa se resuelve en el servidor.
+Al cargar una tabla en este modo **no se descarga ninguna fila**. ZENTRA guarda solo el esquema (campos, tipos, claves de partición) y una muestra mínima para la vista previa. Cada objeto de la hoja (KPI, barras, línea, tabla, tabla dinámica, panel de filtrado…) traduce su consulta a SQL de agregación (`GROUP BY`, `SUM/COUNT/COUNT DISTINCT/AVG/MIN/MAX`, `WHERE` con las selecciones), la ejecuta en Athena y recibe solo el resultado agregado. El resto del sistema (frontend, MCP) usa los mismos endpoints `POST /query` y `POST /fields/values`; la tabla marcada como directa se resuelve en el servidor.
 
 Para contener el coste y la carga del servidor:
 
@@ -39,7 +39,7 @@ Alternativas descartadas para esta etapa:
 
 ## Cuándo elegir cada modo
 
-| Modo | Filas en PROTHEO | Frescura | Coste Athena | Disco/RAM del servidor | Asociación entre tablas |
+| Modo | Filas en ZENTRA | Frescura | Coste Athena | Disco/RAM del servidor | Asociación entre tablas |
 |---|---|---|---|---|---|
 | Parcial / Muestra | primeras N / N al azar (máx. 200 000) | la de la carga | una consulta por carga | RAM (CSV en memoria) | sí |
 | Big data | todas, en Parquet local | la de la carga | un `UNLOAD` por carga | disco (tabla completa) | solo dentro de la tabla |
@@ -60,7 +60,7 @@ Ejemplo de referencia: tabla de 1 M de filas, 30 columnas, ~150 MB en Parquet; u
 | Tabla de 20 GB sin particionar (cada consulta lee 2 GB) | 1 200 | 420 | 2 GB | ≈ 126 USD |
 | La misma tabla con partición por año/mes y selección de un mes | 1 200 | 420 | ≈ 170 MB | ≈ 11 USD |
 
-Son cálculos con supuestos, no mediciones en Athena. Lo que decide el coste es el tamaño por consulta: **particionar y seleccionar por partición** pesa más que cualquier caché. Con el límite de bytes del workgroup «Vigía», una consulta que lo supera se cancela (se cobra lo escaneado) y PROTHEO muestra el mensaje y no la repite durante 60 s.
+Son cálculos con supuestos, no mediciones en Athena. Lo que decide el coste es el tamaño por consulta: **particionar y seleccionar por partición** pesa más que cualquier caché. Con el límite de bytes del workgroup «Vigía», una consulta que lo supera se cancela (se cobra lo escaneado) y ZENTRA muestra el mensaje y no la repite durante 60 s.
 
 ## Carga del servidor (EC2 de 3,8 GB para 3 proyectos)
 

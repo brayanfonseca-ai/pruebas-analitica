@@ -1,11 +1,11 @@
-# Guía de usuario de PROTHEO
+# Guía de usuario de ZENTRA
 
 Esta guía es para personas que **nunca han usado una herramienta de análisis de datos (BI)**. No hace falta saber programar.
 Cada capítulo explica una tarea con los nombres exactos de los botones y menús que verás en pantalla.
 
-## ¿Qué es PROTHEO?
+## ¿Qué es ZENTRA?
 
-PROTHEO te deja **cargar datos** (un archivo de Excel, un CSV o una base de datos real), **ver cómo se relacionan**, armar
+ZENTRA te deja **cargar datos** (un archivo de Excel, un CSV o una base de datos real), **ver cómo se relacionan**, armar
 **tableros con gráficos** que se filtran con un clic, sacar **informes en PDF** y hacerle preguntas a un **asistente** que lee
 tus datos de verdad. Funciona en el navegador; no instalas nada.
 
@@ -48,6 +48,6 @@ tus datos de verdad. Funciona en el navegador; no instalas nada.
 - **Administro a las personas**: capítulos 2 y 11.
 - **Algo no funciona**: capítulo 17.
 
-Dentro de PROTHEO también tienes el **centro de ayuda**: el botón **?** de la barra superior (o la tecla `F1`).
+Dentro de ZENTRA también tienes el **centro de ayuda**: el botón **?** de la barra superior (o la tecla `F1`).
 
 Documentación técnica para desarrolladores: [`docs/README.md`](../README.md).

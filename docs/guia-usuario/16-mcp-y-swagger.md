@@ -1,15 +1,15 @@
 # 16. Para usuarios avanzados: MCP y Swagger
 
-Este capítulo es opcional. Sirve si quieres que una **herramienta de IA** opere PROTHEO por ti, o si necesitas conectar otro sistema.
+Este capítulo es opcional. Sirve si quieres que una **herramienta de IA** opere ZENTRA por ti, o si necesitas conectar otro sistema.
 
-## MCP: que un agente de IA use PROTHEO
+## MCP: que un agente de IA use ZENTRA
 
-**MCP** (Model Context Protocol) es un estándar para que asistentes de IA, como Kiro, usen herramientas externas. PROTHEO tiene un
+**MCP** (Model Context Protocol) es un estándar para que asistentes de IA, como Kiro, usen herramientas externas. ZENTRA tiene un
 servidor MCP que le da al asistente de IA las mismas capacidades que tú tienes en pantalla: listar y crear apps, cargar datos
 (incluida la carga **Big data**), crear hojas, gestionar **espacios, grupos, publicación y colecciones**, ML, automatizaciones y
 más.
 
-- **Todo lo que se hace en PROTHEO se puede hacer desde el MCP.**
+- **Todo lo que se hace en ZENTRA se puede hacer desde el MCP.**
 - El servidor entra con una cuenta (por defecto, la de demostración del administrador) y **respeta sus permisos y sus espacios**:
   si la cuenta no puede ver o editar algo, el MCP tampoco.
 - Lo instala y configura quien administra el sistema (carpeta `mcp-server/`). Si cambias la contraseña de esa cuenta, hay que
@@ -23,7 +23,7 @@ Detalle técnico de las herramientas: [`docs/modulos/10-mcp.md`](../modulos/10-m
 ## Swagger: la documentación interactiva de la API
 
 **Swagger** es una página que lista todo lo que el servidor puede hacer por medio de la **API**, y te deja probarlo sin programar.
-Es útil para equipos técnicos que quieren conectar PROTHEO con otros sistemas.
+Es útil para equipos técnicos que quieren conectar ZENTRA con otros sistemas.
 
 1. Abre `http://<dirección-del-servidor>/swagger-ui.html`.
 2. Arriba a la derecha, el selector te deja elegir un **grupo**: *Todas*, *Autenticación y usuarios*, *Aplicaciones y hojas*, *Datos y

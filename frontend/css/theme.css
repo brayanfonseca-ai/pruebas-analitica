@@ -1,4 +1,4 @@
-/* theme.css — identidad visual propia de PROTHEO (no Qlik).
+/* theme.css — identidad visual propia de ZENTRA (no Qlik).
    Concepto «Neon Grid»: marco oscuro (barra superior + menú lateral) con línea de neón,
    fondo con rejilla y aurora animada, tarjetas con miniaturas generativas, borde en
    degradado y brillo que sigue al cursor. Modo claro / oscuro / sistema, 5 colores de
@@ -2177,7 +2177,7 @@ html[data-theme="dark"] .au-pill.ok { color: #6b9ad8; } html[data-theme="dark"] 
 @media (max-width: 1500px) { .fe-body { grid-template-columns: 210px 1fr 300px; } .fe-pal-it small { -webkit-line-clamp: 1; } }
 @media (max-width: 1280px) { .fe-body { grid-template-columns: 180px 1fr 280px; } .fe-pal-it small { display: none; } .fe-hint { display: none; } }
 
-/* ======================= Identidad PROTHEO: marco común ======================= */
+/* ======================= Identidad ZENTRA: marco común ======================= */
 /* Logo = enlace a Inicio (topbar.js); sin lanzador de 9 puntos. */
 .q-topbar .q-logo { cursor: pointer; border-radius: 8px; padding: 4px 6px; margin-left: 2px; }
 .q-topbar .q-logo:hover { background: rgba(255, 255, 255, .06); }
@@ -2790,7 +2790,7 @@ body.st-open { overflow: hidden; }
 .st-sw input:checked + i::after { transform: translateX(14px); }
 .st-sw input:disabled + i { opacity: .5; }
 
-/* ======================= Marca PROTHEO: logo SVG (hexágono de datos) ======================= */
+/* ======================= Marca ZENTRA: logo SVG (hexágono de datos) ======================= */
 svg.q-logo-mark {
   width: 28px; height: 28px; flex: 0 0 28px; display: block;
   background: none; -webkit-background-clip: border-box; background-clip: border-box; color: inherit;

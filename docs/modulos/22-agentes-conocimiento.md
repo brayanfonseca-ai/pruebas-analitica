@@ -3,7 +3,7 @@
 ## Para qué sirve
 Un **agente** es un especialista de IA que trabaja con los datos de una aplicación. Le das un rol (analista, vigía de riesgos, narrador, estratega, experto en el modelo), una app y unas herramientas. Cuando le preguntas, el agente:
 1. Decide qué consultar.
-2. Usa las cifras reales de PROTHEO.
+2. Usa las cifras reales de ZENTRA.
 3. Responde citando de dónde sale cada número.
 
 Si no puede comprobar un dato, lo dice. Ejemplos:
@@ -17,7 +17,7 @@ No hay conexiones externas. El cerebro es el motor interno de la plataforma (Ama
 - **Galería**: explica qué hace un agente, muestra el estado de la base de conocimiento, «Tus agentes» y las plantillas (crear exige `agents:build`).
 - **Estudio por nodos**, al estilo de n8n:
   - El agente va al centro.
-  - **Entradas** a la izquierda: chat en PROTHEO, automatizaciones y MCP.
+  - **Entradas** a la izquierda: chat en ZENTRA, automatizaciones y MCP.
   - **Salidas** a la derecha: respuesta con fuentes, traza de herramientas y conocimiento.
   - **Herramientas** en la banda superior y **piezas** abajo: cerebro, datos (la app), memoria, conocimiento y límites.
   - Las líneas se animan y la herramienta que se usa se ilumina.

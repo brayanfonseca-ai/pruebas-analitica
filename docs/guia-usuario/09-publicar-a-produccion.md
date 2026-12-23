@@ -26,7 +26,7 @@ el rol *Publicar* o *Gestionar*.
 3. Deja marcado **Publicar como nueva**. Puedes cambiar el **Nombre de la copia publicada**.
 4. Pulsa **Publicar**. Verás ««Mi app» publicada en «Producción» · v1».
 
-PROTHEO crea una **copia** completa de tu app: sus datos, hojas, script, modelo y elementos maestros. **Todas las hojas de la copia
+ZENTRA crea una **copia** completa de tu app: sus datos, hojas, script, modelo y elementos maestros. **Todas las hojas de la copia
 quedan publicadas**, de modo que los Visualizadores pueden verlas. Tú sigues siendo el dueño de la copia publicada.
 
 **No se copian**: las visitas, los comentarios, tus cuadernos personales, las alertas, las cargas programadas ni los experimentos de ML.
