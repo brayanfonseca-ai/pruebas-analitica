@@ -297,38 +297,29 @@ final class MsGraphClient {
         return tokenError(status, j);
     }
 
-    /* ======================= inicio de sesión con código (device code) ======================= */
+    /* ======================= inicio de sesión con código de autorización (como Qlik) ======================= */
 
-    /** Código para iniciar sesión: la persona lo escribe en {@code verification_uri} y entra con su cuenta. */
-    record DeviceCode(String deviceCode, String userCode, String verificationUri, int expiresIn, int interval, String message) {}
+    /**
+     * Página de retorno de Microsoft para clientes públicos: https y propia de Microsoft, así ZENTRA no necesita https.
+     * Tras entrar, el navegador queda en esa página (en blanco) con {@code ?code=…} en la dirección.
+     */
+    static final String NATIVE_REDIRECT = "https://login.microsoftonline.com/common/oauth2/nativeclient";
 
-    /** Resultado de una consulta: {@code status} = pending | slow_down | authenticated | declined | expired. */
-    record DevicePoll(String status, String refreshToken, String accessToken, String message) {}
-
-    DeviceCode startDeviceCode(String clientId, String tenant) {
-        String form = "client_id=" + enc(clientId) + "&scope=" + enc(DELEGATED_SCOPE);
-        HttpRequest req = HttpRequest.newBuilder(URI.create(login + "/" + enc(tenant) + "/oauth2/v2.0/devicecode"))
-                .timeout(Duration.ofSeconds(30))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(form)).build();
-        Resp r = exec(req);
-        JsonNode j = json(r.body());
-        if (r.status() != 200 || j.path("device_code").asText("").isEmpty()) {
-            String desc = j.path("error_description").asText("");
-            if (desc.contains("AADSTS7000218") || desc.contains("AADSTS70002"))
-                throw new GraphException(r.status(), "La aplicación de ZENTRA en Microsoft no permite este inicio de sesión: en Azure, «Autenticación» → «Permitir flujos de clientes públicos» debe estar en Sí.");
-            if (desc.contains("AADSTS700016") || desc.contains("AADSTS50059"))
-                throw new GraphException(r.status(), "Microsoft no reconoce la aplicación de ZENTRA (DATASENSE_MS_CLIENT_ID). Revisa el ID de aplicación configurado.");
-            throw tokenError(r.status(), j);
-        }
-        return new DeviceCode(j.path("device_code").asText(), j.path("user_code").asText(),
-                j.path("verification_uri").asText("https://microsoft.com/devicelogin"),
-                j.path("expires_in").asInt(900), Math.max(2, j.path("interval").asInt(5)), j.path("message").asText(""));
+    /** URL de inicio de sesión de Microsoft (código de autorización + PKCE), con selector de cuenta como en Qlik. */
+    String authorizeUrl(String clientId, String tenant, String state, String codeChallenge) {
+        return login + "/" + enc(tenant) + "/oauth2/v2.0/authorize?client_id=" + enc(clientId)
+                + "&response_type=code&response_mode=query&prompt=select_account"
+                + "&redirect_uri=" + enc(NATIVE_REDIRECT) + "&scope=" + enc(DELEGATED_SCOPE)
+                + "&state=" + enc(state) + "&code_challenge=" + enc(codeChallenge) + "&code_challenge_method=S256";
     }
 
-    DevicePoll pollDeviceCode(String clientId, String tenant, String deviceCode) {
-        String form = "client_id=" + enc(clientId) + "&grant_type=" + enc("urn:ietf:params:oauth:grant-type:device_code")
-                + "&device_code=" + enc(deviceCode);
+    /** Resultado de canjear el código: tokens de la cuenta que inició sesión. */
+    record Redeemed(String refreshToken, String accessToken) {}
+
+    /** Canjea el código pegado por la persona (grant authorization_code con el verificador PKCE, sin secreto). */
+    Redeemed redeemCode(String clientId, String tenant, String code, String codeVerifier) {
+        String form = "client_id=" + enc(clientId) + "&grant_type=authorization_code&code=" + enc(code)
+                + "&redirect_uri=" + enc(NATIVE_REDIRECT) + "&code_verifier=" + enc(codeVerifier) + "&scope=" + enc(DELEGATED_SCOPE);
         HttpRequest req = HttpRequest.newBuilder(URI.create(login + "/" + enc(tenant) + "/oauth2/v2.0/token"))
                 .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/x-www-form-urlencoded")
@@ -336,15 +327,18 @@ final class MsGraphClient {
         Resp r = exec(req);
         JsonNode j = json(r.body());
         if (r.status() == 200 && !j.path("access_token").asText("").isEmpty())
-            return new DevicePoll("authenticated", j.path("refresh_token").asText(""), j.path("access_token").asText(), "");
-        String err = j.path("error").asText("");
-        return switch (err) {
-            case "authorization_pending" -> new DevicePoll("pending", "", "", "");
-            case "slow_down" -> new DevicePoll("slow_down", "", "", "");
-            case "authorization_declined" -> new DevicePoll("declined", "", "", "Se canceló el inicio de sesión en Microsoft.");
-            case "expired_token", "bad_verification_code" -> new DevicePoll("expired", "", "", "El código caducó. Pulsa «Autenticar» otra vez.");
-            default -> new DevicePoll("error", "", "", delegatedError(r.status(), j).getMessage());
-        };
+            return new Redeemed(j.path("refresh_token").asText(""), j.path("access_token").asText());
+        String desc = j.path("error_description").asText("");
+        if (desc.contains("AADSTS54005") || desc.contains("AADSTS70008") || desc.contains("AADSTS9002313"))
+            throw new GraphException(400, "El código ya se usó o caducó (dura pocos minutos). Pulsa «Autenticar» otra vez y pega el código enseguida.");
+        if (desc.contains("AADSTS50148") || desc.contains("AADSTS501481"))
+            throw new GraphException(400, "El código no corresponde a este inicio de sesión. Pulsa «Autenticar» otra vez.");
+        if (desc.contains("AADSTS700016") || desc.contains("AADSTS50059"))
+            throw new GraphException(400, "Microsoft no reconoce la aplicación de ZENTRA (DATASENSE_MS_CLIENT_ID). Revisa el ID de aplicación configurado.");
+        if (desc.contains("AADSTS7000218") || desc.contains("AADSTS50011"))
+            throw new GraphException(400, "La aplicación de ZENTRA en Azure no está lista: en «Autenticación» agrega la plataforma «Aplicaciones móviles y de escritorio» con "
+                    + NATIVE_REDIRECT + " y activa «Permitir flujos de clientes públicos».");
+        throw delegatedError(r.status(), j);
     }
 
     /** Cuenta de la sesión delegada ({@code /me}): correo, nombre e id del directorio. */

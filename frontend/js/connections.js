@@ -310,7 +310,7 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
           <small>Entra con tu cuenta del trabajo. ZENTRA solo lee tus archivos (CSV y Excel) y no ve tu contraseña.</small></div>
         <div class="cn-ms-box" id="cnMsBox">${msAccountHtml(saved)}</div>
         <div class="cn-ms-code" id="cnMsCode" hidden></div>
-        <div class="cn-ms-actions"><button type="button" class="ho-btn primary" id="cnMsBtn">${saved && saved.authMode === "delegated" ? "Actualizar" : "Autenticar con Microsoft"}</button></div>
+        <div class="cn-ms-actions"><button type="button" class="ho-btn primary" id="cnMsBtn">${saved && saved.authMode === "delegated" ? "Actualizar" : "Autenticar"}</button></div>
         <input type="hidden" data-field="authRef" id="cnMsRef" value="" />
       </div>`;
     }
@@ -345,21 +345,10 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
         ${when ? `<dt>Autenticado</dt><dd>${esc(when.toLocaleString("es-CO"))}</dd>` : ""}</dl>`;
   }
 
-  /** Copia al portapapeles también fuera de https (navigator.clipboard solo existe en contextos seguros). */
-  function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(() => true, () => false);
-    const ta = document.createElement("textarea");
-    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
-    document.body.appendChild(ta); ta.select();
-    let ok = false;
-    try { ok = document.execCommand("copy"); } catch { ok = false; }
-    ta.remove();
-    return Promise.resolve(ok);
-  }
-
   /**
-   * «Autenticar con Microsoft»: pide un código, abre la página de Microsoft en otra pestaña y consulta cada pocos
-   * segundos hasta que la persona entra. El token nunca llega al navegador: solo el authRef del inicio de sesión.
+   * «Autenticar», como Qlik: abre la ventana de Microsoft (correo y contraseña); al entrar, Microsoft muestra una página
+   * con el código en la dirección; la persona la pega aquí y «Verificar». El token nunca llega al navegador: solo el
+   * authRef del inicio de sesión.
    */
   async function wireMicrosoft(m, saved, nameTouched) {
     const btn = m.querySelector("#cnMsBtn");
@@ -375,61 +364,52 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
         aplicación de ZENTRA en Azure y definir <code>DATASENSE_MS_CLIENT_ID</code>. Mientras tanto puedes usar una aplicación propia en «Avanzado».</p>`;
       return;
     }
-    let timer = null, run = 0;
-    const stop = () => { if (timer) clearTimeout(timer); timer = null; };
     btn.addEventListener("click", async () => {
-      stop();
-      const myRun = ++run;
-      // La pestaña se abre en el mismo clic (si se abre después de esperar al servidor, el navegador la bloquea).
-      const win = window.open("about:blank", "_blank");
+      // La ventana se abre en el mismo clic (si se abre después de esperar al servidor, el navegador la bloquea).
+      const win = window.open("about:blank", "zentra-ms-login", "width=520,height=680");
       btn.disabled = true;
       codeEl.hidden = false;
-      codeEl.innerHTML = `<p class="cn-ms-wait">Pidiendo el código a Microsoft…</p>`;
+      codeEl.innerHTML = `<p class="cn-ms-wait">Abriendo la ventana de Microsoft…</p>`;
       let s;
       try { s = await api.startMicrosoftAuth(); }
       catch (e) { if (win) win.close(); codeEl.innerHTML = `<p class="cn-status err">${esc(e.message)}</p>`; btn.disabled = false; return; }
-      const copied = await copyText(s.userCode);
-      if (win) win.location.href = s.verificationUri;
+      if (win) win.location.href = s.authorizeUrl;
       codeEl.innerHTML = `
-        <p class="cn-ms-step">1. Copia el código${copied ? " (ya está copiado)" : ""}:</p>
-        <div class="cn-ms-otc"><code id="cnMsOtc">${esc(s.userCode)}</code>
-          <button type="button" class="ho-btn" id="cnMsCopy">Copiar</button></div>
-        <p class="cn-ms-step">2. En la página de Microsoft que se abrió, pégalo y entra con tu cuenta.
-          <a href="${esc(s.verificationUri)}" target="_blank" rel="noopener">Abrir la página de Microsoft</a></p>
-        <p class="cn-ms-step">3. Vuelve aquí: ZENTRA detecta sola que ya entraste.</p>
-        <p class="cn-ms-wait" id="cnMsWait" role="status" aria-live="polite">Esperando a que inicies sesión…</p>`;
-      codeEl.querySelector("#cnMsCopy").addEventListener("click", async (ev) => {
-        const ok = await copyText(s.userCode);
-        ev.target.textContent = ok ? "Copiado" : "Selecciona y copia";
-      });
+        <p class="cn-ms-step">1. En la ventana de Microsoft entra con tu correo y tu contraseña.
+          ${win ? "" : `<a href="${esc(s.authorizeUrl)}" target="_blank" rel="noopener">Abrir la ventana de Microsoft</a>`}</p>
+        <p class="cn-ms-step">2. Al terminar, Microsoft muestra una página en blanco: copia su dirección completa (la barra de arriba) y pégala aquí.</p>
+        <div class="cn-ms-otc"><input type="text" id="cnMsPaste" placeholder="https://login.microsoftonline.com/common/oauth2/nativeclient?code=…" autocomplete="off" spellcheck="false" />
+          <button type="button" class="ho-btn primary" id="cnMsVerify">Verificar</button></div>
+        <p class="cn-ms-wait" id="cnMsWait" role="status" aria-live="polite">El código vence en pocos minutos: pégalo enseguida.</p>`;
       btn.disabled = false;
-      btn.textContent = "Pedir otro código";
-      const deadline = Date.now() + (s.expiresIn || 900) * 1000;
-      const tick = async () => {
-        if (myRun !== run || !m.isConnected) return;
-        let p;
-        try { p = await api.pollMicrosoftAuth(s.authRef); } catch (e) { p = { status: "error", message: e.message }; }
-        if (myRun !== run || !m.isConnected) return;
-        const wait = codeEl.querySelector("#cnMsWait");
-        if (p.status === "authenticated") {
+      btn.textContent = "Autenticar otra vez";
+      const paste = codeEl.querySelector("#cnMsPaste"), verify = codeEl.querySelector("#cnMsVerify"), wait = codeEl.querySelector("#cnMsWait");
+      const doVerify = async () => {
+        if (!paste.value.trim()) { wait.className = "cn-status err"; wait.textContent = "Pega la dirección o el código de la página de Microsoft."; paste.focus(); return; }
+        verify.disabled = true;
+        wait.className = "cn-ms-wait";
+        wait.textContent = "Verificando con Microsoft…";
+        try {
+          const r = await api.verifyMicrosoftAuth(s.authRef, paste.value.trim());
           ref.value = s.authRef;
-          box.innerHTML = msAccountHtml(saved, p.account || {});
+          box.innerHTML = msAccountHtml(saved, r.account || {});
           codeEl.hidden = true;
           codeEl.innerHTML = "";
           btn.textContent = "Actualizar";
+          try { if (win && !win.closed) win.close(); } catch { /* ventana de otro origen */ }
           const nameIn = m.querySelector("#cnName");
-          if (nameIn && !nameTouched() && p.account?.upn) nameIn.value = `${current.name.replace(/^Microsoft /, "")} - ${p.account.upn}`;
-          return;
+          if (nameIn && !nameTouched() && r.account?.upn) nameIn.value = `${current.name.replace(/^Microsoft /, "")} - ${r.account.upn}`;
+        } catch (e) {
+          wait.className = "cn-status err";
+          wait.textContent = e.message;
+          verify.disabled = false;
         }
-        if (p.status === "pending" && Date.now() < deadline) {
-          const left = Math.max(0, Math.round((deadline - Date.now()) / 60000));
-          if (wait) wait.textContent = `Esperando a que inicies sesión… (el código vence en ${left} min)`;
-          timer = setTimeout(tick, Math.max(3, s.interval || 5) * 1000);
-          return;
-        }
-        if (wait) { wait.className = "cn-status err"; wait.textContent = p.message || "El código caducó. Pulsa «Pedir otro código»."; }
       };
-      timer = setTimeout(tick, Math.max(3, s.interval || 5) * 1000);
+      verify.addEventListener("click", doVerify);
+      paste.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doVerify(); } });
+      // Al pegar la dirección completa se verifica sola.
+      paste.addEventListener("paste", () => setTimeout(() => { if (/[?&]code=/.test(paste.value)) doVerify(); }, 0));
+      paste.focus();
     });
   }
 

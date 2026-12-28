@@ -7,15 +7,19 @@ subido o un objeto de S3.
 ## Diseño
 
 - **Forma normal: «Autenticar con Microsoft» con la cuenta de la persona (acceso delegado), como en Qlik.**
-  En el formulario se pulsa **Autenticar con Microsoft**; ZENTRA pide un código a Microsoft (flujo *device code*,
-  `POST https://login.microsoftonline.com/organizations/oauth2/v2.0/devicecode`), lo copia al portapapeles y abre
-  `https://microsoft.com/devicelogin` en otra pestaña. La persona pega el código y entra con su cuenta; ZENTRA consulta
-  cada pocos segundos y, al terminar, muestra **Estado: Autenticado**, el usuario y la fecha (como «Account details» de
-  Qlik) y propone el nombre «OneDrive - correo». **Actualizar** repite el inicio de sesión (por ejemplo, para cambiar de
-  cuenta o si caducó).
-  - **Por qué device code y no la página con el código de Qlik:** Qlik devuelve a la persona a su propia página https.
-    Microsoft solo admite URL de retorno https (o localhost), y ZENTRA se publica por http en una IP. El device code
-    no necesita URL de retorno.
+  Igual que en Qlik: se pulsa **Autenticar** y se abre la ventana de Microsoft (correo y contraseña, con selector de
+  cuenta). Al entrar, Microsoft deja la ventana en una página en blanco cuya dirección lleva el código
+  (`https://login.microsoftonline.com/common/oauth2/nativeclient?code=…`). La persona copia esa dirección (o solo el
+  código), la pega en ZENTRA y pulsa **Verificar** (al pegar la dirección completa se verifica sola). ZENTRA muestra
+  **Estado: Autenticado**, el usuario y la fecha (como «Account details» de Qlik) y propone el nombre
+  «OneDrive - correo». **Actualizar** repite el inicio de sesión (para cambiar de cuenta o si caducó). No se escribe
+  tenant ni nada más.
+  - Flujo OAuth2 de **código de autorización con PKCE** para cliente público (`/organizations/oauth2/v2.0/authorize`,
+    `prompt=select_account`, `code_challenge_method=S256`; el canje en `/token` usa el `code_verifier`, sin secreto).
+    El `state` es el `authRef`: si la dirección pegada es de otro inicio de sesión, se rechaza.
+  - **Por qué la página de Microsoft y no una propia:** Qlik devuelve a su página https. Microsoft solo admite
+    direcciones de retorno https (o localhost) y ZENTRA se publica por http en una IP; la página `nativeclient` es de
+    Microsoft, https y sirve para cualquier cliente público.
   - **Aplicación de ZENTRA, no del cliente:** se usa una sola aplicación pública registrada una vez
     (`DATASENSE_MS_CLIENT_ID`, sin secreto). Cada organización no registra nada; la primera vez la persona acepta los
     permisos de lectura (si su organización exige aprobación del administrador, Microsoft lo indica al entrar).
@@ -95,7 +99,9 @@ subido o un objeto de S3.
 1. Portal de Azure → **Microsoft Entra ID** → **Registros de aplicaciones** → **Nuevo registro**. Nombre «ZENTRA».
    Tipos de cuenta: **Cuentas en cualquier directorio organizativo (multiinquilino)**, o «solo esta organización» si
    solo se usará con cuentas de la propia empresa. Sin URI de redirección.
-2. **Autenticación** → **Configuración avanzada** → **Permitir flujos de clientes públicos: Sí** → Guardar.
+2. **Autenticación** → **Agregar una plataforma** → **Aplicaciones móviles y de escritorio** → marcar
+   `https://login.microsoftonline.com/common/oauth2/nativeclient` → Configurar. En **Configuración avanzada**,
+   **Permitir flujos de clientes públicos: Sí** → Guardar.
 3. **Permisos de API** → **Agregar un permiso** → **Microsoft Graph** → **Permisos delegados**: `Files.Read.All`,
    `Sites.Read.All`, `User.Read` y `offline_access`. (Opcional: «Conceder consentimiento de administrador» para que nadie
    de la organización tenga que aceptarlos.)
@@ -108,8 +114,8 @@ Sin `DATASENSE_MS_CLIENT_ID` el botón aparece deshabilitado con este aviso y si
 | Acción | Ruta |
 |---|---|
 | ¿Está activo? | `GET /api/v1/connections/microsoft/config` → `{enabled}` |
-| Pedir el código | `POST /api/v1/connections/microsoft/device` → `{authRef, userCode, verificationUri, expiresIn, interval}` |
-| Consultar el estado | `GET /api/v1/connections/microsoft/device/{authRef}` → `{status: pending \| authenticated \| declined \| expired \| error, account?, message?}` |
+| Abrir la ventana de Microsoft | `POST /api/v1/connections/microsoft/start` → `{authRef, authorizeUrl}` |
+| Verificar lo pegado | `POST /api/v1/connections/microsoft/verify` `{authRef, code}` (dirección completa o solo el código) → `{status: authenticated, account}`; 400 con el motivo |
 | Crear / probar / editar | `config.authRef` en `POST /connections`, `POST /connections/test`, `PUT /connections/{id}` |
 
 ## Registrar la aplicación propia en Azure (avanzado)
@@ -124,7 +130,7 @@ Sin `DATASENSE_MS_CLIENT_ID` el botón aparece deshabilitado con este aviso y si
 
 ## MCP
 
-`start_microsoft_auth` (código + página de Microsoft), `get_microsoft_auth` (estado), `create_onedrive_connection`
+`start_microsoft_auth` (ventana de Microsoft), `verify_microsoft_auth` (canjea la dirección o el código), `create_onedrive_connection`
 (con `authRef` o con aplicación propia), `test_onedrive_connection`, `browse_onedrive`, `load_onedrive_file`; además
 `browse_connection` acepta `path` y `preview_connection` / `load_connection` aceptan `key`. Ver [10](./10-mcp.md).
 

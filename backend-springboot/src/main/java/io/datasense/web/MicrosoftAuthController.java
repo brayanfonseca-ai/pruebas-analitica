@@ -7,8 +7,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -16,9 +16,10 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Map;
 
 /**
- * Iniciar sesión con Microsoft para OneDrive / SharePoint (como Qlik): {@code POST /device} devuelve un código y la
- * página de Microsoft donde escribirlo; {@code GET /device/{authRef}} dice si la persona ya entró y con qué cuenta.
- * El {@code authRef} se manda luego en {@code config.authRef} al crear, editar o probar la conexión.
+ * «Autenticar» con Microsoft para OneDrive / SharePoint, como Qlik: {@code POST /start} devuelve la ventana de
+ * inicio de sesión de Microsoft; la persona entra, copia la dirección (o el código) de la página que le muestra
+ * Microsoft y la pega en {@code POST /verify}. El {@code authRef} se manda luego en {@code config.authRef} al crear,
+ * editar o probar la conexión.
  */
 @RestController
 @RequestMapping("/api/v1/connections/microsoft")
@@ -37,7 +38,7 @@ public class MicrosoftAuthController {
         return Map.of("enabled", MicrosoftAuth.enabled());
     }
 
-    @PostMapping("/device")
+    @PostMapping("/start")
     public Map<String, Object> start(HttpServletRequest req) {
         try {
             return MicrosoftAuth.start(AccessService.current(req).id());
@@ -46,8 +47,15 @@ public class MicrosoftAuthController {
         }
     }
 
-    @GetMapping("/device/{authRef}")
-    public Map<String, Object> poll(HttpServletRequest req, @PathVariable String authRef) {
-        return MicrosoftAuth.poll(AccessService.current(req).id(), authRef);
+    /** Body {@code {authRef, code}}: {@code code} es la dirección completa de la página de Microsoft o solo el código. */
+    @PostMapping("/verify")
+    public Map<String, Object> verify(HttpServletRequest req, @RequestBody Map<String, Object> body) {
+        try {
+            return MicrosoftAuth.verify(AccessService.current(req).id(),
+                    body.get("authRef") == null ? null : String.valueOf(body.get("authRef")),
+                    body.get("code") == null ? null : String.valueOf(body.get("code")));
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
     }
 }

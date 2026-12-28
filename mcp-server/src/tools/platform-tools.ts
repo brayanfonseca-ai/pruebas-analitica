@@ -413,16 +413,16 @@ export const platformTools: ContextTool[] = [
   {
     name: "start_microsoft_auth",
     title: "Iniciar sesion con Microsoft (OneDrive / SharePoint)",
-    description: "Primer paso para conectar OneDrive o SharePoint con la cuenta de la persona, como en Qlik: devuelve {authRef, userCode, verificationUri, expiresIn, interval}. La persona abre verificationUri (https://microsoft.com/devicelogin), escribe userCode y entra con su cuenta de Microsoft. Despues consulta get_microsoft_auth hasta status 'authenticated' y pasa authRef a create_onedrive_connection. Requiere que el servidor tenga DATASENSE_MS_CLIENT_ID (si no, 400). POST /api/v1/connections/microsoft/device.",
+    description: "Primer paso para conectar OneDrive o SharePoint con la cuenta de la persona, como en Qlik: devuelve {authRef, authorizeUrl}. La persona abre authorizeUrl, entra con su correo y contraseña de Microsoft y al terminar Microsoft la deja en una pagina en blanco (https://login.microsoftonline.com/common/oauth2/nativeclient?code=...). Esa direccion completa (o solo el code) se pasa a verify_microsoft_auth y despues authRef a create_onedrive_connection. No se pide tenant. Requiere DATASENSE_MS_CLIENT_ID en el servidor (si no, 400). POST /api/v1/connections/microsoft/start.",
     inputShape: {},
-    handler: async () => toToolText(await post("/api/v1/connections/microsoft/device", {})),
+    handler: async () => toToolText(await post("/api/v1/connections/microsoft/start", {})),
   },
   {
-    name: "get_microsoft_auth",
-    title: "Estado del inicio de sesion con Microsoft",
-    description: "Consulta un inicio de sesion de start_microsoft_auth: {status: pending | authenticated | declined | expired | error, account?: {upn, name, tenantId}, message?}. Llamala cada 'interval' segundos mientras sea pending. El token nunca se devuelve: se queda en el servidor y se usa al crear la conexion con authRef. GET /api/v1/connections/microsoft/device/{authRef}.",
-    inputShape: { authRef: id("authRef devuelto por start_microsoft_auth.") },
-    handler: async (a) => toToolText(await get(`/api/v1/connections/microsoft/device/${E(a.authRef)}`)),
+    name: "verify_microsoft_auth",
+    title: "Verificar el inicio de sesion con Microsoft",
+    description: "Canjea lo que la persona copio de la pagina de Microsoft tras entrar (la direccion completa con ?code=... o solo el codigo) para el inicio de sesion authRef de start_microsoft_auth. Devuelve {status:'authenticated', account:{upn, name, tenantId}} o 400 con el motivo (codigo vencido o ya usado, de otro inicio de sesion, app de ZENTRA mal configurada). El token nunca se devuelve: queda en el servidor y se usa al crear la conexion con authRef. POST /api/v1/connections/microsoft/verify.",
+    inputShape: { authRef: id("authRef devuelto por start_microsoft_auth."), code: id("Direccion completa de la pagina de Microsoft o solo el codigo.") },
+    handler: async (a) => toToolText(await post("/api/v1/connections/microsoft/verify", { authRef: a.authRef, code: a.code })),
   },
   {
     name: "create_onedrive_connection",
