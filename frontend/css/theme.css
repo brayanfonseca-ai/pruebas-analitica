@@ -1380,6 +1380,8 @@ html[data-theme="dark"] .ho-cert { color: #77BACA; }
 .xs-code { position: relative; flex: 1; min-width: 0; }
 .xs-hl, .xs-code textarea { position: absolute; inset: 0; margin: 0; padding: 14px 16px; font: 13.5px/1.65 ui-monospace, Consolas, "Cascadia Code", monospace; white-space: pre-wrap; word-break: break-word; tab-size: 2; overflow: auto; border: 0; }
 .xs-hl { color: #dbe4ff; pointer-events: none; }
+/* Autocompletado en línea del editor de expresiones: el resto del campo sugerido, en gris; Tab lo acepta. */
+.xs-hl .xs-ghost { color: #8A9BA3; opacity: .85; }
 .xs-code textarea { color: transparent; caret-color: #E7EFF2; background: transparent !important; resize: none; outline: none; box-shadow: none !important; }
 .xs-code textarea::placeholder { color: #4f5f86; }
 .xs-code textarea::selection { background: rgba(var(--ds-a-rgb), .35); color: transparent; }
@@ -2286,7 +2288,7 @@ html[data-theme="dark"] .ho-sel-clear:hover:not(:disabled) { background: rgba(21
 .ho-rail-item.active { background: var(--ds-grad) !important; color: #fff !important; border-color: transparent !important; box-shadow: 0 8px 18px -10px rgba(var(--ds-a-rgb), .95); }
 .ho-rail-label { display: none; }
 .ho-rail-ico svg { width: 19px !important; height: 19px !important; stroke-width: 1.7 !important; }
-.ho-assets { width: 260px !important; margin: 10px 0 10px 10px; border: 1px solid var(--ds-border) !important; border-radius: 14px; background: var(--ds-surface) !important; box-shadow: 0 16px 34px -26px rgba(16, 37, 59, .55); }
+.ho-assets { width: 260px !important; margin: 0; border: 0 !important; border-right: 1px solid var(--ds-border) !important; border-radius: 0; background: var(--ds-surface) !important; box-shadow: none; }
 .ho-as-head { font-size: 14px !important; font-weight: 800 !important; }
 .ho-as-search input, .ho-as-select { border-radius: 9px !important; height: 32px !important; }
 .ho-as-sec > summary { font-size: 11px !important; font-weight: 800 !important; letter-spacing: .06em; text-transform: uppercase; color: var(--ds-muted); }
@@ -2294,7 +2296,10 @@ html[data-theme="dark"] .ho-sel-clear:hover:not(:disabled) { background: rgba(21
 .ho-chart-item:hover, .ho-field:hover, .ho-master:hover { background: var(--ds-accent-soft) !important; }
 .ho-chart-ico { color: var(--ds-a); }
 
-.ho-props { width: 300px !important; margin: 10px 10px 10px 0; border: 1px solid var(--ds-border) !important; border-radius: 14px; background: var(--ds-surface) !important; box-shadow: 0 16px 34px -26px rgba(16, 37, 59, .55); }
+.ho-props { width: 300px !important; margin: 0; border: 0 !important; border-left: 1px solid var(--ds-border) !important; border-radius: 0; background: var(--ds-surface) !important; box-shadow: none; }
+/* 5) Pantalla completa en Diseñar: la vista ampliada deja libre el panel de propiedades para editar sin salir. */
+.ho-modal-backdrop:has(> .ho-modal.full.beside) { padding: 0; }
+.ho-modal.full.beside { border-radius: 0; }
 .ho-p-head { font-size: 14px; font-weight: 800 !important; border-bottom-color: var(--ds-border) !important; padding: 12px 14px !important; }
 .ho-p-head svg { color: var(--ds-a); }
 .ho-p-sec-title { border-left: 0 !important; background: none !important; padding: 12px 14px 2px !important; font-size: 11px !important; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ds-muted); }
@@ -2308,7 +2313,7 @@ html[data-theme="dark"] .ho-sel-clear:hover:not(:disabled) { background: rgba(21
 .ho-switch-row input:checked + .ho-switch, .q-crumb-toggle.on { background: var(--ds-a) !important; }
 .ho-btn.primary, .ho-btnobj button { background: var(--ds-grad) !important; border-color: transparent !important; border-radius: 9px; }
 .ho-handle, .ho-obj-size { background: var(--ds-a) !important; }
-.ho-handle { border-radius: 50%; width: 10px !important; height: 10px !important; }
+.ho-handle { border-radius: 50%; width: 12px !important; height: 12px !important; border: 2px solid #fff !important; box-shadow: 0 0 0 1px rgba(16, 37, 59, .35); }
 .ho-obj.selected { border-color: var(--ds-a) !important; }
 .ho-ghost { border-color: var(--ds-a) !important; background: rgba(var(--ds-a-rgb), .07) !important; border-radius: 12px !important; }
 .ho-tb-edit { border-radius: 10px !important; }

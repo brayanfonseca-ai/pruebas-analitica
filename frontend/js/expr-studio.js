@@ -285,9 +285,53 @@ export function openExprStudio(o) {
   // Formato al lado del editor (la vista previa usa el último resultado probado).
   const fmtPanel = (isText || o.noFormat) ? { setSample() {} } : mountFormatPanel($("#xsFmt"), { kind: o.kind, value: format, onChange: (f) => { format = f; } });
 
+  /* ---------- Autocompletado en línea: al escribir «pla» sugiere «placas» en gris; Tab (o Mayús sola) lo acepta ---------- */
+  let ghost = null;   // { start, end, token, rest }
+  function computeGhost() {
+    ghost = null;
+    if (document.activeElement !== ta || ta.selectionStart !== ta.selectionEnd) return;
+    const p = ta.selectionStart, v = ta.value;
+    const before = v.slice(0, p), after = v.slice(p);
+    if (/^[\p{L}\p{N}_]/u.test(after)) return;
+    // Sin sugerir dentro de textos entre comillas simples.
+    if (((before.match(/'/g) || []).length) % 2 === 1) return;
+    const m = before.match(/("?)([\p{L}_][\p{L}\p{N}_ ]*)$/u);
+    if (!m) return;
+    const quoted = m[1] === '"';
+    const typed = quoted ? m[2] : m[2].split(" ").pop();
+    if (!typed || typed.length < 2) return;
+    const q = norm(typed);
+    const field = fields.find((f) => norm(f.field).startsWith(q) && norm(f.field) !== q)
+      || fields.find((f) => f.display && norm(f.display).startsWith(q) && norm(f.display) !== q);
+    let token = null;
+    if (field) token = ident(field.field);
+    else {
+      const fn = funcs.find((f) => /^[A-Za-z_]+$/.test(f.n || "") && f.n.toUpperCase().startsWith(typed.toUpperCase()) && f.n.length > typed.length);
+      if (fn) token = fn.n.toUpperCase() + "(";
+    }
+    if (!token) return;
+    // Campo con comillas («"Placa vehiculo"»): se compara sin la comilla inicial y, al aceptar, se reemplaza lo
+    // escrito (con o sin comilla) por el campo completo entre comillas.
+    const base = token.startsWith('"') ? token.slice(1) : token;
+    const rest = norm(base).startsWith(norm(typed)) ? base.slice(typed.length) : "";
+    if (!rest) return;
+    ghost = { start: p - typed.length - (quoted ? 1 : 0), end: p, token, rest };
+  }
+  function acceptGhost() {
+    if (!ghost) return false;
+    const { start, end, token } = ghost;
+    ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+    ghost = null;
+    placeCaret(start + token.length);
+    return true;
+  }
+
   function paint() {
     const v = ta.value;
-    hl.innerHTML = highlight(v);
+    computeGhost();
+    hl.innerHTML = ghost
+      ? highlight(v.slice(0, ghost.end)) + `<span class="xs-ghost">${esc(ghost.rest)}</span>` + highlight(v.slice(ghost.end))
+      : highlight(v);
     const n = v.split("\n").length;
     gut.innerHTML = Array.from({ length: n }, (_, i) => `<span>${i + 1}</span>`).join("");
     $("#xsCount").textContent = `${v.length} caracteres · ${n} línea${n === 1 ? "" : "s"}`;
@@ -457,8 +501,20 @@ export function openExprStudio(o) {
   }));
   ta.addEventListener("input", paint);
   ta.addEventListener("scroll", syncScroll);
+  // Mayús pulsada sola (sin otra tecla en medio) también acepta la sugerencia.
+  let shiftAlone = false;
+  ta.addEventListener("keyup", (e) => {
+    if (e.key === "Shift" && shiftAlone && ghost) acceptGhost();
+    shiftAlone = false;
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) paint();
+  });
+  ta.addEventListener("blur", () => { if (ghost) { ghost = null; hl.innerHTML = highlight(ta.value); } });
+  ta.addEventListener("click", () => paint());
   ta.addEventListener("keydown", (e) => {
-    if (e.key === "Tab") { e.preventDefault(); insert("  "); }
+    shiftAlone = e.key === "Shift" && !e.repeat;
+    if (e.key === "Tab" && ghost) { e.preventDefault(); acceptGhost(); }
+    else if (e.key === "Escape" && ghost) { e.preventDefault(); e.stopPropagation(); ghost = null; hl.innerHTML = highlight(ta.value); }
+    else if (e.key === "Tab") { e.preventDefault(); insert("  "); }
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); test(); }
     else if (e.key.toLowerCase() === "f" && e.ctrlKey && e.shiftKey) { e.preventDefault(); ta.value = pretty(ta.value); paint(); }
   });

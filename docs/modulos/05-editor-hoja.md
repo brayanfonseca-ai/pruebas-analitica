@@ -203,3 +203,25 @@ MCP: el formato está descrito en `list_chart_types` → `cuadro_de_mando_props`
 - **Crear/editar**: *Elementos maestros → Dimensiones → «+» → Jerárquica* (o el lápiz de una existente). Se eligen los niveles en orden (País › Departamento › Ciudad). La jerarquía aparece con su icono en la lista, en el catálogo de dimensiones de un gráfico y en la Capa de negocio ([06](./06-modelo-logico.md)).
 - **En un gráfico** (barras, líneas, tarta, tabla, combinado y el resto de objetos con dimensión; en el panel de filtrado se muestran todos los niveles): se ve el primer nivel; al hacer clic en un valor se selecciona y el objeto baja al siguiente nivel. Sobre el objeto hay una **ruta de navegación** («Geografía › Colombia › Antioquia › Ciudad»): un clic en el nombre vuelve al primer nivel y un clic en un valor sube a ese punto.
 - **Sin estado propio**: el nivel visible es el primero que no tiene exactamente un valor seleccionado, así que las selecciones aparecen en la barra de filtros, afectan a todos los objetos (modelo asociativo) y quitarlas desde la barra también sube. Implementación: `drillProps`/`drillCrumbs`/`drillUp` en `app-hoja.js`; cada nivel se consulta como un campo normal, con el formato de la maestra.
+
+## Diseño como Qlik: autocompletado, mover y redimensionar, Limitación, pantalla completa y lienzo sin márgenes
+- **Autocompletado de campos** (`expr-studio.js`, `computeGhost` / `acceptGhost`, clase `.xs-ghost` en `theme.css`): al
+  escribir «pla» en el editor de expresiones de una medida o dimensión aparece el resto del campo («cas») en gris. **Tab** o
+  **Mayús sola** lo aceptan (el campo queda entre comillas si lo necesita); seguir escribiendo o Esc lo descartan. También
+  sugiere funciones (`SUM(`). No sugiere dentro de textos entre comillas simples.
+- **Mover y redimensionar** (`onObjPointerDown` en `app-hoja.js`): un objeto se mueve o se redimensiona con la primera
+  pulsación, sin hacer clic afuera antes; `preventDefault` evita que el navegador empiece a seleccionar texto. Se
+  redimensiona desde cualquier borde o esquina (`edgeHandle` / `EDGE_CURSOR`, franja de 8 px) y las asas miden 12 px.
+- **Limitación** (Datos → dimensión, como Qlik; `limitField`, `limitIdx` en `hoja-render.js`): Sin limitación · Mayores
+  (Top N) · Menores (Bottom N) · Medida mayor que · mayor o igual · menor que · menor o igual, siempre sobre la **primera
+  medida**. Se guarda en `props.dims[0].limit = {mode: top|bottom|gt|ge|lt|le, n, value}` y la aplican barras, líneas, tarta,
+  tabla, mekko y los demás que usan `applySortLimit`. Reemplaza «Ordenar por este campo» de cada medida o dimensión y la
+  Limitación de Módulos adicionales; una hoja antigua con `addons.limit` se sigue viendo y se muestra como Top N. Al
+  cambiar el modo la dimensión sigue abierta para escribir el número.
+- **Pantalla completa mientras se diseña** (`expandObject`): en Diseñar, la vista ampliada ocupa el lienzo y deja visible
+  el panel de **Propiedades** del objeto (lo selecciona y lo abre si estaba cerrado). Lo que se cambia en el panel se
+  redibuja también en la vista ampliada (`fullId` en `renderContent`). Fuera de Diseñar la pantalla completa no cambia.
+- **Sin márgenes en Diseñar**: los paneles de activos y de propiedades van pegados al lienzo (sin margen, sin esquinas
+  redondeadas ni sombra); la rejilla ocupa todo el ancho entre los dos paneles.
+- **MCP**: `create_sheet` / `update_sheet` aceptan `dimension: [{field, limit: {mode, n?, value?}}]`; el backend la conserva
+  (`SheetObjectNormalizer.keepPresentation`).

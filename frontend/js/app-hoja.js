@@ -24,7 +24,7 @@ import {
   renderTreemap, renderHeatmap, renderFunnel, renderWaterfall, renderMekko, renderBoxplot, renderDistribution, renderHistogram,
   renderGauge, renderBullet, renderSankey, renderPivot, assemblePivot, pivotPlace, renderOrg, renderNetwork, renderMap, renderWordcloud,
   renderNote, renderButton, renderDivider, renderContainer, renderImage, renderVideo, renderNavMenu,
-  esc, fmt,
+  esc, fmt, limitIdx,
 } from "./hoja-render.js";
 import { TEMPLATES, TEMPLATE_CATEGORIES, GRID_COLS, GRID_ROWS, layoutThumb } from "./hoja-templates.js";
 import { findPlacement, pushDown, isFree, bottomOf } from "./hoja-layout.js";
@@ -731,7 +731,19 @@ export async function render(mount, ctx) {
       ${["n", "s", "e", "w", "ne", "nw", "se", "sw"].map((h) => `<span class="ho-handle h-${h}" data-h="${h}"></span>`).join("")}
       <span class="ho-obj-size"></span>`;
 
-    el.addEventListener("pointerdown", (e) => onObjPointerDown(e, o.id));
+    // En fase de captura: en modo diseño el objeto recibe el puntero ANTES que su contenido (p. ej. el mapa de Leaflet,
+    // que lo usaba para desplazarse y el objeto no se podía mover). Los hijos de un contenedor tienen su propio manejador.
+    el.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".ho-child") && el.contains(e.target.closest(".ho-child"))) return;
+      onObjPointerDown(e, o.id);
+    }, true);
+    // Cursor de redimensionar al acercarse al borde (como Qlik): todo el borde sirve, no solo los puntos.
+    el.addEventListener("pointermove", (e) => {
+      if (!st.edit || e.buttons) return;
+      const h = edgeHandle(el, e.clientX, e.clientY);
+      el.style.cursor = h ? EDGE_CURSOR[h] : "";
+    });
+    el.addEventListener("pointerleave", () => { el.style.cursor = ""; });
     // Doble clic en un Texto (modo diseño): escribir en línea. Va en el contenedor del objeto, que no se reemplaza al
     // seleccionarlo (el cuerpo sí se vuelve a dibujar entre el 1.er y el 2.º clic y el navegador no veía el doble clic).
     el.addEventListener("dblclick", (e) => {
@@ -987,6 +999,24 @@ export async function render(mount, ctx) {
     return walk(st.sheet?.objects) || displayOf(field) || field;
   }
 
+  /**
+   * «Limitación» de la dimensión, como en Qlik: Top N, Bottom N o mayor / menor que un valor de la primera medida.
+   * Se guarda en item.limit = {mode, n, value}. La antigua Top N de Módulos adicionales (addons.limit) se muestra aquí.
+   */
+  function limitField(item, p) {
+    const lim = item.limit || (Number(p.addons?.limit) > 0 ? { mode: "top", n: Number(p.addons.limit) } : null);
+    const mode = lim?.mode || "";
+    const m0 = p.measures?.[0] ? itemLabel(p.measures[0]) : "la medida";
+    const opts = [["", "Sin limitación"], ["top", "Mayores (Top N)"], ["bottom", "Menores (Bottom N)"],
+      ["gt", "Medida mayor que"], ["ge", "Medida mayor o igual que"], ["lt", "Medida menor que"], ["le", "Medida menor o igual que"]];
+    const byN = mode === "top" || mode === "bottom";
+    return `<div class="ho-p-field"><label class="ho-p-label">Limitación</label>
+        <select data-item-limit>${opts.map(([v, l]) => `<option value="${v}" ${mode === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+      ${mode ? `<div class="ho-p-field"><label class="ho-p-label">${byN ? "Cantidad de valores" : "Valor"}</label>
+        <input data-item-limitval type="number" ${byN ? 'min="1" max="1000" step="1"' : 'step="any"'} value="${esc(byN ? (lim.n ?? 10) : (lim.value ?? 0))}" /></div>
+        <p class="ho-p-hint">${byN ? `Los ${esc(lim.n ?? 10)} valores con ${mode === "top" ? "mayor" : "menor"} ${esc(m0)}.` : `Solo los valores cuya ${esc(m0)} cumple la condición.`}</p>` : ""}`;
+  }
+
   /** Campo «Formato» del panel de propiedades (botón + panel desplegable del módulo de formato). */
   function fmtField(item, kind) {
     const own = item.fmt && item.fmt !== "auto";
@@ -1154,6 +1184,8 @@ export async function render(mount, ctx) {
   }
 
   async function renderContent(o) {
+    // Pantalla completa abierta en Diseñar: lo que se cambia en Propiedades se ve también en la vista ampliada.
+    if (fullId && o.id === fullId && els.has(`${fullId}__full`)) renderContent({ ...o, id: `${fullId}__full` });
     const el = elFor(o.id);
     if (!el) return;
     const inner = el.querySelector(".ho-obj-inner");
@@ -1388,8 +1420,11 @@ export async function render(mount, ctx) {
         const by = p.sort?.by;
         if (by === "dim") cols.sort((a, b) => (p.sort.dir === "desc" ? -1 : 1) * a.label.localeCompare(b.label, "es", { numeric: true }));
         else cols.sort((a, b) => (by === "measure" && p.sort.dir === "asc" ? -1 : 1) * (b.width - a.width));
-        const lim = Number(p.addons?.limit) || 0;
-        if (lim > 0) cols = cols.slice(0, lim);
+        // Limitación de la dimensión (Top / Bottom N o mayor / menor que), sobre el ancho de cada columna.
+        {
+          const keep = limitIdx(cols.map((_, k) => k), [{ values: cols.map((c) => c.width) }], p);
+          cols = keep.map((k) => cols[k]);
+        }
         const destroy = renderMekko(body, p, { cols, segNames }, {
           onSelect: !st.edit ? (v) => toggleSelection(dimFields[0].field, v) : null,
           selectedValues: st.selections[dimFields[0].field] || [],
@@ -1964,6 +1999,16 @@ export async function render(mount, ctx) {
   }
 
   /* ---------------- Selección del objeto, mover y redimensionar ---------------- */
+  const EDGE = 8;
+  const EDGE_CURSOR = { n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", ne: "nesw-resize", sw: "nesw-resize", nw: "nwse-resize", se: "nwse-resize" };
+  /** Asa de redimensionar según la posición del puntero respecto al borde del objeto («se», «n»…), o null en el centro. */
+  function edgeHandle(el, x, y) {
+    const r = el.getBoundingClientRect();
+    if (x < r.left - 2 || x > r.right + 2 || y < r.top - 2 || y > r.bottom + 2) return null;
+    const v = y - r.top <= EDGE ? "n" : r.bottom - y <= EDGE ? "s" : "";
+    const h = x - r.left <= EDGE ? "w" : r.right - x <= EDGE ? "e" : "";
+    return v + h || null;
+  }
   function select(id) {
     if (!st.edit) return;
     if (st.selectedId === id) return;
@@ -1975,13 +2020,16 @@ export async function render(mount, ctx) {
 
   function onObjPointerDown(e, id) {
     if (!st.edit || e.button !== 0) return;
-    if (e.target.closest(".ho-obj-tool, .ho-empty-add, input, select, textarea, .ho-obj-addtitle")) return;
+    if (e.target.closest(".ho-obj-tool, .ho-empty-add, input, select, textarea, .ho-obj-addtitle, [contenteditable=true]")) return;
     e.stopPropagation();
+    // Sin esto el navegador empieza a seleccionar texto o arrastrar una imagen y el objeto no se mueve.
+    e.preventDefault();
     select(id);
     const obj = objById(id);
     const el = els.get(id);
     if (!obj || !el) return;
-    const handle = e.target.closest(".ho-handle")?.dataset.h || null;
+    // Redimensionar desde un punto o desde cualquier parte del borde (franja de EDGE px), esté o no seleccionado.
+    const handle = e.target.closest(".ho-handle")?.dataset.h || edgeHandle(el, e.clientX, e.clientY);
     const start = { x: obj.x, y: obj.y, w: obj.w, h: obj.h };
     const sx = e.clientX;
     const sy = e.clientY;
@@ -2914,17 +2962,7 @@ export async function render(mount, ctx) {
                   <option value="avg" ${item.trendType === "avg" ? "selected" : ""}>Media</option>
                 </select></div>` : ""}` : ""}
             ${!isMeasure ? fmtField(item, "dimension") : ""}
-            <div class="ho-p-field"><label class="ho-p-label">Ordenar por este ${isMeasure ? "valor" : "campo"}</label>
-              <select data-item-sort>
-                <option value="" ${!item.sort ? "selected" : ""}>No ordenar por aquí</option>
-                ${isMeasure
-                  ? `<option value="num-desc" ${item.sort === "num-desc" ? "selected" : ""}>Numérico, mayor → menor</option>
-                     <option value="num-asc" ${item.sort === "num-asc" ? "selected" : ""}>Numérico, menor → mayor</option>`
-                  : `<option value="alpha-asc" ${item.sort === "alpha-asc" ? "selected" : ""}>Alfabético, A → Z</option>
-                     <option value="alpha-desc" ${item.sort === "alpha-desc" ? "selected" : ""}>Alfabético, Z → A</option>
-                     <option value="num-asc" ${item.sort === "num-asc" ? "selected" : ""}>Numérico, menor → mayor</option>
-                     <option value="num-desc" ${item.sort === "num-desc" ? "selected" : ""}>Numérico, mayor → menor</option>`}
-              </select></div>
+            ${!isMeasure && i === 0 && p.measures?.length && def.type !== "pivot" ? limitField(item, p) : ""}
             ${item.source === "field" ? `<p class="ho-p-hint">Campo: <code>${esc(item.field)}</code> · tabla <code>${esc(item.table)}</code></p>` : ""}
             <button class="ho-btn danger small" data-item-del>Eliminar</button>
           </div>
@@ -2997,10 +3035,7 @@ export async function render(mount, ctx) {
     const modulos = def.noData || obj.type === "filterpane" || obj.type === "kpi"
       ? `<p class="ho-p-none">Este objeto no admite módulos adicionales.</p>`
       : sub("manejo", "Manejo de datos", `
-          <div class="ho-p-field"><label class="ho-p-label" for="pLimit">Limitación</label>
-            <select id="pLimitMode"><option value="0" ${!p.addons?.limit ? "selected" : ""}>Sin limitación</option><option value="n" ${p.addons?.limit ? "selected" : ""}>Valores fijos (Top N)</option></select></div>
-          ${p.addons?.limit ? `<div class="ho-p-field"><label class="ho-p-label" for="pLimit">Número de valores</label><input id="pLimit" type="number" min="1" max="500" value="${Number(p.addons.limit)}" /></div>` : ""}
-          <p class="ho-p-hint">La limitación se aplica sobre el orden elegido en «Ordenar».</p>
+          <p class="ho-p-hint">Para mostrar solo el Top N o los valores mayores o menores que un número, abre la dimensión en «Datos» → «Limitación».</p>
           <label class="ho-check"><input type="checkbox" id="pIncludeZero" ${p.addons?.includeZero !== false ? "checked" : ""}/> Incluir valores cero</label>
           <p class="ho-p-hint">Si lo desactivas, se ocultan las dimensiones cuyo valor de medida es 0 o nulo.</p>
           <div class="ho-p-field"><label class="ho-p-label" for="pCalcCond">Condición de cálculo (expresión)</label>
@@ -3313,14 +3348,33 @@ export async function render(mount, ctx) {
       d.querySelector("[data-item-trendtype]")?.addEventListener("change", (e) => {
         updateObjProps(obj, () => { list[i].trendType = e.target.value; });
       });
-      d.querySelector("[data-item-sort]")?.addEventListener("change", (e) => {
-        // Ordenar por un ítem concreto es equivalente a fijar el orden global
-        // sobre esa dimensión/medida; mantenemos ambos coherentes.
-        updateObjProps(obj, () => {
-          list[i].sort = e.target.value;
-          applyItemSortToGlobal(obj, kind, i);
-        });
+      // Limitación de la dimensión (Top N, Bottom N, mayor / menor que). Reemplaza la Top N de Módulos adicionales.
+      // Tras redibujar el panel la dimensión sigue abierta, para escribir el número sin volver a desplegarla.
+      const keepOpen = () => {
+        const { kind: k, i: n } = d.dataset;
         rerenderPane();
+        const again = $("#hoProps").querySelector(`details.ho-item[data-kind="${k}"][data-i="${n}"]`);
+        if (again) again.open = true;
+      };
+      d.querySelector("[data-item-limit]")?.addEventListener("change", (e) => {
+        const mode = e.target.value;
+        updateObjProps(obj, () => {
+          const prev = list[i].limit || (Number(obj.props.addons?.limit) > 0 ? { n: Number(obj.props.addons.limit) } : {});
+          list[i].limit = mode ? { mode, n: prev.n ?? 10, value: prev.value ?? 0 } : null;
+          if (!list[i].limit) delete list[i].limit;
+          if (obj.props.addons) obj.props.addons.limit = 0;
+        });
+        keepOpen();
+      });
+      d.querySelector("[data-item-limitval]")?.addEventListener("change", (e) => {
+        const lim = list[i].limit;
+        if (!lim) return;
+        const n = Number(e.target.value);
+        updateObjProps(obj, () => {
+          if (lim.mode === "top" || lim.mode === "bottom") lim.n = Math.max(1, Math.min(1000, Math.round(n) || 10));
+          else lim.value = Number.isFinite(n) ? n : 0;
+        });
+        keepOpen();
       });
       d.querySelector("[data-item-del]")?.addEventListener("click", () => {
         updateObjProps(obj, () => { list.splice(i, 1); });
@@ -3394,14 +3448,6 @@ export async function render(mount, ctx) {
     }));
 
     // Módulos adicionales
-    pane.querySelector("#pLimitMode")?.addEventListener("change", (e) => {
-      updateObjProps(obj, () => { p.addons.limit = e.target.value === "n" ? 10 : 0; });
-      rerenderPane();
-    });
-    pane.querySelector("#pLimit")?.addEventListener("change", (e) => {
-      const n = Math.max(1, Math.min(500, Number(e.target.value) || 1));
-      updateObjProps(obj, () => { p.addons.limit = n; });
-    });
     pane.querySelector("[data-ref-add]")?.addEventListener("click", () => {
       updateObjProps(obj, () => { p.addons.refLines.push({ label: "Referencia", value: 0, color: "#A12D36" }); });
       rerenderPane();
@@ -3905,13 +3951,24 @@ export async function render(mount, ctx) {
     });
   }
 
+  let fullId = null; // objeto en pantalla completa
   function expandObject(id) {
     const o = objById(id);
     if (!o) return;
     const def = getType(o.type);
+    // En Diseñar, como en Qlik, el panel de propiedades sigue visible a la derecha para editar el gráfico ampliado.
+    const beside = st.edit;
+    if (beside) {
+      if (!st.propsOpen) { st.propsOpen = true; renderChrome(); }
+      select(id);
+    }
     openModalHtml(`
       <div class="ho-modal-head"><h3>${esc(o.props.title || def.label)}</h3><button class="ho-x" data-close>✕</button></div>
-      <div class="ho-modal-body full"><div class="ho-full-host" id="fullHost"></div></div>`, "full");
+      <div class="ho-modal-body full"><div class="ho-full-host" id="fullHost"></div></div>`, beside ? "full beside" : "full");
+    if (beside) {
+      const pr = $("#hoProps").getBoundingClientRect(), rr = root.getBoundingClientRect();
+      modal.style.right = `${Math.max(0, rr.right - pr.left)}px`;
+    }
     // Reutiliza el render del objeto en un contenedor temporal.
     const host = modal.querySelector("#fullHost");
     const tmp = document.createElement("div");
@@ -3920,8 +3977,9 @@ export async function render(mount, ctx) {
     host.appendChild(tmp);
     const fakeId = `${id}__full`;
     els.set(fakeId, tmp);
+    fullId = id;
     renderContent({ ...o, id: fakeId });
-    modal._cleanup = () => { destroyContent(fakeId); els.delete(fakeId); tokens.delete(fakeId); };
+    modal._cleanup = () => { fullId = null; modal.style.right = ""; destroyContent(fakeId); els.delete(fakeId); tokens.delete(fakeId); };
   }
 
   /* ---------------- Plantillas ---------------- */

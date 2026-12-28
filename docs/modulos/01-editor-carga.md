@@ -114,9 +114,11 @@ archivo que otra. Duplicar un bloque con otro nombre (y, por ejemplo, un `CASE W
   `TableRepository.createTable` (origen «Script SQL»), `TableStore.save` y perfiles de columnas. En cada recarga las tablas
   de origen «Script SQL» se recalculan desde su sentencia, en el orden del script (una puede leer otra creada antes).
   Los campos calculados se reaplican también a ellas (`withCalculated`), al final de la cadena de sentencias de la tabla.
-- **Dónde va lo insertado**: al cargar o insertar desde un archivo, una conexión (normal, big data o directa) o con «Insertar
-  script», si la pestaña activa ya tiene código se pregunta **Debajo del script actual / Pestaña nueva** (`askWhere`, en
-  `addSections` y `addBlock`). Al cargar una cápsula en una app con script guardado, su bloque
+- **Dónde va lo insertado (sin preguntar)**: al cargar o insertar desde un archivo, una conexión (normal, big data o
+  directa) o con «Insertar script», el bloque va a la **pestaña activa**: si está vacía (primera carga, o una «Hoja 2» recién
+  creada) la llena; si ya tiene script, queda **debajo** automáticamente (`addSections` y `addBlock` con `planInsertion`).
+  Ya no existe la ventana «¿Dónde pongo la tabla?». Solo se pregunta si la tabla ya tiene un bloque en el script
+  (`askExisting`: reemplazar, añadir igualmente o no tocar). Al cargar una cápsula en una app con script guardado, su bloque
   (`CREATE TABLE t AS SELECT campos FROM read_file('capsule://c');`) se añade en una pestaña propia, para que la carga
   siguiente no la retire.
 - **Campos explícitos**: al subir un archivo, cargar hojas de Excel o insertar desde una conexión, el bloque lista todos los campos reales
@@ -245,9 +247,8 @@ sigue aceptándose en `POST /connections/{id}/load` y en la recarga del script. 
 - Frontend: `frontend/js/app-editor.js`.
   - `doUpload()` → `loadDataFile()` de `upload-file.js` (valida, abre `openWorkbookPicker` para libros y llama
     `POST /tables/inspect/{id}/load`) → `addSections()`.
-  - `addSections(entries)`: una sección por tabla al final del script (`insertAtCursor(…, {atEnd:true})` + `planInsertion`,
-    que solo inserta), nombre de pestaña único (`Hoja (2)` si se repite), `askExisting()` si la tabla ya tiene bloque
-    (`findTableBlock` en todo el script), y una versión con `PUT /script`.
+  - `addSections(entries)`: cada tabla va debajo del código de la pestaña activa (`planInsertion`, que solo inserta),
+    `askExisting()` si la tabla ya tiene bloque (`findTableBlock` en todo el script), y una versión con `PUT /script`.
   - Conexiones: `openDataSelector` → `loadMany` → `doLoadConnections(conn, paramsList)` → `loadOneTable` (normal/directa)
     o `bigLoadOne` (big data por segmentos) por tabla → `addSections`.
   - Otros: `getCode()/setCode()`, `saveScript()` (`PUT /script`), `runNow()` (`POST /script/run`), `renderConnections()`.
@@ -275,3 +276,13 @@ sigue aceptándose en `POST /connections/{id}/load` y en la recarga del script. 
 - **⇥ Sangrar**: igual que antes.
 - **Ver una vista previa de los datos** (`js/editor-workflow.js`): abre el **Flujo de datos**, un workflow de 5 etapas conectadas (Fuente → Extracción → Transformación → Modelo → Asociaciones) con indicadores, recorrido resaltado al pasar el cursor y, al hacer clic en una tabla, sus campos (los comentados tachados) y una muestra real de datos; «Ir al bloque en el script» salta a su `LOAD`.
 - **Guardar script** (`Ctrl+S`): pide una descripción del cambio y crea una **versión** nueva (ver [13 · Versiones del script](./13-notas-agente.md)).
+
+## Carga sin pasos técnicos y cronómetro real
+- **Mensajes para la persona**: la ventana de carga y la bandeja «Resultado» pasan cada línea del motor por `friendly()`
+  (`app-editor.js`): «Conectando con X y trayendo T…» → «Cargando tabla T…»; Parquet, segmentos, formato columnar, motor y
+  rutas no se muestran («Trayendo los datos…», «N filas cargadas.»); líneas internas como «Script en SQL interpretado» o
+  «recalculada desde su sentencia» se ocultan. Siguen las tarjetas de tabla (filas y campos), «Tus datos están listos» y los
+  errores en lenguaje claro. «Ver detalle» conserva los avisos.
+- **Cronómetro**: cuenta solo la carga. `confirmBox` y `askExisting` envuelven su espera en `whilePaused()`, que llama a
+  `pause()` / `resume()` del progreso abierto (`progNow`): el tiempo que la persona tarda en responder no suma, ni en el
+  contador ni en «duración».

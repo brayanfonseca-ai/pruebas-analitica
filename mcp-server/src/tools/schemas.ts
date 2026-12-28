@@ -162,6 +162,14 @@ const sheetObjectSchema = z
             field: z.string(),
             pivot: z.enum(["row", "col"]).optional().describe("Solo pivot: la dimension va en Filas (row) o en Columnas (col)."),
             label: z.string().optional(),
+            limit: z
+              .object({
+                mode: z.enum(["top", "bottom", "gt", "ge", "lt", "le"]),
+                n: z.number().int().min(1).optional().describe("top/bottom: cuantos valores (default 10)."),
+                value: z.number().optional().describe("gt/gte/lt/lte: el umbral de la primera medida."),
+              })
+              .optional()
+              .describe("Limitacion de la 1.a dimension, como Qlik, sobre la PRIMERA medida: top N, bottom N, o solo los valores con medida > (gt) | >= (ge) | < (lt) | <= (le) value. Se guarda en props.dims[0].limit. Aplica a bar, line, pie, table, combo, mekko…"),
           }).passthrough(),
         ])).min(1),
       ])

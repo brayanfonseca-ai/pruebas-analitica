@@ -600,9 +600,33 @@ export async function render(mount, ctx) {
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   }
 
+  /** Mensajes del motor → solo lo que le importa a la persona (sin Parquet, segmentos, motor ni rutas). "" = no se muestra. */
+  function friendly(t) {
+    const s = String(t || "").trim();
+    const rules = [
+      [/^Script en SQL interpretado\.?$/i, ""], [/^Tabla «[^»]+» recalculada desde su sentencia del script.*$/i, ""], [/^Script guardado como v\d+\.?$/i, ""],
+      [/^La tabla está particionada/i, ""], [/^Ejecutando la carga en el motor…?$/i, "Ejecutando la carga…"],
+      [/^Conectando con «[^»]*» y trayendo (.+?)…?$/i, "Cargando tabla $1…"],
+      [/^Extrayendo (.+?)(\s*\(.*\))?…?$/i, "Cargando tabla $1…"],
+      [/^Ejecutando la consulta SQL en la fuente.*$/i, "Ejecutando la consulta…"],
+      [/^Big data: (.+?) completa, por segmentos.*$/i, "Cargando tabla $1 completa…"],
+      [/^(?:Simulador:|Athena está exportando|Descargando segmentos|Contando filas|Convirtiendo).*$/i, "Trayendo los datos…"],
+      [/^Recib(?:iendo|idas)( [\d.]+)? filas.*$/i, (m, n) => (n ? `Recibidas${n} filas` : "Recibiendo filas…")],
+      [/^Materializando la tabla en el modelo…?$/i, "Guardando la tabla…"],
+      [/^Registrando el esquema en el modelo.*$/i, "Registrando la tabla…"],
+      [/^([\d.]+) filas en [\d.]+ segmentos.*$/i, "$1 filas cargadas."],
+    ];
+    for (const [re, to] of rules) if (re.test(s)) return s.replace(re, to);
+    return s.replace(/\s*·\s*[\d.,]+ MB$/i, "").replace(/\bparquet\b|\bsegmentos?\b|\bcolumnar\b/gi, "datos");
+  }
+
+  /** Carga en curso: su cronómetro se detiene mientras la persona responde una pregunta. */
+  let progNow = null;
+  const whilePaused = async (p) => { progNow?.pause(); try { return await p; } finally { progNow?.resume(); } };
+
   /** Ventana de confirmación propia (los `confirm()` del navegador no se ven bien ni se pueden probar). Resuelve true/false. */
   function confirmBox({ title, html, ok = "Aceptar", cancel = "Cancelar", danger = false }) {
-    return new Promise((resolve) => {
+    return whilePaused(new Promise((resolve) => {
       const bd = document.createElement("div");
       bd.className = "ed-modal-backdrop";
       bd.innerHTML = `<div class="ed-modal" role="dialog" aria-modal="true"><div class="ed-modal-head"><h3>${esc(title)}</h3><button class="ho-x" data-v="0" aria-label="Cerrar">✕</button></div>
@@ -614,7 +638,7 @@ export async function render(mount, ctx) {
       document.addEventListener("keydown", onKey, true);
       bd.querySelectorAll("[data-v]").forEach((b) => b.addEventListener("click", () => done(b.dataset.v === "1")));
       bd.querySelector('[data-v="1"]').focus();
-    });
+    }));
   }
 
   /**
@@ -658,7 +682,7 @@ export async function render(mount, ctx) {
     // Modal de progreso emergente (adicional a la bandeja inferior .ed-console).
     const prog = openLoadProgress("Ejecución del script de carga");
     setBottom("resultado");
-    bottom.innerHTML = `<pre class="ed-console"><span class="log ok">▶ Ejecutando la carga en el motor…</span></pre>`;
+    bottom.innerHTML = `<pre class="ed-console"><span class="log ok">▶ Ejecutando la carga…</span></pre>`;
     try {
       if (dirty && canEdit) {
         prog.step("Guardando script…");
@@ -666,13 +690,13 @@ export async function render(mount, ctx) {
         dirty = false; genBadge.textContent = `editado · v${sv.version}`;
         if (sv.version_created) prog.step(`Script guardado como v${sv.version}.`);
       }
-      prog.step("Ejecutando la carga en el motor…");
+      prog.step("Ejecutando la carga…");
       const result = await runScript(ctx.appId);
       // Volcar cada línea del log del motor como paso (estado reutilizando logClass),
       // y también en la bandeja inferior (no se degrada).
       const log = result.log || [];
       log.forEach((l) => prog.step(l, logClass(l)));
-      const lines = log.map((l) => `<span class="log ${logClass(l)}">${esc(l)}</span>`).join("\n");
+      const lines = log.map(friendly).filter(Boolean).map((l) => `<span class="log ${logClass(l)}">${esc(l)}</span>`).join("\n");
       bottom.innerHTML = `<pre class="ed-console">${lines}</pre>`;
       let shown = [...(result.tables || [])];
       prog.tables(shown);
@@ -702,10 +726,10 @@ export async function render(mount, ctx) {
               pending.delete(id);
               waitMsgs.push(`La carga big data de «${j.name}» no terminó: ${st.message || st.state}.`);
               prog.step(`ADVERTENCIA: la carga big data de ${j.name} no terminó: ${st.message || st.state}`, "warn");
-            } else now.push(`${j.name}: ${st.step || "en curso"}`);
+            } else now.push(`${j.name}: ${friendly(st.step) || "en curso"}`);
           }
           if (pending.size) {
-            const txt = `Esperando la carga big data en segundo plano · ${now.join(" · ")}`;
+            const txt = `Esperando que terminen las tablas grandes · ${now.join(" · ")}`;
             const el = loadModal.querySelector("#lpNowTxt"); if (el) el.textContent = txt;
             await new Promise((r) => setTimeout(r, 3000));
           }
@@ -877,28 +901,9 @@ export async function render(mount, ctx) {
     applyEdit(text, p.at, p.at, p.str, p.blockEnd);
   }
 
-  /** La pestaña activa ya tiene código: ¿lo nuevo va debajo o en pestaña(s) nueva(s)? Devuelve "here" | "new" | "cancel". */
-  function askWhere(secName, count) {
-    return new Promise((resolve) => {
-      const bd = document.createElement("div");
-      bd.className = "ed-modal-backdrop";
-      bd.id = "edAskWhere";
-      bd.innerHTML = `<div class="ed-modal" role="dialog" aria-modal="true"><div class="ed-modal-head"><h3>¿Dónde pongo ${count === 1 ? "la tabla" : `las ${count} tablas`}?</h3><button class="ho-x" data-v="cancel" aria-label="Cerrar">✕</button></div>
-        <div class="ed-modal-body"><p>La pestaña <strong>«${esc(secName)}»</strong> ya tiene código.</p>
-          <p class="ed-muted">«Debajo» añade el bloque de carga al final de esta pestaña. «Pestaña nueva» crea una pestaña por tabla. En los dos casos no se borra nada de lo que ya hay.</p></div>
-        <div class="ed-modal-foot"><button class="ho-btn" data-v="cancel">Cancelar</button><button class="ho-btn" data-v="new">Pestaña nueva</button><button class="ho-btn primary" data-v="here">Debajo del script actual</button></div></div>`;
-      document.body.appendChild(bd);
-      const done = (v) => { document.removeEventListener("keydown", onKey, true); bd.remove(); resolve(v); };
-      const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); done("cancel"); } };
-      document.addEventListener("keydown", onKey, true);
-      bd.querySelectorAll("[data-v]").forEach((b) => b.addEventListener("click", () => done(b.dataset.v)));
-      bd.querySelector('[data-v="here"]').focus();
-    });
-  }
-
   /** Pregunta qué hacer cuando la tabla ya tiene un bloque en la pestaña. Devuelve "replace" | "append" | "cancel". */
   function askExisting(name, secName) {
-    return new Promise((resolve) => {
+    return whilePaused(new Promise((resolve) => {
       const bd = document.createElement("div");
       bd.className = "ed-modal-backdrop";
       bd.id = "edAskExisting";
@@ -912,7 +917,7 @@ export async function render(mount, ctx) {
       document.addEventListener("keydown", onKey, true);
       bd.querySelectorAll("[data-v]").forEach((b) => b.addEventListener("click", () => done(b.dataset.v)));
       bd.querySelector('[data-v="replace"]').focus();
-    });
+    }));
   }
 
   /**
@@ -937,20 +942,13 @@ export async function render(mount, ctx) {
       text = getCode(); t = activeTarget(text);
       hit = sqlMode() ? findTableBlock(text, name, t.sec.index, t.sec.end) : null;
     }
-    let tabNew = null;
     if (hit && choice === "replace") applyEdit(text, hit.start, hit.end, block, hit.start + block.length);
     else {
-      // Igual que al cargar (archivos, conexiones, big data, directa): con código en la pestaña, la persona elige dónde va.
-      const body = !hit && text.slice(bodyStart(text, t.sec), t.sec.end).trim();
-      const place = body ? await askWhere(t.sec.name, 1) : "here";
-      if (place === "cancel") return "El script no se tocó.";
+      // Sin preguntar dónde: pestaña activa vacía se llena; con script, el bloque queda debajo.
       text = getCode(); t = activeTarget(text);
-      if (place === "new") {
-        tabNew = freeTabName(name);
-        insertAtCursor(`${sqlMode() ? "-- #pestaña" : "///$tab"} ${tabNew}\n${block}`, { atEnd: true });
-      } else { const p = planInsertion(text, t.sec, t.cursor, block); applyEdit(text, p.at, p.at, p.str, p.blockEnd); }
+      const p = planInsertion(text, t.sec, t.cursor, block); applyEdit(text, p.at, p.at, p.str, p.blockEnd);
     }
-    const where = `en la pestaña «${tabNew || t.sec.name}»`;
+    const where = `en la pestaña «${t.sec.name}»`;
     const did = hit && choice === "replace" ? `Bloque de ${name} reemplazado ${where}` : `Bloque de ${name} añadido ${where} sin tocar el resto`;
     try {
       const sv = await putScript(ctx.appId, getCode(), versionMsg || `Bloque de ${name}`);
@@ -1176,7 +1174,7 @@ export async function render(mount, ctx) {
       }
       const j = await getBigLoad(ctx.appId, job.id);
       if (modalOpen) {
-        const txt = j.segments_total ? `${j.step} · ${fmtMB(j.bytes)}` : j.step;
+        const txt = friendly(j.step) || "Cargando…";
         live.textContent = txt;
         const now = loadModal.querySelector("#lpNowTxt");
         if (now) now.textContent = txt;
@@ -1199,27 +1197,13 @@ export async function render(mount, ctx) {
    * Si la tabla ya tiene un bloque de carga en alguna sección, pregunta: reemplazar solo ese bloque, añadir otra sección
    * igualmente o no tocar el script. Al final guarda UNA versión nueva en el historial. Devuelve el mensaje para la persona.
    */
-  /** Nombre libre para una pestaña nueva de la tabla `name` (o `wanted`): «Ventas», «Ventas (2)»… */
-  function freeTabName(name, wanted) {
-    const used = new Set(parseSections(getCode()).map((s) => s.name.toLowerCase()));
-    let tab = String(wanted || name).replace(/\s+/g, " ").trim() || String(name), n = 2;
-    // Dos libros pueden traer una hoja con el mismo nombre: la segunda pestaña se llama como su tabla («Libro2_Datos»).
-    if (used.has(tab.toLowerCase()) && !used.has(String(name).toLowerCase())) tab = String(name);
-    const base = tab;
-    while (used.has(tab.toLowerCase())) tab = `${base} (${n++})`;
-    return tab;
-  }
-
   const addSections = (entries, opts) => serial(() => addSectionsNow(entries, opts));
   async function addSectionsNow(entries, { versionMsg } = {}) {
     if (!canEdit) return "Tu rol no permite editar el script.";
     await syncFromServer();
-    const added = [], replaced = [], skipped = [], here = [];
-    // Dónde va lo cargado: una pestaña vacía se llena sin crear otra; con código, la persona elige (pestaña nueva o debajo).
+    const replaced = [], skipped = [], here = [];
+    // Sin preguntar dónde: va en la pestaña activa (si está vacía la llena; si ya tiene script, queda debajo).
     const t0 = activeTarget(getCode());
-    const body0 = getCode().slice(bodyStart(getCode(), t0.sec), t0.sec.end).trim();
-    let mode = body0 ? await askWhere(t0.sec.name, entries.length) : "here";
-    if (mode === "cancel") return "El script no se tocó.";
     for (const e of entries) {
       const block = cleanBlock(e.block);
       if (!block) continue;
@@ -1234,25 +1218,18 @@ export async function render(mount, ctx) {
           if (hit) { applyEdit(text, hit.start, hit.end, block, hit.start + block.length); replaced.push(e.name); continue; }
         }
       }
-      if (mode === "here") {
-        // Debajo del código de la pestaña activa (o dentro de ella si está vacía), sin crear pestañas.
-        text = getCode();
-        const sec = parseSections(text).find((s) => s.name === t0.sec.name && s.index >= t0.sec.index) || activeTarget(text).sec;
-        const p = planInsertion(text, sec, null, `${e.note ? `-- ${e.note}\n` : ""}${block}`);
-        applyEdit(text, p.at, p.at, p.str, p.blockEnd);
-        here.push(e.name);
-        continue;
-      }
-      const tab = freeTabName(e.name, e.tab);
-      insertAtCursor(`-- #pestaña ${tab}\n${e.note ? `-- ${e.note}\n` : ""}${block}`, { atEnd: true });
-      added.push(tab);
+      // Debajo del código de la pestaña activa (o dentro de ella si está vacía), sin crear pestañas.
+      text = getCode();
+      const sec = parseSections(text).find((s) => s.name === t0.sec.name && s.index >= t0.sec.index) || activeTarget(text).sec;
+      const p = planInsertion(text, sec, null, `${e.note ? `-- ${e.note}\n` : ""}${block}`);
+      applyEdit(text, p.at, p.at, p.str, p.blockEnd);
+      here.push(e.name);
     }
-    if (!added.length && !replaced.length && !here.length) return skipped.length ? `El script no se tocó: ${skipped.join(", ")} ya tenía${skipped.length > 1 ? "n" : ""} bloque de carga.` : "";
+    if (!replaced.length && !here.length) return skipped.length ? `El script no se tocó: ${skipped.join(", ")} ya tenía${skipped.length > 1 ? "n" : ""} bloque de carga.` : "";
     const did = [here.length ? `Añadido en la pestaña «${t0.sec.name}»: ${here.join(", ")}` : "",
-      added.length ? `${added.length === 1 ? "Sección" : "Secciones"} nueva${added.length === 1 ? "" : "s"}: ${added.map((t) => `«${t}»`).join(", ")}` : "",
       replaced.length ? `bloque${replaced.length > 1 ? "s" : ""} reemplazado${replaced.length > 1 ? "s" : ""}: ${replaced.join(", ")}` : ""].filter(Boolean).join(" · ");
     try {
-      const sv = await putScript(ctx.appId, getCode(), versionMsg || `Carga de ${[...added, ...replaced].join(", ")}`);
+      const sv = await putScript(ctx.appId, getCode(), versionMsg || `Carga de ${[...here, ...replaced].join(", ")}`);
       dirty = false; genBadge.textContent = `editado · v${sv.version}`;
       return `${did}. Las demás secciones no se tocaron; guardado como v${sv.version}.`;
     } catch (err) {
@@ -1404,6 +1381,8 @@ export async function render(mount, ctx) {
     const STAGES = [["prep", "Preparar", "M4 7h16M4 12h10M4 17h7"], ["conn", "Conectar", "M7 12h10M4 9v6M20 9v6M10 7l-3 5 3 5M14 7l3 5-3 5"],
       ["pull", "Traer datos", "M12 4v12M7 11l5 5 5-5M5 20h14"], ["model", "Modelo listo", "M5 12l4 4 10-10"]];
     const t0 = performance.now();
+    let idle = 0, idleSince = 0; // tiempo detenido (preguntas al usuario)
+    const elapsed = () => ((idleSince || performance.now()) - t0 - idle) / 1000;
     loadModal.innerHTML = `
       <div class="ed-modal lp" role="dialog" aria-modal="true" aria-label="Carga de datos">
         <div class="lp-aurora" aria-hidden="true"></div>
@@ -1418,12 +1397,12 @@ export async function render(mount, ctx) {
         <div class="lp-now" id="lpNow"><span class="lp-dot"></span><span id="lpNowTxt">Preparando…</span></div>
         <div class="lp-tables" id="lpTables"></div>
         <div class="lp-result" id="lpResult" hidden></div>
-        <details class="lp-log"><summary>Ver detalle técnico <em id="lpLogN">0</em></summary><ol id="lpLog"></ol></details>
+        <details class="lp-log"><summary>Ver detalle <em id="lpLogN">0</em></summary><ol id="lpLog"></ol></details>
         <footer class="lp-foot" id="lpFoot"><button class="ho-btn" id="lpClose" disabled>Cerrar</button></footer>
       </div>`;
     loadModal.hidden = false;
     const $l = (s) => loadModal.querySelector(s);
-    const timer = setInterval(() => { const e = $l("#lpTime"); if (e) e.textContent = `${((performance.now() - t0) / 1000).toLocaleString("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`; }, 100);
+    const timer = setInterval(() => { const e = $l("#lpTime"); if (e) e.textContent = `${elapsed().toLocaleString("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`; }, 100);
     const warns = [];
     let stage = 0;
     const setStage = (n, state = "") => {
@@ -1451,9 +1430,10 @@ export async function render(mount, ctx) {
       requestAnimationFrame(run);
     });
     const seenTables = new Map();
-    const close = () => { clearInterval(timer); loadModal.hidden = true; loadModal.innerHTML = ""; };
+    const close = () => { clearInterval(timer); if (progNow === api) progNow = null; loadModal.hidden = true; loadModal.innerHTML = ""; };
     const finish = (ok) => {
       clearInterval(timer);
+      if (idleSince) { idle += performance.now() - idleSince; idleSince = 0; }
       $l("#lpOrb").classList.add(ok ? "ok" : "bad");
       $l("#lpNow").hidden = true;
       const b = $l("#lpClose"); b.disabled = false; b.addEventListener("click", close);
@@ -1462,10 +1442,13 @@ export async function render(mount, ctx) {
       document.addEventListener("keydown", onKey);
     };
     const api = {
+      pause() { if (!idleSince) idleSince = performance.now(); },
+      resume() { if (idleSince) { idle += performance.now() - idleSince; idleSince = 0; } },
       /** Añade un paso. estado: '' | 'ok' | 'warn' | 'err'. */
       step(text, estado = "") {
-        const t = human(text);
+        const raw = human(text), t = friendly(raw);
         const li = document.createElement("li");
+        if (!t) return li;
         li.className = estado || logClass(t) || "";
         li.textContent = t;
         $l("#lpLog").appendChild(li);
@@ -1473,7 +1456,7 @@ export async function render(mount, ctx) {
         if (/^ADVERTENCIA/i.test(t) || estado === "warn") { warns.push(t.replace(/^ADVERTENCIA:\s*/i, "")); return li; }
         const m = t.match(/^Tabla (.+?) lista:\s*([\d.]+) filas y (\d+) campos/i) || t.match(/^Tabla (.+?) lista:\s*([\d.]+) filas, (\d+) campos/i);
         if (m) { seenTables.set(m[1], { rows: Number(m[2].replace(/\./g, "")), fields: Number(m[3]) }); setStage(2); }
-        const sg = stageOf(t);
+        const sg = stageOf(raw);
         if (sg >= 0) setStage(sg);
         if (!/^\s*·/.test(t) && !/^Carga completa/i.test(t)) $l("#lpNowTxt").textContent = t;
         return li;
@@ -1495,7 +1478,7 @@ export async function render(mount, ctx) {
         const cards = [...host.querySelectorAll(".lp-tcard")];
         const rows = cards.reduce((a, c) => a + (Number(c.querySelector("[data-to]")?.dataset.to) || 0), 0);
         const fields = cards.reduce((a, c) => a + (Number(c.querySelector(".sm").textContent) || 0), 0);
-        const secs = ((performance.now() - t0) / 1000).toLocaleString("es-CO", { maximumFractionDigits: 1 });
+        const secs = elapsed().toLocaleString("es-CO", { maximumFractionDigits: 1 });
         const r = $l("#lpResult");
         r.hidden = false;
         r.className = `lp-result ok${warns.length ? " warn" : ""}`;
@@ -1515,11 +1498,12 @@ export async function render(mount, ctx) {
         $l("#lpTitle").textContent = "La carga no se completó";
         const r = $l("#lpResult");
         r.hidden = false; r.className = "lp-result err";
-        r.innerHTML = `<p><b>Qué pasó:</b> ${esc(human(mensajeError || "La carga falló."))}</p><p class="lp-hint">Los datos anteriores se conservan. Revisa el detalle técnico o la conexión e inténtalo de nuevo.</p>`;
+        r.innerHTML = `<p><b>Qué pasó:</b> ${esc(human(mensajeError || "La carga falló."))}</p><p class="lp-hint">Los datos anteriores se conservan. Revisa el detalle o la conexión e inténtalo de nuevo.</p>`;
         $l(".lp-log").open = true;
         finish(false);
       },
     };
+    progNow = api;
     return api;
   }
 

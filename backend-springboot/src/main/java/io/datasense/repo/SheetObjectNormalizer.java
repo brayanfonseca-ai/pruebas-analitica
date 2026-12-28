@@ -206,7 +206,12 @@ final class SheetObjectNormalizer {
         // Tabla dinámica: ubicación de la dimensión (row = filas, col = columnas).
         String pv = str(((Map<String, Object>) m).get("pivot"));
         if (pv.equals("row") || pv.equals("col")) item.put("pivot", pv);
+        // Limitación de la dimensión (como Qlik): {mode: top|bottom|gt|ge|lt|le, n, value} sobre la primera medida.
+        Object lim = ((Map<String, Object>) m).get("limit");
+        if (lim instanceof Map<?, ?> lm && LIMIT_MODES.contains(str(lm.get("mode")))) item.put("limit", new LinkedHashMap<>((Map<String, Object>) lim));
     }
+
+    private static final java.util.Set<String> LIMIT_MODES = java.util.Set.of("top", "bottom", "gt", "ge", "lt", "le");
 
     /** Construye un item de medida interno; {@code null} si el campo no existe. */
     @SuppressWarnings("unchecked")

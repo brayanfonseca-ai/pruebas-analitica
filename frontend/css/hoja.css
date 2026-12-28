@@ -256,14 +256,14 @@
 
 .ho-handle { position: absolute; width: 9px; height: 9px; background: var(--q-green); border: 1px solid #fff; display: none; z-index: 6; }
 .ho.editing .ho-obj.selected .ho-handle { display: block; }
-.h-n { top: -5px; left: calc(50% - 5px); cursor: ns-resize; }
-.h-s { bottom: -5px; left: calc(50% - 5px); cursor: ns-resize; }
-.h-e { right: -5px; top: calc(50% - 5px); cursor: ew-resize; }
-.h-w { left: -5px; top: calc(50% - 5px); cursor: ew-resize; }
-.h-ne { right: -5px; top: -5px; cursor: nesw-resize; }
-.h-nw { left: -5px; top: -5px; cursor: nwse-resize; }
-.h-se { right: -5px; bottom: -5px; cursor: nwse-resize; }
-.h-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.h-n { top: -6px; left: calc(50% - 6px); cursor: ns-resize; }
+.h-s { bottom: -6px; left: calc(50% - 6px); cursor: ns-resize; }
+.h-e { right: -6px; top: calc(50% - 6px); cursor: ew-resize; }
+.h-w { left: -6px; top: calc(50% - 6px); cursor: ew-resize; }
+.h-ne { right: -6px; top: -6px; cursor: nesw-resize; }
+.h-nw { left: -6px; top: -6px; cursor: nwse-resize; }
+.h-se { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.h-sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
 .ho-obj-size {
   position: absolute; right: -1px; bottom: -18px; display: none; background: var(--q-green); color: #fff;
   font-size: 10px; padding: 1px 6px; border-radius: 2px; white-space: nowrap; z-index: 6;

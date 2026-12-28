@@ -137,6 +137,31 @@ function valueColorIndex(key, allLabels, value) {
   return m.get(k);
 }
 
+/**
+ * Limitación de la dimensión, como en Qlik (Datos → dimensión → Limitación): según la PRIMERA medida,
+ *  · top / bottom: solo los N valores mayores / menores;
+ *  · gt / ge / lt / le: solo los valores cuya medida es >, ≥, <, ≤ que un número.
+ * Se aplica sobre `idx` (ya ordenado) y conserva ese orden. Sin limitación en la dimensión se usa la antigua de
+ * Módulos adicionales (addons.limit: los N primeros del orden elegido).
+ */
+export function limitIdx(idx, series, props) {
+  const lim = props.dims?.[0]?.limit;
+  const vals = series?.[0]?.values || [];
+  const v = (i) => Number(vals[i] ?? 0);
+  if (lim && lim.mode && series?.length) {
+    const n = Math.max(1, Math.round(Number(lim.n) || 10));
+    const x = Number(lim.value) || 0;
+    if (lim.mode === "top" || lim.mode === "bottom") {
+      const keep = new Set([...idx].sort((a, b) => (lim.mode === "top" ? v(b) - v(a) : v(a) - v(b))).slice(0, n));
+      return idx.filter((i) => keep.has(i));
+    }
+    const test = { gt: (a) => a > x, ge: (a) => a >= x, lt: (a) => a < x, le: (a) => a <= x }[lim.mode];
+    return test ? idx.filter((i) => test(v(i))) : idx;
+  }
+  const legacy = Number(props.addons?.limit) || 0;
+  return legacy > 0 ? idx.slice(0, legacy) : idx;
+}
+
 export function applySortLimit(result, props) {
   const { labels, series } = shape(result);
   let idx = labels.map((_, i) => i);
@@ -162,8 +187,7 @@ export function applySortLimit(result, props) {
     else if (num) idx.sort((a, b) => Number(labels[a]) - Number(labels[b]));
     else if (props._autoSortMeasure && series.length) idx.sort((a, b) => (series[0].values[b] ?? 0) - (series[0].values[a] ?? 0));
   }
-  const limit = Number(props.addons?.limit) || 0;
-  if (limit > 0) idx = idx.slice(0, limit);
+  idx = limitIdx(idx, series, props);
   return {
     labels: idx.map((i) => labels[i]),
     series: series.map((s) => ({ label: s.label, values: idx.map((i) => s.values[i]) })),
@@ -739,8 +763,7 @@ function renderChainedTable(host, props, result, totals, { dimLabels, measureLab
   if (by === "measure" && series.length) idx.sort((a, b) => sign * ((series[0].values[a] ?? 0) - (series[0].values[b] ?? 0)));
   else if (by === "auto" && props._autoSortMeasure && series.length) idx.sort((a, b) => (series[0].values[b] ?? 0) - (series[0].values[a] ?? 0));
   else idx.sort((a, b) => { for (let k = 0; k < n; k++) { const c = cmpTxt(cols[k][a], cols[k][b]); if (c) return (by === "dim" ? sign : 1) * c; } return 0; });
-  const limit = Number(props.addons?.limit) || 0;
-  if (limit > 0) idx = idx.slice(0, limit);
+  idx = limitIdx(idx, series, props);
 
   const heads = series.map((s, i) => measureLabels[i] || props.measures[i]?.label || s.label || `Medida ${i + 1}`);
   const mFmt = series.map((_, i) => props.measures[i]?.fmt);
