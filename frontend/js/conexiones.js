@@ -188,21 +188,35 @@ function gatewaysView() {
 
 /** Instrucciones de instalación con el token recién emitido (se muestra una sola vez). */
 function tokenModal(name, token, regenerated) {
-  const cmd = `powershell -ExecutionPolicy Bypass -File .\\install-service.ps1 -Url ${location.origin} -Token ${token}`;
+  // La dirección que verá el servidor del cliente: la de este ZENTRA. Si es http (sin certificado), el instalador
+  // necesita -AllowInsecureHttp y lo avisa.
+  const insecure = location.protocol === "http:" && !["localhost", "127.0.0.1"].includes(location.hostname);
+  const cmd = `cd C:\\ZENTRA\\gateway\npowershell -ExecutionPolicy Bypass -File .\\install-service.ps1 -Url ${location.origin} -Token ${token}${insecure ? " -AllowInsecureHttp" : ""}`;
   const m = modal({
     title: regenerated ? `Token nuevo para «${name}»` : `Gateway «${name}» creado`,
+    wide: true,
     body: `<p class="cn-status err" style="margin-top:0">Copia el token ahora: <strong>no se vuelve a mostrar</strong>. Si lo pierdes, genera uno nuevo.</p>
       <div class="cn-code"><button type="button" class="cn-code-copy" data-copy="tok">${svg("copy")} Copiar</button><pre><code id="gwTok">${esc(token)}</code></pre></div>
       <ol class="cn-steps">
-        <li>En un equipo del cliente con acceso al SQL Server, instala <strong>Node.js 18 o superior</strong> y copia la carpeta <code>gateway/</code> de ZENTRA.</li>
-        <li>Abre PowerShell <strong>como administrador</strong> dentro de esa carpeta y ejecuta:</li>
+        <li>En el servidor o equipo del cliente que llega al SQL Server, instala <strong>Node.js 18 o superior</strong> (<a href="https://nodejs.org" target="_blank" rel="noopener">nodejs.org</a>, versión LTS).</li>
+        <li>Descarga el gateway y descomprímelo en <code>C:\\ZENTRA</code> (queda la carpeta <code>C:\\ZENTRA\\gateway</code>):
+          <button type="button" class="q-btn sm" id="gwZip">${svg("download")} Descargar gateway (.zip)</button></li>
+        <li>Abre PowerShell <strong>como administrador</strong> en ese servidor y pega estas dos líneas:</li>
       </ol>
       <div class="cn-code cn-code-wrap"><button type="button" class="cn-code-copy" data-copy="cmd">${svg("copy")} Copiar</button><pre><code id="gwCmd">${esc(cmd)}</code></pre></div>
-      <p class="cfg-hint">En unos segundos el gateway aparece «En línea». Para probar sin instalarlo como servicio: crea <code>gateway.config.json</code> con <code>url</code> y <code>token</code> y ejecuta <code>start-gateway.bat</code>.</p>`,
+      ${insecure ? `<p class="cn-note">Este ZENTRA se publica por <b>http</b>, sin cifrar: el token y los datos viajan en claro hasta el servidor. Por eso el comando lleva <code>-AllowInsecureHttp</code>. Cuando el servidor tenga https, reinstala el gateway sin esa opción.</p>` : ""}
+      <p class="cfg-hint">En unos segundos el gateway aparece «En línea». El registro queda en <code>C:\\ZENTRA\\gateway\\logs\\gateway.log</code>.</p>`,
     actions: `<button type="button" class="q-btn primary" data-x>Listo</button>`,
   });
   m.el.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () =>
     copyText(m.el.querySelector(b.dataset.copy === "tok" ? "#gwTok" : "#gwCmd").textContent, "Copiado.")));
+  m.el.querySelector("#gwZip").addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try { await api.downloadGatewayZip(); toast("Gateway descargado: zentra-gateway.zip"); }
+    catch (err) { toast(err.message, "err"); }
+    b.disabled = false;
+  });
 }
 
 async function newGateway() {

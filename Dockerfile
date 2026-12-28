@@ -22,6 +22,8 @@ WORKDIR /app
 
 COPY --from=build --chown=app:app /src/app.jar /app/app.jar
 COPY --chown=app:app frontend /app/frontend
+# Agente gateway para descargarlo desde Conexiones → Gateways (sin node_modules, token, claves ni registros: .dockerignore).
+COPY --chown=app:app gateway /app/gateway
 
 ENV DATASENSE_DATA_DIR=/data \
     DATASENSE_FRONTEND_DIR=/app/frontend \

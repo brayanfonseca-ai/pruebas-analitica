@@ -24,12 +24,17 @@ Guía completa (arquitectura, seguridad, límites y solución de problemas): `do
 ## Instalación (Windows, como servicio)
 
 1. En ZENTRA: **Conexiones → Gateways → + Nuevo gateway**. Copia el token `gwt_…` (solo se muestra una vez).
-2. Copia esta carpeta `gateway/` al equipo del cliente (p. ej. `C:\ZENTRA\gateway`).
-3. Abre **PowerShell como Administrador** en esa carpeta y ejecuta:
+2. En la misma ventana pulsa **Descargar gateway (.zip)** (`GET /api/v1/gateways/download`) y descomprímelo en el
+   equipo del cliente en `C:\ZENTRA` (queda `C:\ZENTRA\gateway`).
+3. Abre **PowerShell como Administrador** y pega el comando que muestra ZENTRA (ya trae la dirección y el token):
 
    ```powershell
+   cd C:\ZENTRA\gateway
    powershell -ExecutionPolicy Bypass -File .\install-service.ps1 -Url https://protheo.tu-empresa.com -Token gwt_xxxxx
    ```
+
+   Si ZENTRA se publica solo por **http** (por IP, sin certificado), agrega `-AllowInsecureHttp`: el token y los datos
+   viajan sin cifrar, por eso el instalador lo exige expresamente y el agente lo avisa en su registro.
 
    Opcional: `-AllowedHost 10.0.0.5,sql01.miempresa.local` limita a qué servidores SQL puede conectarse el gateway.
 
@@ -66,7 +71,7 @@ start-gateway.bat
 | `bigQueryTimeoutSeconds` | 14400 | Tiempo máximo de una carga big data (4 h) |
 | `connectTimeoutSeconds` | 15 | Tiempo máximo para abrir la conexión al SQL Server |
 | `allowedHosts` | `[]` | Servidores SQL permitidos (vacío = cualquiera). Admite `*.dominio.local` |
-| `allowInsecureHttp` | `false` | Solo pruebas locales con `http://localhost`. En producción, HTTPS |
+| `allowInsecureHttp` | `false` | Admite una `url` http (sin cifrar). Úsalo solo si ZENTRA aún no tiene https; lo escribe `-AllowInsecureHttp` |
 
 Archivos que crea el agente en esta carpeta (no se copian a otro equipo ni se suben a git):
 `gateway.config.json` (token), `gateway.keys.json` (par de claves RSA del equipo) y `logs/gateway.log`.

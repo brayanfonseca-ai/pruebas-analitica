@@ -22,6 +22,7 @@ import { openAsBlob } from "node:fs";
 import { stat } from "node:fs/promises";
 import { z } from "zod";
 import { get, post, put, del, postForm, toToolText } from "../http-client.js";
+import { getBaseUrl } from "../config.js";
 import type { ContextTool } from "./context-tools.js";
 import { buildStory } from "./story.js";
 
@@ -356,6 +357,30 @@ export const platformTools: ContextTool[] = [
     description: "Crea un gateway y devuelve {gateway, token}. El token (gwt_…) SOLO se muestra en esta respuesta: el cliente lo pone en gateway.config.json o en install-service.ps1 (ver docs/modulos/27-gateway-datos.md). Hasta que el agente se conecte, status = pending. Requiere connections:share. POST /api/v1/gateways con {name}.",
     inputShape: { name: id("Nombre del gateway (max 80), p. ej. la red o el cliente donde se instalara.") },
     handler: async (a) => toToolText(await post("/api/v1/gateways", { name: a.name })),
+  },
+  {
+    name: "get_gateway_install",
+    title: "Como instalar el gateway en otro servidor",
+    description: "Devuelve lo necesario para instalar el agente gateway en el servidor del cliente (el que llega al SQL Server): la URL de descarga del paquete (.zip) y el comando de instalacion ya armado. El .zip (GET /api/v1/gateways/download) trae src/, el instalador install-service.ps1, el README y la config de ejemplo, sin node_modules ni secretos (el instalador hace npm install). Pasa el 'token' gwt_... que devolvio create_gateway para incrustarlo en el comando; si el servidor publica ZENTRA por http (sin certificado) agrega -AllowInsecureHttp. No llama al backend: arma las instrucciones con la URL base del MCP.",
+    inputShape: {
+      token: z.string().optional().describe("Token gwt_... de create_gateway, para incrustarlo en el comando de instalacion."),
+      allowInsecureHttp: z.boolean().optional().describe("true si ZENTRA se publica por http (sin certificado): agrega -AllowInsecureHttp al comando."),
+    },
+    handler: async (a) => {
+      const base = getBaseUrl();
+      const insecure = a.allowInsecureHttp === true || base.startsWith("http://");
+      const token = (a.token && String(a.token).trim()) || "gwt_PEGA_AQUI_EL_TOKEN";
+      const cmd = `cd C:\\ZENTRA\\gateway\npowershell -ExecutionPolicy Bypass -File .\\install-service.ps1 -Url ${base} -Token ${token}${insecure ? " -AllowInsecureHttp" : ""}`;
+      return toToolText({
+        downloadUrl: `${base}/api/v1/gateways/download`,
+        downloadFilename: "zentra-gateway.zip",
+        unzipTo: "C:\\ZENTRA (queda C:\\ZENTRA\\gateway)",
+        requires: "Node.js 18 o superior en el servidor del cliente",
+        installCommand: cmd,
+        insecureHttp: insecure,
+        note: "Crea antes el gateway con create_gateway y usa su token. Tras instalar, el gateway pasa a En linea en unos segundos (list_gateways / test_gateway).",
+      });
+    },
   },
   {
     name: "rename_gateway",

@@ -1,4 +1,4 @@
-# Solo entran a la imagen backend-springboot (pom + src) y frontend.
+# Solo entran a la imagen backend-springboot (pom + src), frontend y el agente gateway (para descargarlo).
 .git
 .kiro
 .agents
@@ -6,6 +6,9 @@ docs
 samples
 mcp-server
 **/node_modules
+gateway/gateway.config.json
+gateway/gateway.keys.json
+gateway/logs
 backend-springboot/target
 backend-springboot/data
 docker-data

@@ -57,6 +57,46 @@ public class GatewayController {
         return repo.listFor(AccessService.current(req).id()).stream().map(this::view).toList();
     }
 
+    @org.springframework.beans.factory.annotation.Value("${datasense.gateway-dir:}")
+    private String gatewayDir;
+    @org.springframework.beans.factory.annotation.Value("${datasense.frontend-dir:../frontend}")
+    private String frontendDir;
+
+    /** Archivos del agente que se reparten (nunca la configuración con el token, las claves ni los registros). */
+    private static final java.util.Set<String> GATEWAY_FILES = java.util.Set.of(
+            "package.json", "package-lock.json", "README.md", "install-service.ps1", "uninstall-service.ps1",
+            "start-gateway.bat", "gateway.config.example.json");
+
+    /**
+     * {@code GET /api/v1/gateways/download}: el agente en un .zip (carpeta {@code gateway/}: {@code src/}, instalador y
+     * README) para instalarlo en el equipo o servidor del cliente. No incluye {@code node_modules} (el instalador las
+     * descarga), ni {@code gateway.config.json}, {@code gateway.keys.json} o {@code logs/}.
+     */
+    @GetMapping(value = "/download", produces = "application/zip")
+    public org.springframework.http.ResponseEntity<byte[]> download() throws java.io.IOException {
+        java.nio.file.Path root = (gatewayDir == null || gatewayDir.isBlank()
+                ? java.nio.file.Path.of(frontendDir).toAbsolutePath().normalize().getParent().resolve("gateway")
+                : java.nio.file.Path.of(gatewayDir)).toAbsolutePath().normalize();
+        if (!java.nio.file.Files.isDirectory(root.resolve("src")))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "El paquete del gateway no está disponible en este servidor.");
+        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(buf);
+             java.util.stream.Stream<java.nio.file.Path> walk = java.nio.file.Files.walk(root)) {
+            for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) walk.sorted()::iterator) {
+                if (!java.nio.file.Files.isRegularFile(p)) continue;
+                String rel = root.relativize(p).toString().replace('\\', '/');
+                boolean ok = GATEWAY_FILES.contains(rel) || (rel.startsWith("src/") && rel.endsWith(".js"));
+                if (!ok) continue;
+                zip.putNextEntry(new java.util.zip.ZipEntry("gateway/" + rel));
+                java.nio.file.Files.copy(p, zip);
+                zip.closeEntry();
+            }
+        }
+        return org.springframework.http.ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=\"zentra-gateway.zip\"")
+                .body(buf.toByteArray());
+    }
+
     /** Body {name}. Devuelve {gateway, token}: el token solo se ve aquí; guárdalo en el gateway. */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)

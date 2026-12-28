@@ -45,10 +45,12 @@ function load() {
   if (!cfg.token.startsWith('gwt_')) throw new Error(`Falta "token" (empieza por gwt_) en ${FILE} o la variable GATEWAY_TOKEN.`);
   let u;
   try { u = new URL(cfg.url); } catch { throw new Error(`La "url" no es válida: ${cfg.url}`); }
-  const local = ['localhost', '127.0.0.1', 'host.docker.internal'].includes(u.hostname);
-  if (u.protocol !== 'https:' && !(cfg.allowInsecureHttp === true && local && u.protocol === 'http:')) {
-    throw new Error('La url debe ser HTTPS (el token y las consultas viajan por ahí). Para pruebas locales usa "allowInsecureHttp": true.');
+  // HTTPS siempre que se pueda. Con "allowInsecureHttp": true se admite http (p. ej. un ZENTRA publicado por IP sin
+  // certificado): el token y los datos viajan sin cifrar, así que el agente lo avisa en su registro al arrancar.
+  if (u.protocol !== 'https:' && !(cfg.allowInsecureHttp === true && u.protocol === 'http:')) {
+    throw new Error('La url debe ser HTTPS (el token y las consultas viajan por ahí). Si ZENTRA solo tiene http, instala con -AllowInsecureHttp (o "allowInsecureHttp": true).');
   }
+  cfg.insecure = u.protocol === 'http:';
   return cfg;
 }
 

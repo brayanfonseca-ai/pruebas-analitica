@@ -1,0 +1,12 @@
+{
+  "url": "https://protheo.tu-empresa.com",
+  "token": "gwt_PEGA_AQUI_EL_TOKEN_QUE_MUESTRA_ZENTRA",
+  "workers": 2,
+  "batchRows": 2000,
+  "maxRowsPerJob": 1000000,
+  "maxRowsBigJob": 50000000,
+  "queryTimeoutSeconds": 600,
+  "bigQueryTimeoutSeconds": 14400,
+  "connectTimeoutSeconds": 15,
+  "allowedHosts": []
+}

@@ -361,6 +361,12 @@ export async function downloadRowsCsv(appId, body, filename) {
   if (!r.ok) { let m = `Error ${r.status}`; try { m = (await r.json()).message || m; } catch {} throw new Error(m); }
   return saveBlob(await r.blob(), `${filename || "registros"}.csv`);
 }
+/** Descarga el agente gateway (zentra-gateway.zip) para instalarlo en el equipo o servidor del cliente. */
+export async function downloadGatewayZip() {
+  const r = await fetch("/api/v1/gateways/download", { headers: authHeader() });
+  if (!r.ok) { let m = `Error ${r.status}`; try { m = (await r.json()).message || m; } catch {} throw new Error(m); }
+  return saveBlob(await r.blob(), "zentra-gateway.zip");
+}
 export async function downloadActionCsv(appId, id, filename) {
   const r = await fetch(`/api/v1${A(appId)}/actions/${encodeURIComponent(id)}/export.csv`, { headers: authHeader() });
   if (!r.ok) throw new Error(`Error ${r.status}`);

@@ -117,6 +117,7 @@ async function worker(n) {
 
 async function main() {
   log.info(`ZENTRA Gateway ${VERSION} · ${os.hostname()} · node ${process.version}`);
+  if (cfg.insecure) log.warn(`Conexión a ZENTRA por http sin cifrar (${cfg.url}): el token y los datos viajan en claro. Usa https cuando el servidor tenga certificado.`);
   log.info(`Conectando de forma saliente a ${cfg.url} · ${cfg.workers} trabajo(s) simultáneo(s)` +
     (cfg.allowedHosts.length ? ` · servidores permitidos: ${cfg.allowedHosts.join(', ')}` : ' · sin lista de servidores permitidos'));
   // Señal de vida independiente: ZENTRA ve el gateway «en línea» aunque todos los workers estén ejecutando una consulta larga.
