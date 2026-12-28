@@ -126,41 +126,52 @@ public class DataModelService {
         try {
             Map<String, Object> fresh = doc(appId); // otra petición pudo convertirla mientras tanto
             if (fresh.containsKey("auto_associate")) { doc.clear(); doc.putAll(fresh); return; }
-            List<Object> rels = doc.get("relations") instanceof List<?> l ? (List<Object>) l : new java.util.ArrayList<>();
-            int n = 0;
-            if (tables != null) {
-                List<String> names = new java.util.ArrayList<>(tables.keySet());
-                java.util.Collections.sort(names);
-                for (int i = 0; i < names.size(); i++) for (int j = i + 1; j < names.size(); j++) {
-                    String a = names.get(i), b = names.get(j);
-                    DataFrame da = tables.get(a), db = tables.get(b);
-                    if (da == null || db == null) continue;
-                    for (String f : da.columns()) {
-                        if (db.indexOf(f) < 0) continue;
-                        String state = DataModel.autoState(doc, a, b, f);
-                        if ("deleted".equals(state)) continue;
-                        Map<String, Object> rel = new LinkedHashMap<>();
-                        rel.put("id", "rel_" + io.datasense.repo.Ids.newId());
-                        rel.put("from_table", a);
-                        rel.put("from_fields", List.of(f));
-                        rel.put("to_table", b);
-                        rel.put("to_fields", List.of(f));
-                        rel.put("active", state == null);
-                        rel.put("origin", "manual");
-                        rel.put("converted", true);
-                        rel.put("created_at", io.datasense.repo.Ids.now());
-                        rels.add(rel);
-                        n++;
-                    }
-                }
-            }
-            doc.put("relations", rels);
+            int n = convertAutoLinks(doc, tables);
             doc.put("auto_associate", false);
             save(appId, doc);
             if (n > 0) log.info("Modelado de datos de {}: {} asociaciones por nombre convertidas en relaciones explícitas", appId, n);
         } catch (RuntimeException e) {
             log.warn("No se pudo convertir las asociaciones automáticas de {}: {}", appId, e.getMessage());
         }
+    }
+
+    /**
+     * Convierte cada asociación por nombre activa o inactiva (no quitada y no cubierta ya por una relación explícita) en
+     * una relación explícita {@code origin: manual, converted: true}. Modifica {@code doc}; devuelve cuántas creó.
+     */
+    @SuppressWarnings("unchecked")
+    public int convertAutoLinks(Map<String, Object> doc, Map<String, DataFrame> tables) {
+        List<Object> rels = doc.get("relations") instanceof List<?> l ? (List<Object>) l : new java.util.ArrayList<>();
+        java.util.Set<String> covered = DataModel.explicitPairs(doc);
+        int n = 0;
+        if (tables != null) {
+            List<String> names = new java.util.ArrayList<>(tables.keySet());
+            java.util.Collections.sort(names);
+            for (int i = 0; i < names.size(); i++) for (int j = i + 1; j < names.size(); j++) {
+                String a = names.get(i), b = names.get(j);
+                DataFrame da = tables.get(a), db = tables.get(b);
+                if (da == null || db == null) continue;
+                for (String f : da.columns()) {
+                    if (db.indexOf(f) < 0 || covered.contains(DataModel.pairKey(a, f, b, f))) continue;
+                    String state = DataModel.autoState(doc, a, b, f);
+                    if ("deleted".equals(state)) continue;
+                    Map<String, Object> rel = new LinkedHashMap<>();
+                    rel.put("id", "rel_" + io.datasense.repo.Ids.newId());
+                    rel.put("from_table", a);
+                    rel.put("from_fields", List.of(f));
+                    rel.put("to_table", b);
+                    rel.put("to_fields", List.of(f));
+                    rel.put("active", state == null);
+                    rel.put("origin", "manual");
+                    rel.put("converted", true);
+                    rel.put("created_at", io.datasense.repo.Ids.now());
+                    rels.add(rel);
+                    n++;
+                }
+            }
+        }
+        doc.put("relations", rels);
+        return n;
     }
 
     /** Guarda la preferencia de asociación automática por nombre ({@code auto_associate}). */

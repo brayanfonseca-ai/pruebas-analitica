@@ -70,10 +70,10 @@ export const theme = {
 /* ----------------------- Preferencias de UI ----------------------- */
 export const prefs = {
   defaultChartColor() {
-    return localStorage.getItem(K.defaultChartColor) || "#0f2a52";
+    return localStorage.getItem(K.defaultChartColor) || "#123B4A";
   },
   setDefaultChartColor(color) {
-    localStorage.setItem(K.defaultChartColor, color || "#0f2a52");
+    localStorage.setItem(K.defaultChartColor, color || "#123B4A");
   },
 };
 

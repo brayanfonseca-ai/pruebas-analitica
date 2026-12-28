@@ -1,0 +1,187 @@
+/* zentra.css — Marca ZENTRA v1.0 (Kit_Marca_ZENTRA_v1: 03_Tokens, 05_Sistema_Diseno, Manual_Marca_ZENTRA.pdf).
+   Capa de marca que se carga DESPUÉS de theme.css y chrome.css: fija los tokens del kit, la tipografía Inter / DM Mono,
+   el marco (barra superior clara de 56 px, menú lateral petróleo de 224 px) y quita los efectos del tema anterior
+   (rejilla, aurora, neón, degradados y brillos). Principio del kit: la herramienta es discreta; la información domina.
+   No cambia lógica, rutas ni permisos. Las vistas usan --ds-* (que aquí apuntan a los tokens --z-*). */
+
+/* ======================= Tipografía (local, licencia OFL en /fonts) ======================= */
+@font-face { font-family: Inter; src: url("/fonts/Inter_400Regular.woff") format("woff"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Inter; src: url("/fonts/Inter_700Bold.woff") format("woff"); font-weight: 500 800; font-display: swap; }
+@font-face { font-family: "DM Mono"; src: url("/fonts/DMMono_400Regular.woff") format("woff"); font-weight: 400; font-display: swap; }
+
+/* ======================= Tokens del kit ======================= */
+:root {
+  --z-brand-petroleo: #123B4A; --z-brand-secundario: #216477; --z-brand-apoyo: #3E7C88; --z-brand-detalle: #A7C7CE;
+  --z-brand-superficie: #E7EFF2; --z-brand-tinta: #10253B;
+  --z-canvas: #F4F7F9; --z-surface: #FFFFFF; --z-surface-subtle: #E7EFF2;
+  --z-text: #10253B; --z-text-secondary: #425A68; --z-text-muted: #536C78;
+  --z-border: #D2DFE4; --z-control-border: #71838A;
+  --z-primary: #123B4A; --z-primary-hover: #0C2D39; --z-on-primary: #FFFFFF; --z-secondary: #216477;
+  --z-selection: #D9E9ED; --z-selection-text: #123B4A; --z-focus: #216477;
+  --z-success: #226446; --z-success-bg: #E5F3EB; --z-warning: #825200; --z-warning-bg: #FFF2D8;
+  --z-error: #A12D36; --z-error-bg: #FCE9E9; --z-info: #215A8A; --z-info-bg: #E6F0FA;
+  --z-disabled: #E7EDF0; --z-disabled-text: #526875;
+  --z-radius-sm: 4px; --z-radius-md: 6px; --z-radius-lg: 8px;
+  --z-shadow-popover: 0 4px 16px rgba(16, 37, 59, .12);
+  --z-font: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --z-font-mono: "DM Mono", ui-monospace, Consolas, monospace;
+}
+html[data-theme="dark"] {
+  --z-canvas: #101F27; --z-surface: #172C36; --z-surface-subtle: #223C48;
+  --z-text: #F0F5F7; --z-text-secondary: #CBDBE0; --z-text-muted: #A7BFC8;
+  --z-border: #3A5561; --z-control-border: #829BA5;
+  --z-primary: #A7C7CE; --z-primary-hover: #C2DCE1; --z-on-primary: #123B4A; --z-secondary: #9CC5CE;
+  --z-selection: #2D4E5C; --z-selection-text: #E8F5F7; --z-focus: #A7C7CE;
+  --z-success: #A4DCBC; --z-success-bg: #22483B; --z-warning: #FFE0A0; --z-warning-bg: #54401E;
+  --z-error: #FFC0C0; --z-error-bg: #54292E; --z-info: #B0D9FF; --z-info-bg: #213C54;
+  --z-disabled: #293D46; --z-disabled-text: #A0B2BB;
+}
+
+/* Acento único de marca: el selector de acentos del tema anterior ya no cambia la identidad. */
+html, html[data-accent] {
+  --ds-a: #216477; --ds-a-rgb: 33, 100, 119; --ds-a-hi: #A7C7CE; --ds-a-lo: #123B4A;
+  --ds-b: #3E7C88; --ds-b-rgb: 62, 124, 136;
+}
+html[data-theme="dark"], html[data-theme="dark"][data-accent] { --ds-a: #3E7C88; --ds-a-rgb: 62, 124, 136; --ds-a-hi: #A7C7CE; --ds-b: #77BACA; --ds-b-rgb: 119, 186, 202; }
+
+/* Tokens del tema anterior (--ds-*) llevados al kit. La barra superior deja de ser oscura en modo claro. */
+:root, html[data-theme="light"], html[data-theme="light"] .q-topbar {
+  --ds-surface: #FFFFFF; --ds-surface-2: #F4F7F9; --ds-surface-3: #E7EFF2; --ds-glass: rgba(255, 255, 255, .96);
+  --ds-text: #10253B; --ds-muted: #536C78; --ds-border: #D2DFE4; --ds-border-2: #D2DFE4;
+  --ds-accent-2: #123B4A; --ds-accent-soft: #D9E9ED; --ds-hover: rgba(33, 100, 119, .07);
+  --ds-bg0: #F4F7F9; --ds-gridc: transparent; --ds-mesh: none; --ds-card-shadow: none; --ds-glow: none;
+}
+html[data-theme="light"] .q-topbar { color-scheme: light; }
+html[data-theme="dark"] {
+  --ds-surface: #172C36; --ds-surface-2: #101F27; --ds-surface-3: #223C48; --ds-glass: rgba(23, 44, 54, .96);
+  --ds-text: #F0F5F7; --ds-muted: #A7BFC8; --ds-border: #3A5561; --ds-border-2: #3A5561;
+  --ds-accent-2: #A7C7CE; --ds-accent-soft: #2D4E5C; --ds-hover: rgba(167, 199, 206, .08);
+  --ds-bg0: #101F27; --ds-gridc: transparent; --ds-mesh: none; --ds-card-shadow: none; --ds-glow: none;
+}
+/* Degradados del tema anterior: un solo color de marca. */
+:root, html .q-topbar, html .q-side, html .ml-wrap, html .mx-modal-bd, html .mlv, html .mlv-empty, html .mlv-msg {
+  --ds-grad: linear-gradient(var(--ds-a), var(--ds-a)); --ds-grad-x: linear-gradient(var(--ds-a), var(--ds-a));
+}
+
+/* ======================= Base ======================= */
+html, html[data-bg] { background: var(--ds-bg0) !important; background-image: none !important; }
+body::before { display: none !important; }
+body, button, input, select, textarea { font-family: var(--z-font); }
+body { color: var(--ds-text); font-size: 14px; }
+code, kbd, pre, samp, .mono, .CodeMirror, .ho-expr, .ed-code textarea { font-family: var(--z-font-mono) !important; }
+::selection { background: var(--z-selection); color: var(--z-selection-text); }
+:focus-visible { outline: 2px solid var(--z-focus); outline-offset: 2px; }
+*::-webkit-scrollbar-thumb:hover { background: var(--z-control-border); background-clip: padding-box; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ======================= Barra superior (56 px, clara) ======================= */
+.q-topbar {
+  background: var(--z-surface) !important; color: var(--ds-text);
+  border-bottom: 1px solid var(--z-border); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.q-topbar::after { display: none !important; }
+.q-logo-mark { background: none !important; color: inherit; filter: none !important; animation: none !important; width: 30px; height: 28px; }
+.q-topbar .q-logo:hover svg.q-logo-mark { transform: none; }
+html[data-theme="dark"] .q-logo-mark path { fill: #FFFFFF; }
+.q-logo-text {
+  background: none !important; -webkit-background-clip: border-box !important; background-clip: border-box !important;
+  color: var(--z-brand-petroleo) !important; -webkit-text-fill-color: currentColor; font-weight: 700; letter-spacing: .08em;
+}
+html[data-theme="dark"] .q-logo-text { color: #FFFFFF !important; }
+.q-topbar .q-logo:hover { background: var(--ds-hover); }
+.q-search, .q-view-select-btn { background: var(--z-surface); border-color: var(--z-border); color: var(--ds-text); border-radius: var(--z-radius-md); }
+.q-search:focus-within { border-color: var(--z-focus); box-shadow: 0 0 0 3px rgba(33, 100, 119, .18); }
+.q-search input::placeholder { color: var(--z-text-muted); }
+.q-view-select-btn:hover { border-color: var(--z-control-border); color: var(--ds-text); box-shadow: none; }
+.q-view-select-ico { color: var(--z-secondary); }
+.q-top-ico { color: var(--z-text-secondary); }
+.q-top-ico:hover:not(:disabled) { background: var(--ds-hover); color: var(--ds-text); }
+.q-badge-dot { background: var(--z-error); box-shadow: 0 0 0 2px var(--z-surface); }
+.q-avatar { background: var(--z-brand-petroleo) !important; color: #FFFFFF !important; box-shadow: none !important; }
+html[data-theme="dark"] .q-avatar { background: var(--z-brand-apoyo) !important; }
+.q-apps { background: var(--z-brand-petroleo); box-shadow: none; }
+.q-apps:hover { background: var(--z-primary-hover); filter: none; }
+html[data-theme="dark"] .ds-theme-btn, html[data-theme="light"] .ds-theme-btn { color: var(--z-text-secondary); }
+html[data-theme="dark"] .ds-theme-btn svg { filter: none; }
+.ds-theme-btn:hover { transform: none; }
+.q-topbar .ds-stage.personal { color: var(--z-text-muted); }
+.q-topbar .ds-stage.desarrollo { color: var(--z-warning); }
+.q-topbar .ds-stage.produccion { color: var(--z-success); }
+html[data-theme="light"] .q-topbar input:not([type=checkbox]) { background-color: var(--z-surface); color: var(--ds-text); border-color: var(--z-border); }
+
+/* ======================= Menú lateral (224 px, petróleo) ======================= */
+.q-side, html[data-theme="light"] .q-side, html[data-theme="dark"] .q-side {
+  --ds-surface: #123B4A; --ds-surface-2: #0C2D39; --ds-surface-3: #1B4A5B; --ds-glass: rgba(18, 59, 74, .96);
+  --ds-text: #FFFFFF; --ds-muted: #A7C7CE; --ds-border: rgba(167, 199, 206, .22); --ds-border-2: rgba(167, 199, 206, .22);
+  --ds-accent-2: #A7C7CE; --ds-accent-soft: rgba(167, 199, 206, .18); --ds-hover: rgba(255, 255, 255, .08);
+  color-scheme: dark; color: #FFFFFF;
+  background: #123B4A !important; border-right: 0;
+}
+html[data-theme="dark"] .q-side { background: #0E3240 !important; }
+.q-nav-item { color: #E7EFF2; border-radius: var(--z-radius-md); }
+.q-nav-item svg { opacity: .95; }
+.q-nav-item:hover { background: rgba(255, 255, 255, .08); color: #FFFFFF; }
+.q-nav-item.active { background: #216477 !important; color: #FFFFFF; font-weight: 700; box-shadow: none !important; }
+.q-nav-item.active svg { filter: none !important; }
+
+/* ======================= Títulos, pestañas ======================= */
+.q-greeting h1 { font-size: 24px; line-height: 32px; font-weight: 700; letter-spacing: 0; }
+.q-greeting h1 .acc, #greeting span { background: none !important; -webkit-background-clip: border-box !important; background-clip: border-box !important; color: var(--ds-text) !important; }
+.q-tab.active, .q-subtab.active { background: linear-gradient(var(--z-secondary), var(--z-secondary)) bottom / 100% 2px no-repeat; }
+.cfg-tabs { border-radius: var(--z-radius-lg); }
+.cfg-tab { border-radius: var(--z-radius-md); }
+.cfg-tab.on { color: #FFFFFF; background: var(--z-brand-petroleo); box-shadow: none; }
+html[data-theme="dark"] .cfg-tab.on { color: var(--z-on-primary); background: var(--z-primary); }
+.q-sec-ico.recent, .q-sec-ico.explore, .q-sec-ico.charts { background: var(--z-secondary); box-shadow: none; }
+
+/* ======================= Tarjetas: borde 1 px, radio 8, sin sombra ni brillo ======================= */
+.q-home-card, .q-app-card, .q-create-card, .q-coll-card, .rp-card, .ml-card, .mx-card, .mx-fam-card, .q-card, .cfg-card, .cn-card, .ho-obj {
+  border-radius: var(--z-radius-lg) !important; box-shadow: none !important;
+}
+.q-home-card::before, .q-app-card::before, .q-create-card::before, .q-coll-card::before, .ml-card::before, .mx-fam-card::before, .rp-card::before,
+.q-home-card::after, .q-app-card::after, .q-create-card::after, .q-coll-card::after { display: none !important; }
+.q-home-card:hover, .q-app-card:hover, .q-create-card:hover, .q-coll-card:hover, .ml-card:hover, .mx-fam-card:hover, .rp-card:hover, .cn-card:hover {
+  transform: none !important; border-color: var(--z-control-border) !important; box-shadow: none !important;
+}
+.ho-obj:hover { border-color: var(--z-control-border) !important; box-shadow: none !important; }
+.ho-obj.selected { border-color: var(--z-secondary) !important; box-shadow: 0 0 0 2px rgba(33, 100, 119, .25) !important; }
+.ho-kpi-value, html[data-theme="dark"] .ho-kpi-value {
+  background: none !important; -webkit-background-clip: border-box !important; background-clip: border-box !important;
+  color: var(--ds-text) !important; filter: none !important; font-variant-numeric: tabular-nums;
+}
+.q-empty-ico { filter: none; }
+.q-empty-box { border-radius: var(--z-radius-lg); }
+
+/* ======================= Botones e inputs ======================= */
+.q-btn, .ho-btn, .ml-btn, .q-ed-btn, .rp-btn { border-radius: var(--z-radius-md); }
+.q-btn.primary, .q-ed-btn.primary, .ho-btn.primary, .ml-btn.primary, .ed-run, .ho-tb-edit.on, .star-action-btn, .rp-btn.primary {
+  background: var(--z-primary) !important; background-size: auto !important; border-color: var(--z-primary) !important;
+  color: var(--z-on-primary) !important; box-shadow: none !important;
+}
+.q-btn.primary:hover:not(:disabled), .q-ed-btn.primary:hover:not(:disabled), .ho-btn.primary:hover:not(:disabled), .ml-btn.primary:hover:not(:disabled),
+.ed-run:hover:not(:disabled), .star-action-btn:hover:not(:disabled), .rp-btn.primary:hover:not(:disabled), .ho-tb-edit.on:hover {
+  background: var(--z-primary-hover) !important; box-shadow: none !important;
+}
+.q-btn:not(.primary):hover:not(:disabled), .ho-btn:not(.primary):hover:not(:disabled), .ml-btn:not(.primary):hover:not(:disabled) {
+  border-color: var(--z-control-border) !important; background: var(--z-surface-subtle);
+}
+.q-btn.danger { background: var(--z-error) !important; color: #FFFFFF !important; border-color: var(--z-error) !important; }
+html[data-theme="dark"] .q-btn.danger { color: #54292E !important; }
+.q-btn:disabled, .ho-btn:disabled { background: var(--z-disabled) !important; color: var(--z-disabled-text) !important; border-color: var(--z-disabled) !important; opacity: 1; }
+.ho-tb-edit { background: var(--z-brand-petroleo); }
+input:not([type=checkbox]):not([type=radio]):not([type=range]):focus, select:focus, textarea:focus {
+  border-color: var(--z-focus) !important; box-shadow: 0 0 0 3px rgba(33, 100, 119, .16);
+}
+input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(--z-secondary); }
+
+/* ======================= Modales y menús: única elevación permitida ======================= */
+.ed-modal-backdrop, .q-modal-backdrop, .mx-modal-bd, .cnh-backdrop { background: rgba(16, 37, 59, .5) !important; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.ed-modal, .q-modal, .mx-modal, .cnh-modal { border-radius: var(--z-radius-lg); box-shadow: var(--z-shadow-popover) !important; }
+
+/* ======================= Hoja y editor ======================= */
+.ho-toolbar, .ed-toolbar { background: var(--z-surface) !important; backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom-color: var(--z-border) !important; }
+.ho-table tbody tr:hover td, .ml-table tbody tr:hover td, .q-table tbody tr:hover td, .cfg-table tbody tr:hover td { background: var(--z-surface-subtle); }
+.ho-table td, .cfg-table td { font-variant-numeric: tabular-nums; }
+html[data-theme="dark"] .CodeMirror { background: #101F27; color: #F0F5F7; }
+html[data-theme="dark"] .CodeMirror-gutters { background: #172C36; }
+.ed-ds-code, .ed-ds-edit, .ed-console, .ed-load-steps { background: #101F27 !important; }

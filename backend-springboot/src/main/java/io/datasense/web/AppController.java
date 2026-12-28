@@ -43,9 +43,10 @@ public class AppController {
     @ResponseStatus(HttpStatus.CREATED)
     public AppOut create(HttpServletRequest req, @Valid @RequestBody AppCreate body) {
         AppOut app = repo.createApp(body.name(), AccessService.current(req).id());
-        // App nueva: sus tablas no se asocian solas por el nombre de los campos (se relacionan en Modelado de datos).
+        // App nueva: como en Qlik, sus tablas se asocian solas por los campos con el mismo nombre (se puede apagar en
+        // Modelado de datos).
         if (dataModels != null) {
-            try { dataModels.setAutoAssociate(app.id(), new java.util.LinkedHashMap<>(), false); }
+            try { dataModels.setAutoAssociate(app.id(), new java.util.LinkedHashMap<>(), true); }
             catch (RuntimeException ignored) { /* el modelo se crea igual al abrirlo */ }
         }
         return app;

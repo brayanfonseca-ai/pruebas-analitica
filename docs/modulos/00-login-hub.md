@@ -23,7 +23,7 @@ El punto de entrada y la navegación general antes de abrir una app.
 - **Depuración**: se retiraron las pantallas de relleno sin funcionalidad (Páginas, Alimentar, Favoritos, Mercado de datos, Productos de datos, Calidad de los datos, Asistentes, Automatizaciones, Alertas, Suscripciones, Información y Preparar datos) y las vistas «Próximamente» dentro de las apps.
 
 ## A nivel visual
-- Paleta de marca **azul empresarial `#172983`** (acento), oscuro `#101d5e` para hovers, fondos claros `#e8ebf7`.
+- Paleta de la marca ZENTRA v1: petróleo `#123B4A`, secundario `#216477`, apoyo `#3E7C88`, detalle `#A7C7CE` y superficie `#E7EFF2` (`frontend/css/zentra.css`). El login conserva su composición con esos colores.
 - Barra superior común (`q-topbar`): botón de apps, logo, buscador, iconos, avatar.
 - Estilos en `frontend/css/hub.css`. El menú de perfil (`.q-prof-*`) es compartido por todas las páginas del hub vía `frontend/js/hub-nav.js` (`renderProfileMenu`).
 

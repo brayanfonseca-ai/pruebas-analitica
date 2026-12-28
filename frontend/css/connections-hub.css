@@ -5,7 +5,7 @@
    No elimina ni pisa nada del editor: son clases compartidas por nombre. */
 
 :root { --q-muted: #6b7280; --q-border: #e3e6ea; --q-text: #1b1f24;
-  --q-green: #0f2a52; --q-green-dark: #0f2a52; --q-active-bg: #e8ebf7; --q-hover: #f1f3f5; }
+  --q-green: #123B4A; --q-green-dark: #123B4A; --q-active-bg: #e8ebf7; --q-hover: #f1f3f5; }
 
 /* ---- Modal genérico del hub ---- */
 .cnh-backdrop { position: fixed; inset: 0; z-index: 90; background: rgba(20,24,30,.42);
@@ -27,7 +27,7 @@
 .cnh-toast.show { opacity: 1; }
 
 /* ---- Botones ---- */
-.ho-btn { height: 30px; padding: 0 14px; border: 1px solid var(--ds-border-2, #c7ccd3); border-radius: 3px;
+.ho-btn { height: 30px; padding: 0 14px; border: 1px solid var(--ds-border-2, #D2DFE4); border-radius: 3px;
   background: var(--ds-surface, #fff); cursor: pointer; font-size: 12.5px; color: var(--q-text); }
 .ho-btn:hover:not(:disabled) { background: var(--q-hover); }
 .ho-btn.primary { background: var(--q-green); border-color: var(--q-green); color: #fff; font-weight: 600; }
@@ -37,9 +37,9 @@
 /* ---- Campos de formulario (compartidos con el editor) ---- */
 .ed-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 12.5px; }
 .ed-field > span:first-child { color: var(--q-text); }
-.ed-field input, .ed-field select { height: 32px; border: 1px solid var(--ds-border-2, #c7ccd3); border-radius: 4px; padding: 0 9px; font-size: 12.5px; }
+.ed-field input, .ed-field select { height: 32px; border: 1px solid var(--ds-border-2, #D2DFE4); border-radius: 4px; padding: 0 9px; font-size: 12.5px; }
 .ed-ad-sub { font-size: 12px; color: var(--q-muted); margin: 12px 0 6px; }
-.ed-ad-search { width: 100%; height: 30px; border: 1px solid var(--ds-border-2, #c7ccd3); border-radius: 4px; padding: 0 9px; font-size: 12.5px; margin-bottom: 10px; }
+.ed-ad-search { width: 100%; height: 30px; border: 1px solid var(--ds-border-2, #D2DFE4); border-radius: 4px; padding: 0 9px; font-size: 12.5px; margin-bottom: 10px; }
 .ed-muted { color: var(--q-muted); font-size: 12.5px; }
 
 /* ---- Asistente de conexiones ---- */
@@ -47,21 +47,21 @@
 .cn-col-title { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--q-muted); margin-bottom: 6px; }
 .cn-opt { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 1px solid var(--q-border);
   background: var(--ds-surface, #fff); border-radius: 8px; padding: 9px 11px; margin-bottom: 6px; cursor: pointer; font-size: 0.85rem; }
-.cn-opt:hover { border-color: var(--ds-accent, #0f2a52); background: var(--ds-accent-soft, #e8ebf7); }
-.cn-ic { width: 20px; height: 20px; border-radius: 5px; flex: none; display: inline-block; background: var(--ds-accent, #0f2a52); opacity: .9; }
-.cn-ic-athena, .cn-ic-s3, .cn-ic-redshift, .cn-ic-azure { background: #b8902a; }
-.cn-ic-db, .cn-ic-odbc { background: #1f5fbf; }
-.cn-ic-rest { background: #1f5fbf; }
-.cn-ic-ai { background: var(--ds-accent, #0f2a52); }
-.cn-ic-cloud { background: #1f5fbf; }
-.cn-ic-mcp { background: #c46a2b; }
+.cn-opt:hover { border-color: var(--ds-accent, #123B4A); background: var(--ds-accent-soft, #e8ebf7); }
+.cn-ic { width: 20px; height: 20px; border-radius: 5px; flex: none; display: inline-block; background: var(--ds-accent, #123B4A); opacity: .9; }
+.cn-ic-athena, .cn-ic-s3, .cn-ic-redshift, .cn-ic-azure { background: #B08B34; }
+.cn-ic-db, .cn-ic-odbc { background: #216477; }
+.cn-ic-rest { background: #216477; }
+.cn-ic-ai { background: var(--ds-accent, #123B4A); }
+.cn-ic-cloud { background: #216477; }
+.cn-ic-mcp { background: #A26642; }
 .cn-form-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-size: 0.95rem; }
 .cn-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
 .cn-fields .ed-field { margin: 0; }
 .cn-fields .cn-wide { grid-column: 1 / -1; }
 .cn-code-wrap pre { white-space: pre-wrap; word-break: break-all; padding-right: 96px; }
 .cn-check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; grid-column: 1 / -1; }
-.cn-req { color: #b54848; margin-left: 2px; }
+.cn-req { color: #A12D36; margin-left: 2px; }
 .cn-help { display: block; font-size: 0.72rem; color: var(--q-muted); margin-top: 3px; }
 .cn-guide { border: 1px solid var(--q-border); border-radius: 6px; padding: 8px 12px; font-size: .8rem; background: var(--ds-accent-soft, #e8ebf7); }
 .cn-guide summary { cursor: pointer; font-weight: 600; }
@@ -70,17 +70,17 @@
 .cn-back { border: none; background: none; color: var(--q-green-dark); cursor: pointer; font-size: 0.82rem; padding: 0; margin-bottom: 8px; }
 .cn-back:hover { text-decoration: underline; }
 .cn-status { min-height: 1.2em; margin-top: 10px; font-size: 0.85rem; }
-.cn-status.ok { color: var(--ds-accent, #0f2a52); } .cn-status.err { color: #b54848; }
-.cn-fields [aria-invalid="true"] { border-color: #b54848 !important; box-shadow: 0 0 0 2px rgba(181, 72, 72, .15); }
+.cn-status.ok { color: var(--ds-accent, #123B4A); } .cn-status.err { color: #A12D36; }
+.cn-fields [aria-invalid="true"] { border-color: #A12D36 !important; box-shadow: 0 0 0 2px rgba(161, 45, 54, .15); }
 
 /* Gateways de datos (Conexiones → Gateways) y su selector en el formulario de SQL Server */
 .cn-badge.off { color: #5b6577; background: rgba(120, 130, 150, .14); border-color: rgba(120, 130, 150, .38); }
 html[data-theme="dark"] .cn-badge.off { color: #aab3c5; }
 .gw-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: #8a94a6; }
 .gw-dot.online { background: #1f9d6b; box-shadow: 0 0 0 3px rgba(31, 157, 107, .22); }
-.gw-dot.pending { background: #b8902a; }
+.gw-dot.pending { background: #B08B34; }
 .gw-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin: 0; }
 .gw-meta div { min-width: 0; }
-.gw-meta dt { font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; color: var(--q-muted, #64748b); }
+.gw-meta dt { font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; color: var(--q-muted, #536C78); }
 .gw-meta dd { margin: 2px 0 0; font-size: .84rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gw-card.revoked { opacity: .78; }

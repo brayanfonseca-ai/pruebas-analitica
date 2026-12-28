@@ -1,5 +1,9 @@
 # 20 · Identidad visual propia (fase 1: marco y nombres)
 
+> **Vigente: marca ZENTRA v1** (kit `Kit_Marca_ZENTRA_v1`). Colores, tipografía, marco y paleta de gráficos los fija
+> `frontend/css/zentra.css` (ver [arquitectura](../arquitectura.md#identidad-visual-y-temas-frontendcssthemecss--frontendjsthemejs)).
+> Lo que este documento dice de acentos, fondos con rejilla o colores azul/dorado describe el tema anterior.
+
 ZENTRA deja de imitar la interfaz de Qlik sin perder ninguna función. La fase 1 cambia lo que se ve en todas las pantallas: el marco (barra superior y menú) y los nombres.
 
 ## Marco común

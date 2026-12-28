@@ -313,7 +313,7 @@ function css(v, fb) { return getComputedStyle(document.documentElement).getPrope
 
 function chartConfig(ch, { animate = true, dark = false, print = false } = {}) {
   const ink = print ? "#475569" : dark ? "#cbd5e1" : "#475569";
-  const grid = print ? "rgba(15,23,42,.08)" : dark ? "rgba(255,255,255,.08)" : "rgba(15,23,42,.08)";
+  const grid = print ? "rgba(16, 37, 59,.08)" : dark ? "rgba(255,255,255,.08)" : "rgba(16, 37, 59,.08)";
   const A = css("--ds-a", "#6366f1"), B = css("--ds-b", "#06b6d4");
   const f = (v) => formatValue(v, ch.fmt);
   const base = {
@@ -330,14 +330,14 @@ function chartConfig(ch, { animate = true, dark = false, print = false } = {}) {
     afterDatasetsDraw(c) {
       if (ch.ref == null || !c.scales.y) return;
       const y = c.scales.y.getPixelForValue(ch.ref), { left, right } = c.chartArea, x = c.ctx;
-      x.save(); x.setLineDash([6, 5]); x.strokeStyle = print ? "#64748b" : dark ? "#e2e8f0" : "#64748b"; x.lineWidth = 1.5;
+      x.save(); x.setLineDash([6, 5]); x.strokeStyle = print ? "#536C78" : dark ? "#e2e8f0" : "#536C78"; x.lineWidth = 1.5;
       x.beginPath(); x.moveTo(left, y); x.lineTo(right, y); x.stroke(); x.setLineDash([]);
       x.fillStyle = x.strokeStyle; x.font = `600 ${print ? 13 : 11}px Segoe UI, sans-serif`; x.textAlign = "right";
       x.fillText(`${ch.refLabel || "Ref."} ${f(ch.ref)}`, right, y - 6); x.restore();
     },
   };
   if (ch.kind === "doughnut") {
-    return { type: "doughnut", data: { labels: ch.labels, datasets: [{ data: ch.series[0].values, backgroundColor: ch.labels.map((_, i) => PALETTE[i % PALETTE.length]), borderColor: print ? "#fff" : dark ? "#0b1124" : "#fff", borderWidth: 3, hoverOffset: 10 }] },
+    return { type: "doughnut", data: { labels: ch.labels, datasets: [{ data: ch.series[0].values, backgroundColor: ch.labels.map((_, i) => PALETTE[i % PALETTE.length]), borderColor: print ? "#fff" : dark ? "#101F27" : "#fff", borderWidth: 3, hoverOffset: 10 }] },
       options: { ...base, cutout: "62%", scales: {}, plugins: { ...base.plugins, legend: { display: true, position: "right", labels: { color: ink, boxWidth: 12, padding: 14, font: { size: print ? 14 : 13 } } },
         tooltip: { callbacks: { label: (c) => ` ${c.label}: ${f(c.parsed)}` } } } } };
   }
@@ -556,7 +556,7 @@ export async function exportStoryPdf(story, fileName) {
   doc.text = (t, ...a) => _text(clean(t), ...a);
   doc.splitTextToSize = (t, ...a) => _split(clean(t), ...a);
   const A = rgb(css("--ds-a", "#6366f1").startsWith("#") ? css("--ds-a", "#6366f1") : "#6366f1");
-  const INK = [15, 23, 42], MUT = [100, 116, 139], SOFT = [244, 246, 251];
+  const INK = [16, 37, 59], MUT = [100, 116, 139], SOFT = [244, 246, 251];
   const slides = visibleSlides(story);
   const foot = (i) => {
     doc.setDrawColor(226, 232, 240); doc.setLineWidth(.6); doc.line(M, H - 30, W - M, H - 30);
@@ -579,10 +579,10 @@ export async function exportStoryPdf(story, fileName) {
     const s = slides[i];
     if (i) doc.addPage([W, H], "landscape");
     if (s.type === "cover") {
-      doc.setFillColor(15, 23, 42); doc.rect(0, 0, W, H, "F");
+      doc.setFillColor(16, 37, 59); doc.rect(0, 0, W, H, "F");
       doc.setFillColor(...A); doc.circle(W - 120, 110, 190, "F");
       doc.setFillColor(6, 182, 212); doc.circle(W - 40, 300, 90, "F");
-      doc.setFillColor(15, 23, 42); doc.rect(0, 0, W * 0.62, H, "F");
+      doc.setFillColor(16, 37, 59); doc.rect(0, 0, W * 0.62, H, "F");
       doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(165, 180, 252); doc.text(String(s.kicker || "").toUpperCase(), M + 6, 150, { charSpace: 1.4 });
       doc.setFontSize(34); doc.setTextColor(255, 255, 255); doc.text(doc.splitTextToSize(s.title, W * 0.55).slice(0, 3), M + 6, 196);
       doc.setFont("helvetica", "normal"); doc.setFontSize(13); doc.setTextColor(203, 213, 225); doc.text(s.sub || "", M + 6, 330);

@@ -210,6 +210,7 @@ export const deleteLinkTable = (appId, name) =>
   request(`${DM(appId)}/link-tables/${encodeURIComponent(name)}`, { method: "DELETE" });
 export const getRelationSuggestions = (appId) => request(`${DM(appId)}/suggestions`);
 export const saveModelLayout = (appId, body) => request(`${DM(appId)}/positions`, { method: "PUT", body });
+export const saveModelSettings = (appId, body) => request(`${DM(appId)}/settings`, { method: "PUT", body });
 
 /* ----------------------- Preparar datos (pasos aplicados por tabla, estilo Power Query) ----------------------- */
 const PREP = (appId) => `/apps/${encodeURIComponent(appId)}/prepare`;

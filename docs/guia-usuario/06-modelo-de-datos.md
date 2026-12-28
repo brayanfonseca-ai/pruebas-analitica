@@ -21,8 +21,11 @@ Abre **Datos → Modelado de datos** (antes «Mapa de relaciones»). Es un lienz
 **clave candidata** (todos los valores son distintos). Arrastra una tarjeta por su cabecera para moverla (la posición se
 guarda); usa **+ / −**, **Ctrl + rueda** y **⤢ Encuadrar** para el zoom (la rueda sola desplaza el lienzo), y **Organizar** para colocarlas todas solas.
 
-**Las tablas no se unen solas.** Aunque dos tablas tengan un campo con el mismo nombre, no se relacionan hasta que tú creas la
-relación. Las apps creadas antes de este cambio conservaron sus uniones por nombre como relaciones normales (puedes borrarlas).
+**Asociar por nombre de campo (como Qlik).** En las apps nuevas, dos tablas con un campo del mismo nombre se asocian solas por
+él. Si no deben unirse, renombra el campo o quita esa asociación. Si comparten varios campos se forma una clave sintética, y el
+panel de avisos te ofrece la clave compuesta o la tabla de enlace. Desmarca **Asociar por nombre de campo** en la barra para que
+solo se unan por las relaciones que tú creas; las asociaciones que ya había quedan como relaciones normales. Las apps creadas
+antes de este cambio tienen la casilla desmarcada: márcala para que se asocien por nombre.
 
 **Relaciones propias (aunque los campos se llamen distinto).** Arrastra un campo de una tarjeta y suéltalo sobre el campo
 equivalente de otra (p. ej. `ventas.id_prod` sobre `productos.codigo`), o pulsa **Nueva relación** y elige las dos tablas y

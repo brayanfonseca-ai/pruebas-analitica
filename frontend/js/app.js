@@ -233,7 +233,7 @@ async function showView(key) {
     if (typeof cleanup === "function") currentCleanup = cleanup;
   } catch (err) {
     if (token !== viewSeq) return;
-    mount.innerHTML = `<p style="color:#b54848;padding:18px 26px;">No se pudo cargar la vista: ${err.message}</p>`;
+    mount.innerHTML = `<p style="color:#A12D36;padding:18px 26px;">No se pudo cargar la vista: ${err.message}</p>`;
     console.error(err);
   }
 }
@@ -264,7 +264,7 @@ async function boot() {
     recordView(APP_ID);
   } catch (err) {
     document.getElementById("appView").innerHTML =
-      `<p style="color:#b54848;padding:18px 26px;">No se pudo abrir la aplicación: ${err.message}</p>`;
+      `<p style="color:#A12D36;padding:18px 26px;">No se pudo abrir la aplicación: ${err.message}</p>`;
     return;
   }
   renderProfile();

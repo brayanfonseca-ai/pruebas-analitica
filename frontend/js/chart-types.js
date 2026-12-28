@@ -11,24 +11,30 @@
 
 import { ML_TYPE_DEFS } from "./ml-views.js";
 
-// Paleta de ZENTRA: azul de la marca, dorado, naranja y rojo en tonos apagados; después variantes y gris.
-export const PALETTE = ["#1f5fbf", "#b8902a", "#c46a2b", "#b54848", "#6b9ad8", "#0f2a52", "#d9bf6f", "#7d8ea3"];
+// Paleta de ZENTRA (Kit de marca v1, --z-chart-1…8): petróleo, azul, cobre, verde, violeta, gris, ocre y turquesa.
+export const PALETTE = ["#216477", "#5279A4", "#A26642", "#477B65", "#806D9D", "#6B7785", "#B08B34", "#398793"];
 // Paletas que el usuario elige en «Colores y leyenda» (series y colorear por dimensión).
 export const PALETTES = {
-  protheo: { label: "ZENTRA (azul, dorado, naranja, rojo)", colors: PALETTE },
-  azules: { label: "Azules (de oscuro a claro)", colors: ["#0f2a52", "#1f5fbf", "#6b9ad8", "#a9c3ea", "#dbe7f7", "#7d8ea3", "#3d4a5c", "#b8c2cf"] },
-  vivos: { label: "Vivos (índigo, cian, ámbar…)", colors: ["#6366f1", "#06b6d4", "#f59e0b", "#f43f5e", "#8b5cf6", "#10b981", "#ec4899", "#0ea5e9", "#84cc16", "#64748b"] },
+  protheo: { label: "ZENTRA (petróleo, azul, cobre, verde…)", colors: PALETTE },
+  azules: { label: "Petróleo (de oscuro a claro)", colors: ["#123B4A", "#216477", "#77BACA", "#a9c3ea", "#E7EFF2", "#7d8ea3", "#3d4a5c", "#b8c2cf"] },
+  vivos: { label: "Vivos (índigo, cian, ámbar…)", colors: ["#6366f1", "#06b6d4", "#f59e0b", "#f43f5e", "#8b5cf6", "#10b981", "#ec4899", "#0ea5e9", "#84cc16", "#536C78"] },
   calida: { label: "Cálida (rojos, naranjas, dorados)", colors: ["#e11d48", "#f97316", "#f59e0b", "#eab308", "#dc2626", "#fb7185", "#ea580c", "#ca8a04", "#be123c", "#fdba74"] },
   fria: { label: "Fría (azules, verdes, turquesa)", colors: ["#2563eb", "#0891b2", "#059669", "#4f46e5", "#0d9488", "#38bdf8", "#16a34a", "#6366f1", "#14b8a6", "#1e40af"] },
   pastel: { label: "Pastel", colors: ["#a5b4fc", "#67e8f9", "#fcd34d", "#fda4af", "#c4b5fd", "#6ee7b7", "#f9a8d4", "#7dd3fc", "#bef264", "#cbd5e1"] },
-  sobria: { label: "Sobria (azul y grises)", colors: ["#1f5fbf", "#5b6b85", "#7d8ea3", "#0f2a52", "#b8c2cf", "#6b9ad8", "#3d4a5c", "#cbd5e1"] },
+  sobria: { label: "Sobria (azul y grises)", colors: ["#216477", "#536C78", "#7d8ea3", "#123B4A", "#b8c2cf", "#77BACA", "#3d4a5c", "#cbd5e1"] },
 };
 /** Colores de la paleta elegida (la de ZENTRA si no hay o no existe). */
 export const paletteOf = (name) => (PALETTES[name] || PALETTES.protheo).colors;
 /** Color de un objeto: el que eligió el usuario se respeta siempre; sin color, el primero de la paleta. */
 export function themeColor(c) {
-  return c || PALETTE[0];
+  if (!c) return PALETTE[0];
+  return LEGACY_COLORS[String(c).toLowerCase()] || c;
 }
+// Colores por defecto de la paleta anterior que quedaron guardados en los objetos: pasan a su par de la marca.
+const LEGACY_COLORS = {
+  "#1f5fbf": "#216477", "#6b9ad8": "#5279A4", "#0f2a52": "#123B4A", "#b8902a": "#B08B34",
+  "#c46a2b": "#A26642", "#b54848": "#A12D36", "#d9bf6f": "#E2C36E", "#7d8ea3": "#6B7785",
+};
 
 const I = {
   sankey: '<path d="M3 5h4c6 0 6 14 14 14M3 12h4c4 0 6-7 14-7M3 19h4"/>',

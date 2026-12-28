@@ -3011,7 +3011,7 @@ export async function render(mount, ctx) {
         (cjsAxes ? sub("reflines", "Líneas de referencia", `
           <div class="ho-role-sublabel">Líneas de referencia (valor)</div>
           ${refs.map((r, i) => `
-            <div class="ho-ref"><input type="color" value="${esc(r.color || "#b54848")}" data-ref-color="${i}" title="Color" />
+            <div class="ho-ref"><input type="color" value="${esc(r.color || "#A12D36")}" data-ref-color="${i}" title="Color" />
               <input data-ref-label="${i}" value="${esc(r.label || "")}" placeholder="Etiqueta" />
               <input data-ref-value="${i}" type="number" value="${esc(r.value)}" placeholder="Valor" />
               <select data-ref-show="${i}" title="Texto de la línea" aria-label="Texto de la línea">
@@ -3022,7 +3022,7 @@ export async function render(mount, ctx) {
           <button class="ho-add-btn" data-ref-add>Añadir línea de referencia</button>
           <div class="ho-role-sublabel">Líneas de referencia por dimensión</div>
           ${(p.addons?.dimRefLines || []).map((r, i) => `
-            <div class="ho-ref"><input type="color" value="${esc(r.color || "#1f5fbf")}" data-dimref-color="${i}" title="Color" />
+            <div class="ho-ref"><input type="color" value="${esc(r.color || "#216477")}" data-dimref-color="${i}" title="Color" />
               <input data-dimref-label="${i}" value="${esc(r.label || "")}" placeholder="Etiqueta" />
               <input data-dimref-value="${i}" value="${esc(r.value || "")}" placeholder="Valor de dimensión" />
               <button class="ho-mini" data-dimref-del="${i}" title="Quitar">✕</button></div>`).join("")}
@@ -3032,7 +3032,7 @@ export async function render(mount, ctx) {
             <div class="ho-ref"><select data-shape-kind="${i}">
                 <option value="rect" ${s.kind === "rect" ? "selected" : ""}>Rectángulo</option>
                 <option value="band" ${s.kind === "band" ? "selected" : ""}>Banda</option></select>
-              <input type="color" value="${esc(s.color || "#d9bf6f")}" data-shape-color="${i}" title="Color" />
+              <input type="color" value="${esc(s.color || "#E2C36E")}" data-shape-color="${i}" title="Color" />
               <input data-shape-from="${i}" type="number" value="${esc(s.from ?? "")}" placeholder="Desde" />
               <input data-shape-to="${i}" type="number" value="${esc(s.to ?? "")}" placeholder="Hasta" />
               <button class="ho-mini" data-shape-del="${i}" title="Quitar">✕</button></div>`).join("")}
@@ -3065,7 +3065,7 @@ export async function render(mount, ctx) {
         const wc = (key, label, d0) => `<div class="ho-st-cell"><label class="ho-p-label">${label}</label><div class="ho-st-color">
           <input type="color" data-look-txt="${key}" value="${esc(normHex(look[key]) || d0)}" title="${label}" />
           ${look[key] ? `<button class="ho-mini" data-look-reset="${key}" title="Volver al color automático">↺</button>` : ""}</div></div>`;
-        pres.push(`<div class="ho-p-label">Colores de las barras</div><div class="ho-st-row">${wc("wfUp", "Subida", "#3d9a6b")}${wc("wfDown", "Bajada", "#c0504d")}${wc("wfTotalColor", "Total", normHex(themeColor(look.color)) || "#0f2a52")}</div>
+        pres.push(`<div class="ho-p-label">Colores de las barras</div><div class="ho-st-row">${wc("wfUp", "Subida", "#3d9a6b")}${wc("wfDown", "Bajada", "#c0504d")}${wc("wfTotalColor", "Total", normHex(themeColor(look.color)) || "#123B4A")}</div>
           <label class="ho-check"><input type="checkbox" data-look-chk="wfTotal" ${look.wfTotal !== false ? "checked" : ""}/> Mostrar barra de total final</label>
           <div class="ho-p-field"><label class="ho-p-label" for="pWfSub">Subtotales después de (valores separados por coma)</label>
             <input id="pWfSub" data-look-txt="wfSubtotals" value="${esc(look.wfSubtotals || "")}" placeholder="p. ej. Norte, Sur" /></div>
@@ -3175,11 +3175,11 @@ export async function render(mount, ctx) {
     return `
       <div class="ho-p-field"><label class="ho-p-label">Tipo de letra</label><select data-look-sel="fontFamily">
         ${FONTS.map(([v, l]) => `<option value="${v}" ${(look.fontFamily || "auto") === v ? "selected" : ""} style="font-family:${v === "auto" ? "inherit" : v}">${l}</option>`).join("")}</select></div>
-      ${row("Título", size("titleSize", "Tamaño") + color("titleColor", "Color", "#0f172a") + `<div class="ho-st-cell"><label class="ho-p-label">Estilo</label><select data-look-sel="titleWeight">
+      ${row("Título", size("titleSize", "Tamaño") + color("titleColor", "Color", "#10253B") + `<div class="ho-st-cell"><label class="ho-p-label">Estilo</label><select data-look-sel="titleWeight">
         <option value="" ${!look.titleWeight ? "selected" : ""}>Auto</option><option value="400" ${look.titleWeight === "400" ? "selected" : ""}>Normal</option><option value="700" ${look.titleWeight === "700" ? "selected" : ""}>Negrita</option></select></div>`
         + `<div class="ho-st-cell"><label class="ho-p-label">Alineación</label><select data-look-sel="titleAlign">
         ${[["", "Auto"], ["left", "Izquierda"], ["center", "Centro"], ["right", "Derecha"]].map(([v, l]) => `<option value="${v}" ${(look.titleAlign || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>`)}
-      ${row("Subtítulo y nota al pie", size("subtitleSize", "Tamaño") + color("subtitleColor", "Color", "#5b6b85"))}
+      ${row("Subtítulo y nota al pie", size("subtitleSize", "Tamaño") + color("subtitleColor", "Color", "#536C78"))}
       ${isKpi ? row("Valor del KPI", size("kpiSize", "Tamaño", [16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72])) : ""}
       ${(cjs && (def.axes || obj.type === "radar")) || svgAx || isKpi || obj.type === "table" ? row(isTable ? "Texto de las celdas" : isKpi ? "Etiqueta de la medida" : "Etiquetas de los ejes", size("axisLabelSize", "Tamaño") + color("axisLabelColor", "Color", "#334155")) : ""}
       ${(def.axes && cjs) || svgAx || obj.type === "table" ? row(isTable ? "Cabecera" : "Títulos de los ejes", size("axisTitleSize", "Tamaño") + color("axisTitleColor", "Color", "#334155")) : ""}
@@ -3403,7 +3403,7 @@ export async function render(mount, ctx) {
       updateObjProps(obj, () => { p.addons.limit = n; });
     });
     pane.querySelector("[data-ref-add]")?.addEventListener("click", () => {
-      updateObjProps(obj, () => { p.addons.refLines.push({ label: "Referencia", value: 0, color: "#b54848" }); });
+      updateObjProps(obj, () => { p.addons.refLines.push({ label: "Referencia", value: 0, color: "#A12D36" }); });
       rerenderPane();
     });
     pane.querySelectorAll("[data-ref-del]").forEach((b) => b.addEventListener("click", () => {
@@ -3430,7 +3430,7 @@ export async function render(mount, ctx) {
 
     // Líneas de referencia por dimensión.
     pane.querySelector("[data-dimref-add]")?.addEventListener("click", () => {
-      updateObjProps(obj, () => { ensureAddons(); (p.addons.dimRefLines = p.addons.dimRefLines || []).push({ label: "", value: "", color: "#1f5fbf" }); });
+      updateObjProps(obj, () => { ensureAddons(); (p.addons.dimRefLines = p.addons.dimRefLines || []).push({ label: "", value: "", color: "#216477" }); });
       rerenderPane();
     });
     pane.querySelectorAll("[data-dimref-del]").forEach((b) => b.addEventListener("click", () => {
@@ -3445,7 +3445,7 @@ export async function render(mount, ctx) {
 
     // Formas (bandas/rectángulos de color).
     pane.querySelector("[data-shape-add]")?.addEventListener("click", () => {
-      updateObjProps(obj, () => { ensureAddons(); (p.addons.shapes = p.addons.shapes || []).push({ kind: "band", color: "#d9bf6f", from: 0, to: 0 }); });
+      updateObjProps(obj, () => { ensureAddons(); (p.addons.shapes = p.addons.shapes || []).push({ kind: "band", color: "#E2C36E", from: 0, to: 0 }); });
       rerenderPane();
     });
     pane.querySelectorAll("[data-shape-del]").forEach((b) => b.addEventListener("click", () => {

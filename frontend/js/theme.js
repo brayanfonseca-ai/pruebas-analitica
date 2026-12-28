@@ -10,7 +10,7 @@
   var K = { theme: "ds.theme", accent: "ds.accent.v2", bg: "ds.bg.v2", motion: "ds.motion" };
 
   var ACCENTS = [
-    { id: "azul", label: "Azul", color: "#1f5fbf", second: "#3b7dc4" },
+    { id: "azul", label: "Azul", color: "#216477", second: "#3E7C88" },
     { id: "indigo", label: "Índigo", color: "#6366f1", second: "#06b6d4" },
     { id: "oceano", label: "Océano", color: "#0284c7", second: "#14b8a6" },
     { id: "esmeralda", label: "Esmeralda", color: "#059669", second: "#06b6d4" },
@@ -170,12 +170,6 @@
     var list = [];
     list.push({ group: "Acciones", label: current() === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro", hint: "Apariencia", run: function () { setPref("theme", current() === "dark" ? "light" : "dark"); } });
     if (p.theme !== "system") list.push({ group: "Acciones", label: "Seguir el modo del sistema", hint: "Apariencia", run: function () { setPref("theme", "system"); } });
-    ACCENTS.forEach(function (a) {
-      if (a.id !== p.accent) list.push({ group: "Acciones", label: "Color de acento: " + a.label, hint: "Apariencia", swatch: a.color, run: function () { setPref("accent", a.id); } });
-    });
-    BGS.forEach(function (b) {
-      if (b.id !== p.bg) list.push({ group: "Acciones", label: "Fondo: " + b.label, hint: "Apariencia", run: function () { setPref("bg", b.id); } });
-    });
     list.push({ group: "Acciones", label: p.motion === "on" ? "Desactivar animaciones" : "Activar animaciones", hint: "Apariencia", run: function () { setPref("motion", p.motion === "on" ? "off" : "on"); } });
     if (window.DSHelp) list.push({ group: "Acciones", label: "Centro de ayuda · manual y preguntas frecuentes", hint: "Ayuda", run: function () { window.DSHelp.open(); } });
     if (window.DSNotifications) list.push({ group: "Acciones", label: "Ver notificaciones", hint: "Actividad", run: function () { window.DSNotifications.open(); } });

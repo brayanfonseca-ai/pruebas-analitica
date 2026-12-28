@@ -344,6 +344,13 @@ public class DataModelController {
                 bf.addAll(fwd ? x.bf() : x.af());
                 merged.add(r);
             }
+            // Y las asociaciones automáticas por nombre vigentes del par (como la clave sintética de Qlik).
+            if (DataModel.autoAssociate(doc)) {
+                Set<String> covered = DataModel.explicitPairs(doc);
+                for (String f : da.columns())
+                    if (db.indexOf(f) >= 0 && !af.contains(f) && DataModel.autoState(doc, a, b, f) == null
+                            && !covered.contains(DataModel.pairKey(a, f, b, f))) { af.add(f); bf.add(f); }
+            }
         } else {
             for (String f : fields) if (da.indexOf(f) < 0 || db.indexOf(f) < 0) throw bad("El campo «" + f + "» no está en las dos tablas.");
             af.addAll(fields);
@@ -519,8 +526,16 @@ public class DataModelController {
                 r.put("suspended_by", name);
             }
         }
-        // Asociación automática por nombre (apps antiguas): se quitan los enlaces directos por esos campos.
+        // Asociación automática por nombre: se quitan los enlaces directos por esos campos y, como en Qlik, cualquier otro
+        // campo con el mismo nombre entre dos hechos (vuelven al quitar la tabla de enlace).
         if (DataModel.autoAssociate(doc)) {
+            for (int i = 0; i < srcs.size(); i++) for (int j = i + 1; j < srcs.size(); j++) {
+                DataFrame fi = built.frames.get(srcs.get(i)), fj = built.frames.get(srcs.get(j));
+                if (fi == null || fj == null) continue;
+                for (String f : fi.columns())
+                    if (fj.indexOf(f) >= 0 && DataModel.autoState(doc, srcs.get(i), srcs.get(j), f) == null)
+                        setOverride(doc, srcs.get(i), srcs.get(j), f, "deleted", name);
+            }
             Set<String> srcSet = new HashSet<>(srcs);
             for (String f : fields) {
                 for (int i = 0; i < srcs.size(); i++) {
@@ -699,6 +714,30 @@ public class DataModelController {
         return out;
     }
 
+    /* ============================== Preferencias ============================== */
+
+    /**
+     * Asociación automática por nombre de campo, como Qlik ({@code PUT /settings}, body {@code {auto_associate: bool}}).
+     * Encendida: dos tablas con un campo del mismo nombre se asocian solas por él (se puede quitar o desactivar cada
+     * una). Al apagarla, las asociaciones automáticas vigentes se convierten en relaciones explícitas, así el modelo no
+     * cambia; solo las tablas que se carguen después dejan de unirse solas. Devuelve {@code {auto_associate, converted}}.
+     */
+    @PutMapping("/settings")
+    public synchronized Map<String, Object> saveSettings(@PathVariable String appId, @RequestBody Map<String, Object> body) {
+        requireApp(appId);
+        if (!(body.get("auto_associate") instanceof Boolean on)) throw bad("Indica «auto_associate» (true o false).");
+        Map<String, Object> doc = models.doc(appId);
+        int converted = 0;
+        if (on != DataModel.autoAssociate(doc)) {
+            if (!on) converted = models.convertAutoLinks(doc, load(appId, doc).frames);
+            models.setAutoAssociate(appId, doc, on);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("auto_associate", on);
+        out.put("converted", converted);
+        return out;
+    }
+
     /* ============================== Lienzo ============================== */
 
     /** Guarda las posiciones de las tarjetas ({@code positions: {tabla: {x, y}}}, se fusionan) y el zoom. */
@@ -756,11 +795,13 @@ public class DataModelController {
         List<String> names = new ArrayList<>(frames.keySet());
         java.util.Collections.sort(names);
         boolean auto = DataModel.autoAssociate(doc);
+        Set<String> covered = auto ? DataModel.explicitPairs(doc) : Set.of();
         for (int i = 0; auto && i < names.size(); i++) for (int j = i + 1; j < names.size(); j++) {
             String a = names.get(i), b = names.get(j);
             DataFrame da = frames.get(a), db = frames.get(b);
             for (String f : da.columns()) {
                 if (db.indexOf(f) < 0) continue;
+                if (covered.contains(DataModel.pairKey(a, f, b, f))) continue; // ya la representa una relación explícita
                 String state = DataModel.autoState(doc, a, b, f);
                 // Lo que quitó una tabla de enlace o una clave compuesta no se lista: lo sustituye su relación.
                 if ("deleted".equals(state) && overrideBy(doc, a, b, f) != null) continue;
@@ -870,7 +911,8 @@ public class DataModelController {
         for (Map<String, Object> r : rels(doc)) {
             if (!"composite".equals(r.get("origin"))) continue;
             DataModel.Link lk = DataModel.toLink(r);
-            if (lk != null && lk.af().contains(f) && ((lk.a().equals(a) && lk.b().equals(b)) || (lk.a().equals(b) && lk.b().equals(a)))) return lk.id();
+            boolean has = lk != null && (lk.af().contains(f) || DataModel.strings(r.get("source_fields_from")).contains(f));
+            if (has && ((lk.a().equals(a) && lk.b().equals(b)) || (lk.a().equals(b) && lk.b().equals(a)))) return lk.id();
         }
         return null;
     }

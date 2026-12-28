@@ -54,7 +54,7 @@ async function loadBase() {
   cat.nodes.forEach((n) => { S.byType[n.type] = n; });
   cat.categories.forEach((c) => { S.cats[c.id] = c; });
 }
-const color = (type) => S.cats[S.byType[type]?.category]?.color || "#64748b";
+const color = (type) => S.cats[S.byType[type]?.category]?.color || "#536C78";
 
 /* =========================================================================
    LISTA

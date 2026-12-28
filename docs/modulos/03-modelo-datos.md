@@ -2,7 +2,11 @@
 
 Item **Datos → Modelado de datos** (atajo `Alt + Shift + M`). Sustituye al antiguo «Mapa de relaciones»; «Tablas y campos»
 sigue aparte. Combina la vista de modelo de Power BI (relaciones explícitas campo A ↔ campo B con cardinalidad) con el motor
-asociativo de Qlik (claves sintéticas, tablas de enlace). Las tablas **no se asocian solas por nombre de campo**: solo se unen por las relaciones que el usuario crea.
+asociativo de Qlik (claves sintéticas, tablas de enlace). Como en Qlik, en las apps nuevas las tablas **se asocian solas por
+los campos con el mismo nombre** (`auto_associate: true`). La casilla **Asociar por nombre de campo** de la barra lo apaga
+(`PUT /settings`): entonces solo se unen por las relaciones que el usuario crea, y las asociaciones automáticas vigentes se
+convierten en relaciones explícitas para que el modelo no cambie. Las apps creadas antes siguen apagadas hasta que se encienda.
+Una asociación automática que ya cubre una relación explícita por el mismo campo no se duplica.
 
 Referencias de diseño: Power BI [Model view](https://learn.microsoft.com/power-bi/transform-model/desktop-modeling-view) y
 [Create and manage relationships](https://learn.microsoft.com/power-bi/transform-model/desktop-create-and-manage-relationships);
@@ -45,7 +49,7 @@ por app, `app_id` + `doc_json`. El documento:
   "version": 1,
   "positions": { "ventas": { "x": 40, "y": 40 } },
   "zoom": 1.0,
-  "auto_associate": false,
+  "auto_associate": true,
   "relations": [
     { "id": "rel_…", "from_table": "ventas", "from_fields": ["id_prod"], "to_table": "productos", "to_fields": ["codigo"],
       "active": true, "origin": "manual", "created_at": "…" },
@@ -135,13 +139,14 @@ por app, `app_id` + `doc_json`. El documento:
 | `POST /composite-key` · `DELETE /composite-key/{relId}` | `{left, right, fields?}`: pestaña `Llave_<A>_<B>` con `%Key_<A>_<B>` en el script |
 | `POST /link-tables` · `DELETE /link-tables/{name}` | Crea / quita una tabla de enlace real del script (`{tables, fields?, name?, drop_common_fields?}`) |
 | `PUT /positions` | `{positions: {tabla: {x, y}}, zoom?}` (se fusiona) |
+| `PUT /settings` | `{auto_associate: bool}`: asociar por nombre de campo. Al apagar devuelve `converted` (asociaciones que pasaron a relaciones) |
 
 Permisos: lectura con `apps:view`; escritura con `data:model` (`Permissions.java`). En el frontend el item y la edición
 dependen de `data:import`. Duplicar o publicar la app copia el documento (`AppCopier`).
 
 ## Paridad MCP
 `get_data_model`, `preview_relation`, `create_relation`, `update_relation`, `delete_relation`, `create_composite_key`,
-`delete_composite_key`, `create_link_table`, `delete_link_table`, `save_model_layout` en `mcp-server/src/tools/platform-tools.ts` (ver [10](./10-mcp.md)).
+`delete_composite_key`, `create_link_table`, `delete_link_table`, `save_model_layout`, `set_auto_associate` en `mcp-server/src/tools/platform-tools.ts` (ver [10](./10-mcp.md)).
 
 ## Archivos
 `frontend/js/app-modelo.js`, `frontend/css/modelado.css`, `frontend/js/api.js` (sección Modelado de datos),

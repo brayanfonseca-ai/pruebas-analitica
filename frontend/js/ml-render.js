@@ -10,7 +10,7 @@ export const num = (v) => (v == null || Number.isNaN(v) ? "—" : Math.abs(v) >=
   : v !== 0 && Math.abs(v) < 0.001 ? v.toExponential(2).replace(".", ",") : NF3.format(v));
 const ms = (v) => (v == null ? "—" : v < 1 ? "< 1 ms" : NF0.format(v) + " ms");
 export const pct = (v) => (v == null ? "—" : (v * 100).toFixed(1) + "%");
-export const COLORS = ["#6366f1", "#10b981", "#f59e0b", "#f43f5e", "#8b5cf6", "#06b6d4", "#ec4899", "#64748b", "#0ea5e9", "#84cc16"];
+export const COLORS = ["#6366f1", "#10b981", "#f59e0b", "#f43f5e", "#8b5cf6", "#06b6d4", "#ec4899", "#536C78", "#0ea5e9", "#84cc16"];
 const NOISE = "#a7adbd";
 
 const metric = (label, value, hint, tone) => `<div class="ml-metric ${tone || ""}"><div class="ml-metric-v">${value}</div><div class="ml-metric-l">${esc(label)}</div>${hint ? `<div class="ml-metric-h">${esc(hint)}</div>` : ""}</div>`;

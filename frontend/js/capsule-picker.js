@@ -8,7 +8,7 @@ import { esc, norm, modal } from "./ui-kit.js";
 import { svg } from "./hub-nav.js";
 
 const n0 = (n) => Number(n || 0).toLocaleString("es-CO");
-const ACCENTS = ["#1f5fbf", "#0f766e", "#7c3aed", "#b45309", "#be123c", "#0369a1"];
+const ACCENTS = ["#216477", "#0f766e", "#806D9D", "#b45309", "#be123c", "#0369a1"];
 const accentOf = (c) => c.color || ACCENTS[[...String(c.id)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % ACCENTS.length];
 const FILTERS = [["all", "Todas"], ["mine", "Mías"], ["shared", "Compartidas conmigo"], ["org", "Organización"], ["certified", "Certificadas"]];
 const inFilter = (c, f) => f === "all" || (f === "mine" && c.mine) || (f === "shared" && !c.mine && c.visibility !== "org")

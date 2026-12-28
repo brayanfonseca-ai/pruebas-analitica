@@ -344,7 +344,7 @@ export async function render(mount, ctx) {
     if (dups.length) {
       dupMsg = dups.map((d) => d.message).join(" ");
       status.textContent = "⚠ " + dupMsg + " El script no se ejecutará hasta corregirlo.";
-      status.style.color = "#b54848";
+      status.style.color = "#A12D36";
     } else if (dupMsg) {
       if (status.textContent.startsWith("⚠ ")) { status.textContent = ""; status.style.color = ""; }
       dupMsg = "";
@@ -396,7 +396,7 @@ export async function render(mount, ctx) {
         status.style.color = "";
       } catch (err) {
         b.disabled = false; b.textContent = "Convertir a SQL";
-        status.textContent = "No se pudo convertir: " + err.message; status.style.color = "#b54848";
+        status.textContent = "No se pudo convertir: " + err.message; status.style.color = "#A12D36";
       }
     });
   }
@@ -589,11 +589,11 @@ export async function render(mount, ctx) {
         genBadge.textContent = `editado · v${saved.version}`;
         status.textContent = (saved.version_created ? `Guardado como v${saved.version}: ${saved.version_message}` : `Sin cambios: la v${saved.version} ya es igual.`)
           + (saved.warning ? ` Aviso: ${saved.warning}` : "");
-        status.style.color = saved.warning ? "#b54848" : "";
+        status.style.color = saved.warning ? "#A12D36" : "";
         closeModal();
       } catch (err) {
         m.querySelector("#edSaveOk").disabled = false;
-        status.textContent = "No se pudo guardar: " + err.message; status.style.color = "#b54848";
+        status.textContent = "No se pudo guardar: " + err.message; status.style.color = "#A12D36";
       }
     };
     m.querySelector("#edSaveOk").addEventListener("click", go);
@@ -649,7 +649,7 @@ export async function render(mount, ctx) {
   async function runNow() {
     if (!(await confirmRetire())) {
       if (blockedMsg) {
-        status.textContent = blockedMsg; status.style.color = "#b54848";
+        status.textContent = blockedMsg; status.style.color = "#A12D36";
         runHistory.unshift({ at: new Date().toLocaleTimeString("es-CO"), error: blockedMsg, ok: false, log: [blockedMsg] });
         blockedMsg = null;
       } else { status.textContent = "Ejecución cancelada: el script y el modelo no cambiaron."; status.style.color = ""; }
@@ -826,16 +826,16 @@ export async function render(mount, ctx) {
 
   /** «Cargar cápsulas»: elige una o varias y las deja como tablas de la app, con su bloque en el script. */
   async function openLoadCapsules() {
-    if (!canImport || !ctx.can("capsules:view")) { status.textContent = "Tu rol no permite cargar cápsulas en esta app."; status.style.color = "#b54848"; return; }
+    if (!canImport || !ctx.can("capsules:view")) { status.textContent = "Tu rol no permite cargar cápsulas en esta app."; status.style.color = "#A12D36"; return; }
     try { await saveIfDirty("Guardado automático antes de cargar cápsulas"); }
-    catch (err) { status.textContent = "No se pudo guardar el script antes de cargar cápsulas: " + err.message; status.style.color = "#b54848"; return; }
+    catch (err) { status.textContent = "No se pudo guardar el script antes de cargar cápsulas: " + err.message; status.style.color = "#A12D36"; return; }
     openCapsulePicker({
       appId: ctx.appId,
       onLoaded: async (r) => {
         try { await refreshScript(); } catch { /* el script se ve al volver a abrir la página */ }
         const bad = r.errors?.length ? ` No se cargó: ${r.errors.map((e) => `${e.capsule} (${e.message})`).join("; ")}.` : "";
         status.textContent = `${r.message}${bad} Las tablas ya están en el modelo; pulsa Ejecutar script para recargar todo.`;
-        status.style.color = r.errors?.length ? "#b54848" : "";
+        status.style.color = r.errors?.length ? "#A12D36" : "";
         toast(r.message, r.errors?.length ? "err" : "ok");
       },
     });
@@ -987,7 +987,7 @@ export async function render(mount, ctx) {
   /* ---------------- Subida (Seleccionar datos) ---------------- */
   const fileInput = $("#edFileInput");
   function openSelectFile() {
-    if (!canImport) { status.textContent = "Tu rol no permite subir datos."; status.style.color = "#b54848"; return; }
+    if (!canImport) { status.textContent = "Tu rol no permite subir datos."; status.style.color = "#A12D36"; return; }
     openModal(`<h3>Seleccionar archivo</h3>`, `
       <div class="ed-sel-path">Ruta: <strong>📁 DataFiles</strong></div>
       <div class="ed-sel-row">
@@ -1040,12 +1040,12 @@ export async function render(mount, ctx) {
       const sm = !entries.length ? "" : await addSections(entries, { versionMsg: `Carga de ${res.filename}: ${tabs.map((t) => t.name).join(", ")}` }).catch((e) => `No se pudo actualizar la carga de datos: ${e.message}`);
       if (sm) msg += " " + sm;
       if (res.errors.length) msg += ` No se cargó: ${res.errors.map((e) => `${e.sheet} (${e.message})`).join("; ")}.`;
-      if (dstatus) { dstatus.textContent = msg; dstatus.style.color = res.errors.length ? "#b54848" : ""; }
+      if (dstatus) { dstatus.textContent = msg; dstatus.style.color = res.errors.length ? "#A12D36" : ""; }
       status.textContent = msg;
-      status.style.color = res.errors.length ? "#b54848" : "";
+      status.style.color = res.errors.length ? "#A12D36" : "";
     } catch (err) {
       (dstatus || status).textContent = "Error: " + err.message;
-      (dstatus || status).style.color = "#b54848";
+      (dstatus || status).style.color = "#A12D36";
     }
   }
 
@@ -1320,7 +1320,7 @@ export async function render(mount, ctx) {
       const last = done.length === 1 ? done[0].message : `${done.length} tablas cargadas desde «${conn.name}».`;
       prog.done(`${last}${failed.length ? ` No se cargó: ${failed.map((f) => f.label).join(", ")}.` : ""} Siguiente paso: limpia los datos en Preparar datos y luego relaciónalos en Modelado de datos.`);
       status.textContent = `${last}${msg ? " " + msg : ""}`;
-      status.style.color = failed.length ? "#b54848" : "var(--q-green-dark, #0f2a52)";
+      status.style.color = failed.length ? "#A12D36" : "var(--q-green-dark, #123B4A)";
     } catch (err) {
       prog.fail(err.message);
     }
@@ -1397,7 +1397,7 @@ export async function render(mount, ctx) {
 
   /* ---------------- Modal de progreso de carga (FEAT-002) ----------------
      Modal emergente "Cargando…" con pasos/log en vivo, estética de marca
-     (azul empresarial #0f2a52). Devuelve un controlador {step, done, fail}. */
+     (azul empresarial #123B4A). Devuelve un controlador {step, done, fail}. */
   function openLoadProgress(title) {
     // Pipeline visual: Preparar → Conectar → Traer datos → Modelo listo. Las tablas aparecen como tarjetas
     // con sus filas contando; el registro técnico queda plegado en «Ver detalle».
@@ -1539,7 +1539,7 @@ export async function render(mount, ctx) {
     get space() { return $("#edSpaceName")?.textContent || ctx.app?.space_name || "Personal"; },
     openModal: (title, body, foot) => openModal(`<h3>${esc(title)}</h3>`, body, foot),
     closeModal,
-    toast: (msg) => { status.textContent = msg; status.style.color = "var(--q-green-dark, #0f2a52)"; },
+    toast: (msg) => { status.textContent = msg; status.style.color = "var(--q-green-dark, #123B4A)"; },
   };
 
   document.addEventListener("click", (e) => {

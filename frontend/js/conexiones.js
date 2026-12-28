@@ -118,7 +118,7 @@ function miasView() {
   if (!list.length) return bar + `<div class="cfg-card cn-empty"><p>Ninguna conexión coincide con el filtro.</p></div>`;
   // Agrupadas por proveedor para que sea fácil de recorrer.
   const groups = PROVIDERS.map((p) => ({ p, items: list.filter((c) => providerOf(c.connector)?.id === p.id) }))
-    .concat([{ p: { id: "otros", label: "Otros", color: "#64748b" }, items: list.filter((c) => !providerOf(c.connector)) }])
+    .concat([{ p: { id: "otros", label: "Otros", color: "#536C78" }, items: list.filter((c) => !providerOf(c.connector)) }])
     .filter((g) => g.items.length);
   return bar + groups.map((g) => `
     <section class="cn-group" style="--cn-c:${g.p.color}">
@@ -142,7 +142,7 @@ function gwCard(g) {
   const revoked = g.status === "revoked";
   return `<article class="cn-card gw-card ${g.status}" data-gw="${esc(g.id)}" style="--cn-c:${g.status === "online" ? "#1f9d6b" : "#8a94a6"}">
     <div class="cn-card-top">
-      <span class="cn-tile lg" style="--cn-c:#1f5fbf">${svg("link")}</span>
+      <span class="cn-tile lg" style="--cn-c:#216477">${svg("link")}</span>
       <div class="cn-card-t"><h3 title="${esc(g.name)}">${esc(g.name)}</h3>
         <small>${g.host ? esc(g.host) : "Aún no se ha conectado"}</small></div>
       <i class="cn-badge ${s.cls}"><span class="gw-dot ${g.status}"></span>${esc(s.label)}</i>

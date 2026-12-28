@@ -420,7 +420,7 @@ export function dashPanel(o, def, h) {
   if (t === "button") {
     html += F.text("Etiqueta", "label", d.label, "Botón") + F.sel("Tamaño", "size", d.size || "m", [["s", "Pequeño"], ["m", "Mediano"], ["l", "Grande"]])
       + F.sel("Icono", "icon", d.icon || "", [["", "Sin icono"], ["arrow", "→ Flecha"], ["reload", "↻ Recargar"], ["clear", "✕ Borrar"], ["check", "✓ Aplicar"], ["play", "▶ Reproducir"], ["star", "★ Estrella"], ["home", "⌂ Inicio"], ["plus", "＋ Añadir"]])
-      + F.color("Color de fondo", "bg", d.bg, "#1f5fbf") + F.color("Color del texto", "color", d.color, "#ffffff")
+      + F.color("Color de fondo", "bg", d.bg, "#216477") + F.color("Color del texto", "color", d.color, "#ffffff")
       + `<div class="ho-role-block"><div class="ho-role-title">Acciones</div>${(d.actions || []).map((a, i) => actionRow(a, i, h)).join("")}
          <button class="ho-add-btn" data-act-add>Añadir acción</button>
          <p class="ho-p-hint">Se ejecutan en orden al pulsar el botón (en modo diseño no se ejecutan).</p></div>`;
@@ -461,7 +461,7 @@ export function dashPanel(o, def, h) {
     html += F.sel("Orientación", "orientation", d.orientation || "h", [["h", "Horizontal"], ["v", "Vertical"]]) + F.num("Grosor (1 a 12 px)", "thickness", d.thickness, "2")
       + F.sel("Estilo", "lineStyle", d.lineStyle || "solid", [["solid", "Continua"], ["dashed", "Rayas"], ["dotted", "Puntos"]]) + F.color("Color", "color", d.color, "#94a3b8");
   } else if (t === "text") {
-    html += F.num("Tamaño de letra (px)", "fontSize", d.fontSize, "Automático") + F.chk("Negrita", "bold", d.bold) + F.chk("Cursiva", "italic", d.italic) + F.color("Color del texto", "color", d.color, "#0f172a")
+    html += F.num("Tamaño de letra (px)", "fontSize", d.fontSize, "Automático") + F.chk("Negrita", "bold", d.bold) + F.chk("Cursiva", "italic", d.italic) + F.color("Color del texto", "color", d.color, "#10253B")
       + `<p class="ho-p-hint">El texto se edita en Aspecto › General. Escribe <code>$(variable)</code> para mostrar el valor de una variable.</p>`;
   }
   if (VAR_AWARE.has(t)) html += varBlock(h);

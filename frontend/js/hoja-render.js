@@ -239,8 +239,8 @@ function shapesPlugin(addons, horizontal) {
         const x = horizontal ? Math.min(p1, p2) : a.left, y = horizontal ? a.top : Math.min(p1, p2);
         const w = horizontal ? Math.abs(p2 - p1) : a.right - a.left, h = horizontal ? a.bottom - a.top : Math.abs(p2 - p1);
         ctx.save();
-        ctx.fillStyle = s.color || "#d9bf6f";
-        if (s.kind === "rect") { ctx.strokeStyle = s.color || "#d9bf6f"; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w, h); ctx.globalAlpha = 0.12; }
+        ctx.fillStyle = s.color || "#E2C36E";
+        if (s.kind === "rect") { ctx.strokeStyle = s.color || "#E2C36E"; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w, h); ctx.globalAlpha = 0.12; }
         else ctx.globalAlpha = 0.28;
         ctx.fillRect(x, y, w, h);
         ctx.restore();
@@ -257,7 +257,7 @@ function shapesPlugin(addons, horizontal) {
         if (i < 0) return;
         const pos = cs.getPixelForValue(i);
         ctx.save();
-        ctx.strokeStyle = l.color || "#1f5fbf"; ctx.fillStyle = l.color || "#1f5fbf";
+        ctx.strokeStyle = l.color || "#216477"; ctx.fillStyle = l.color || "#216477";
         ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.beginPath();
         if (horizontal) { ctx.moveTo(a.left, pos); ctx.lineTo(a.right, pos); } else { ctx.moveTo(pos, a.top); ctx.lineTo(pos, a.bottom); }
         ctx.stroke(); ctx.setLineDash([]); ctx.font = "11px Segoe UI, sans-serif";
@@ -1059,7 +1059,7 @@ export function renderWaterfall(host, props, result, { onSelect, selectedValues 
   const look = props.look || {};
   const mf = props.measures?.[0]?.fmt;
   const cUp = themeColor(look.wfUp || "#3d9a6b"), cDown = themeColor(look.wfDown || "#c0504d");
-  const cTot = themeColor(look.wfTotalColor || look.color || "#0f2a52");
+  const cTot = themeColor(look.wfTotalColor || look.color || "#123B4A");
   const subSet = new Set(String(look.wfSubtotals || "").split(",").map((s) => s.trim()).filter(Boolean));
   const bars = [];
   let run = 0;
@@ -1351,7 +1351,7 @@ export function renderSankey(host, flows, opts = {}) {
       const p = P.pos.get(k), dimmed = off(side === "from" ? selFrom : selTo, k);
       const tx = side === "from" ? x - 6 : x + nodeW + 6, anchor = side === "from" ? "end" : "start";
       return `<g class="ho-sk-n" data-side="${side}" data-selv="${esc(k)}" opacity="${dimmed ? 0.35 : 1}">
-        <rect x="${x}" y="${p.y}" width="${nodeW}" height="${p.h}" fill="${side === "from" ? colorOf.get(k) : "#5b6b85"}"><title>${esc(k)}: ${esc(fmt(v))}</title></rect>
+        <rect x="${x}" y="${p.y}" width="${nodeW}" height="${p.h}" fill="${side === "from" ? colorOf.get(k) : "#536C78"}"><title>${esc(k)}: ${esc(fmt(v))}</title></rect>
         <text x="${tx}" y="${p.y + p.h / 2 + 4}" text-anchor="${anchor}" style="font-size:11px" fill="currentColor">${esc(k)} <tspan fill-opacity=".6">${esc(fmtShort(v))}</tspan></text></g>`;
     }).join("");
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Diagrama de Sankey">${out.join("")}${nodes(left, L, x0, "from")}${nodes(right, R, x1, "to")}</svg>`;

@@ -7,7 +7,7 @@
 
 import {
   getDataModel, retireStaleTables, previewRelation, createRelation, updateRelation, deleteRelation,
-  createCompositeKey, createLinkTable, deleteLinkTable, saveModelLayout, getRelationSuggestions,
+  createCompositeKey, createLinkTable, deleteLinkTable, saveModelLayout, getRelationSuggestions, saveModelSettings,
 } from "./api.js";
 import { svg } from "./hub-nav.js";
 import { esc, toast, modal, confirmBox } from "./ui-kit.js";
@@ -20,6 +20,7 @@ const GAP_X = 120, GAP_Y = 46, PAD = 40;
 
 const TYPE_BADGE = { number: "123", date: "Fecha", datetime: "Fecha", boolean: "Sí/No", text: "Abc" };
 const ORIGIN_LABEL = {
+  auto: "Automática (mismo nombre)",
   manual: "Relación",
   composite: "Clave compuesta",
   link: "Tabla de enlace",
@@ -42,8 +43,9 @@ export async function render(mount, ctx) {
   mount.innerHTML = `
     <div class="q-subtoolbar mdl-toolbar">
       <span class="q-sub-title">Modelado de datos</span>
-      <p class="mdl-sub">Las tablas no se unen solas. Marca la casilla del campo llave en una tabla y la del campo con el que se une en otra, y pulsa <strong>Unir llaves</strong> (o arrastra desde el puerto de un campo hasta el de otra tabla). Haz clic en una línea para seleccionarla o borrarla.</p>
+      <p class="mdl-sub" id="mdlSub"></p>
       <div class="mdl-actions">
+        <label class="mdl-auto" title="Como en Qlik: dos tablas con un campo del mismo nombre se asocian solas por él"><input type="checkbox" id="mdlAuto" ${dis}/> Asociar por nombre de campo</label>
         <button type="button" class="q-btn primary" id="mdlNew" ${dis}>${svg("plus")}<span>Nueva relación</span></button>
         <button type="button" class="q-btn" id="mdlSuggest" ${dis} aria-pressed="false">${svg("predict")}<span>Sugerir relaciones</span></button>
         <button type="button" class="q-btn" id="mdlLink" ${dis}>${svg("link")}<span>Tabla de enlace</span></button>
@@ -88,12 +90,22 @@ export async function render(mount, ctx) {
       return;
     }
     $("#mdlLoading").hidden = true;
+    showAuto();
     placeMissing();
     draw();
     // Encuadre la primera vez y cada vez que cambia el conjunto de tablas (una tabla nueva, retirada o de enlace).
     const names = tablesOf().map((t) => t.name).sort().join("\u0000");
     if (!st.fitted || names !== st.names) { fit(); st.fitted = true; }
     st.names = names;
+  }
+
+  const HOW = "Marca la casilla del campo llave en una tabla y la del campo con el que se une en otra, y pulsa <strong>Unir llaves</strong> (o arrastra desde el puerto de un campo hasta el de otra tabla). Haz clic en una línea para seleccionarla o borrarla.";
+  function showAuto() {
+    const on = !!st.model?.auto_associate;
+    $("#mdlAuto").checked = on;
+    $("#mdlSub").innerHTML = on
+      ? `Como en Qlik, las tablas se asocian solas por los campos con el mismo nombre; renombra un campo o quita la asociación si no deben unirse. Para unir campos de nombre distinto: ${HOW}`
+      : `Las tablas no se unen solas. ${HOW}`;
   }
 
   // Las tablas que el script ya no produce no se dibujan: el modelo muestra solo lo que carga el script (y lo unificado).
@@ -804,6 +816,16 @@ export async function render(mount, ctx) {
     }
   });
   $("#mdlLink").addEventListener("click", () => openLinkDialog());
+  $("#mdlAuto").addEventListener("change", async (e) => {
+    const on = e.target.checked;
+    e.target.disabled = true;
+    const r = await act(() => saveModelSettings(appId, { auto_associate: on }), on
+      ? "Las tablas se asocian ahora por los campos con el mismo nombre."
+      : "Asociación por nombre apagada.");
+    if (r && !on && r.converted) toast(`${r.converted} asociación(es) por nombre quedaron como relaciones, así el modelo no cambia.`);
+    if (!r) showAuto();
+    e.target.disabled = !canEdit;
+  });
   $("#mdlArrange").addEventListener("click", arrange);
   $("#mdlReload").addEventListener("click", async () => { await load(); fit(); });
   vp.addEventListener("click", (e) => {

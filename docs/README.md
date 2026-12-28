@@ -83,6 +83,6 @@ mvn -f .\backend-springboot\pom.xml -q -DskipTests spring-boot:run
 | Configuración: usuarios, permisos y grupos | ✅ CRUD de usuarios, roles, permisos individuales, grupos y hojas publicadas; validado por el servidor (ver [12](./modulos/12-configuracion-seguridad.md)) |
 | Espacios, publicación y colecciones | ✅ Modelo de Qlik Cloud: espacios personal/compartido/gestionado con roles, miembros (usuarios, grupos, todos), publicar nueva o reemplazar conservando el id, duplicar, mover y colecciones que solo organizan; la etapa se deriva del espacio (ver [24](./modulos/24-espacios-y-publicacion.md)) |
 | Big data (Athena) | ✅ Tabla completa por segmentos Parquet en disco, calculada con DuckDB sobre todas las filas, sin tope de filas (ver [07](./modulos/07-conexiones.md)) |
-| Identidad visual «Neon Grid» + Temas | ✅ modo claro/oscuro/sistema (botón junto a la campana), página **Temas** (acento, fondo, animaciones) y paleta de comandos **Ctrl+K** (ver [arquitectura](./arquitectura.md)) |
+| Marca ZENTRA v1 + Temas | ✅ paleta petróleo, Inter / DM Mono, marco y gráficos del kit de marca (`css/zentra.css`); modo claro/oscuro/sistema (botón junto a la campana), página **Temas** (modo, animaciones) y paleta de comandos **Ctrl+K** (ver [arquitectura](./arquitectura.md)) |
 
 Esta documentación se actualiza junto con cada cambio funcional o de estructura del repositorio.

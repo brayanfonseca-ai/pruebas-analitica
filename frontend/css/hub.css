@@ -1,8 +1,8 @@
 /* hub.css — estilo del Inicio tipo Qlik (tema claro).
    Paleta: blanco, grises suaves, acento azul empresarial ZENTRA. */
 :root {
-  --q-green: #0f2a52;
-  --q-green-dark: #0f2a52;
+  --q-green: #123B4A;
+  --q-green-dark: #123B4A;
   --q-bg: #f7f8fa;
   --q-surface: #ffffff;
   --q-border: #e3e6ea;
@@ -13,9 +13,9 @@
   --q-topbar-h: 48px;
   --q-side-w: 210px;
   /* Tokens de color de las tarjetas KPI por "tier" (estilo tablero Qlik). */
-  --tile-total:   #1f5fbf;
-  --tile-muyalto: #b54848;
-  --tile-alto:    #b8902a;
+  --tile-total:   #216477;
+  --tile-muyalto: #A12D36;
+  --tile-alto:    #B08B34;
   --tile-medio:   #6b5310;
   font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
 }
@@ -197,9 +197,9 @@ svg { width: 100%; height: 100%; }
 .q-section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .q-section-head h2 { font-size: 0.92rem; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; color: var(--ds-text, #37414d); }
 .q-sec-ico { width: 15px; height: 15px; border-radius: 3px; display: inline-block; }
-.q-sec-ico.recent { background: #b8902a; }
-.q-sec-ico.explore { background: #1f5fbf; }
-.q-sec-ico.charts { background: var(--ds-accent, #0f2a52); }
+.q-sec-ico.recent { background: #B08B34; }
+.q-sec-ico.explore { background: #216477; }
+.q-sec-ico.charts { background: var(--ds-accent, #123B4A); }
 
 .q-section-nav { display: flex; align-items: center; gap: 10px; }
 .q-arrow {
@@ -261,7 +261,7 @@ svg { width: 100%; height: 100%; }
 
 /* ===================== EMPTY STATE ===================== */
 .q-empty { text-align: center; padding: 30px 20px; color: var(--q-muted); }
-.q-empty-ico { width: 54px; height: 54px; margin: 0 auto 10px; color: #c7ccd3; stroke: #c7ccd3; stroke-width: 1.6; fill: none; }
+.q-empty-ico { width: 54px; height: 54px; margin: 0 auto 10px; color: #D2DFE4; stroke: #D2DFE4; stroke-width: 1.6; fill: none; }
 .q-empty-title { color: var(--q-green-dark); font-weight: 600; margin: 0 0 6px; font-size: 0.9rem; }
 .q-empty-text { max-width: 460px; margin: 0 auto; color: var(--q-green-dark); font-size: 0.8rem; line-height: 1.5; opacity: .85; }
 
@@ -326,7 +326,7 @@ svg { width: 100%; height: 100%; }
 /* ===================== PÁGINAS DEL MENÚ (hub.html) ===================== */
 .q-nav-preview {
   margin-left: auto; font-size: 0.6rem; font-weight: 600; color: var(--q-green-dark);
-  background: var(--ds-accent-soft, #e8ebf7); border: 1px solid var(--ds-border-2, #dbe7f7); border-radius: 10px; padding: 1px 7px; white-space: nowrap;
+  background: var(--ds-accent-soft, #e8ebf7); border: 1px solid var(--ds-border-2, #E7EFF2); border-radius: 10px; padding: 1px 7px; white-space: nowrap;
 }
 .q-nav-preview.inline { margin-left: 8px; vertical-align: middle; }
 .q-page-body { margin-top: 10px; }
@@ -341,11 +341,11 @@ svg { width: 100%; height: 100%; }
   border-radius: 4px; padding: 7px 14px; font-size: 0.82rem; font-weight: 600;
 }
 .q-btn:hover { border-color: var(--ds-border-2, #c9d2db); background: var(--ds-surface-2, #f7f8fa); }
-.q-btn.primary { background: var(--q-green, var(--ds-accent, #0f2a52)); border-color: var(--q-green, var(--ds-accent, #0f2a52)); color: #fff; }
-.q-btn.primary:hover { background: var(--q-green-dark, var(--ds-accent-2, #0f2a52)); }
+.q-btn.primary { background: var(--q-green, var(--ds-accent, #123B4A)); border-color: var(--q-green, var(--ds-accent, #123B4A)); color: #fff; }
+.q-btn.primary:hover { background: var(--q-green-dark, var(--ds-accent-2, #123B4A)); }
 
 /* Chip "Próximamente" en tarjetas */
-.q-chip { font-size: 0.6rem; font-weight: 700; color: #6b5310; background: #fff6d8; border: 1px solid #d9bf6f; border-radius: 10px; padding: 1px 7px; white-space: nowrap; }
+.q-chip { font-size: 0.6rem; font-weight: 700; color: #6b5310; background: #fff6d8; border: 1px solid #E2C36E; border-radius: 10px; padding: 1px 7px; white-space: nowrap; }
 .q-create-card.soon { opacity: .82; cursor: default; }
 .q-create-card.soon:hover { box-shadow: none; border-color: var(--q-border); }
 .q-create-card[data-href] { cursor: pointer; }
@@ -371,7 +371,7 @@ svg { width: 100%; height: 100%; }
 /* Subpestañas y tablas simples */
 .q-subtabs { display: flex; gap: 20px; border-bottom: 1px solid var(--q-border); margin: 6px 0 14px; }
 .q-subtab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 2px; cursor: pointer; font-size: 0.85rem; color: var(--q-muted); }
-.q-subtab.active { color: var(--q-text, var(--ds-text, #222)); border-bottom-color: var(--q-green, var(--ds-accent, #0f2a52)); font-weight: 600; }
+.q-subtab.active { color: var(--q-text, var(--ds-text, #222)); border-bottom-color: var(--q-green, var(--ds-accent, #123B4A)); font-weight: 600; }
 .q-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
 .q-table thead th { text-align: left; color: var(--q-muted); font-weight: 600; border-bottom: 1px solid var(--q-border); padding: 8px 10px; }
 .q-table tbody td { padding: 9px 10px; border-bottom: 1px solid #eef0f2; }
@@ -393,7 +393,7 @@ svg { width: 100%; height: 100%; }
 .q-theme-opt { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--q-border); border-radius: 6px; padding: 10px 16px; cursor: pointer; font-size: 0.85rem; }
 .q-about { max-width: 560px; }
 .q-about-logo { font-size: 1.1rem; font-weight: 600; margin: 8px 0 16px; }
-.q-about-logo .q-logo-mark { color: var(--q-green, var(--ds-accent, #0f2a52)); }
+.q-about-logo .q-logo-mark { color: var(--q-green, var(--ds-accent, #123B4A)); }
 .q-about-list { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 0; }
 .q-about-list dt { color: var(--q-muted); font-size: 0.8rem; }
 .q-about-list dd { margin: 0; font-size: 0.85rem; }
@@ -437,7 +437,7 @@ svg { width: 100%; height: 100%; }
 .q-coll-top { display: flex; align-items: center; justify-content: space-between; color: var(--q-green-dark); }
 .q-coll-top svg { width: 28px; height: 28px; }
 .q-coll-del { border: 0; background: none; cursor: pointer; color: var(--q-muted); font-size: 13px; }
-.q-coll-del:hover { color: #b54848; }
+.q-coll-del:hover { color: #A12D36; }
 .q-coll-name { font-size: 0.92rem; font-weight: 600; margin: 10px 0 4px; }
 .q-coll-desc { font-size: 0.78rem; color: var(--q-muted); margin: 0 0 10px; min-height: 18px; }
 .q-coll-vis { font-size: 0.65rem; font-weight: 700; color: var(--q-muted); background: var(--ds-surface-3, #eef0f2); border-radius: 10px; padding: 2px 9px; }
@@ -445,7 +445,7 @@ svg { width: 100%; height: 100%; }
 
 /* Entrada reutilizable para modales del hub */
 .q-input { width: 100%; box-sizing: border-box; border: 1px solid var(--q-border); border-radius: 6px; padding: 9px 11px; font-size: 0.9rem; outline: none; }
-.q-input:focus { border-color: var(--q-green, var(--ds-accent, #0f2a52)); }
+.q-input:focus { border-color: var(--q-green, var(--ds-accent, #123B4A)); }
 .q-p-label { font-size: 0.8rem; color: var(--q-muted); }
 
 /* ===================== MENÚ DE PERFIL DEL AVATAR (hub) ===================== */
@@ -466,5 +466,5 @@ svg { width: 100%; height: 100%; }
 .q-prof-item { width: 100%; text-align: left; padding: 9px 10px; border: none; background: transparent;
   border-radius: 6px; cursor: pointer; font-size: 0.86rem; color: var(--q-text, #1f242b); }
 .q-prof-item:hover { background: var(--q-hover, var(--ds-surface-3, #f2f4f7)); }
-.q-prof-item.danger { color: #b54848; font-weight: 600; }
+.q-prof-item.danger { color: #A12D36; font-weight: 600; }
 .q-prof-item.danger:hover { background: #fdecea; }

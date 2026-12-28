@@ -18,8 +18,9 @@ import java.util.Set;
  * <p>Las tablas se enlazan SOLO por lo que el usuario relaciona; sin relaciones son independientes:</p>
  * <ul>
  *   <li><b>Automática</b> (como Qlik), solo si el documento tiene {@code auto_associate: true}: dos tablas con un campo
- *       del MISMO nombre se asocian por ese campo, salvo lo marcado en {@code auto_overrides}. Por defecto está apagada;
- *       las apps antiguas que dependían de ella se convierten una vez a relaciones explícitas
+ *       del MISMO nombre se asocian por ese campo, salvo lo marcado en {@code auto_overrides} o lo que ya cubre una
+ *       relación explícita. Las apps nuevas la traen encendida; se apaga en Modelado de datos ({@code PUT /settings}).
+ *       Los documentos sin la preferencia (apps antiguas) se convierten una vez a relaciones explícitas
  *       ({@link DataModelService#migrate}).</li>
  *   <li><b>Explícita</b> (como Power BI): relaciones {@code tabla.campos A ↔ tabla.campos B} aunque se llamen distinto
  *       ({@code relations}); con varios campos por lado forman una clave compuesta.</li>
@@ -139,7 +140,11 @@ public final class DataModel {
      * cuyas tablas y campos existen. {@code tables} debe incluir ya las tablas de enlace.
      */
     public static List<Link> links(Map<String, DataFrame> tables, Map<String, Object> doc) {
-        List<Link> out = autoAssociate(doc) ? autoLinks(tables, doc) : new ArrayList<>();
+        List<Link> out = new ArrayList<>();
+        if (autoAssociate(doc)) {
+            Set<String> covered = explicitPairs(doc);
+            for (Link a : autoLinks(tables, doc)) if (!covered.contains(pairKey(a.a(), a.af().get(0), a.b(), a.bf().get(0)))) out.add(a);
+        }
         if (tables == null) return out;
         for (Map<String, Object> r : list(doc, "relations")) {
             if (Boolean.FALSE.equals(r.get("active"))) continue;
@@ -155,10 +160,36 @@ public final class DataModel {
 
     /**
      * ¿El modelo une solas las tablas por el nombre de sus campos? Solo si el documento lo pide expresamente
-     * ({@code auto_associate: true}); por defecto las tablas son independientes hasta que se relacionan.
+     * ({@code auto_associate: true}, lo normal en las apps nuevas); si no, las tablas son independientes hasta que se relacionan.
      */
     public static boolean autoAssociate(Map<String, Object> doc) {
         return doc != null && Boolean.TRUE.equals(doc.get("auto_associate"));
+    }
+
+    /** Clave de un par de campos sin orden de lado: {@code tablaA·campoA·tablaB·campoB} con el lado menor primero. */
+    public static String pairKey(String a, String af, String b, String bf) {
+        String x = a + "\u0000" + af, y = b + "\u0000" + bf;
+        return x.compareTo(y) <= 0 ? x + "\u0001" + y : y + "\u0001" + x;
+    }
+
+    /**
+     * Pares de campos que ya cubre una relación explícita (activa o no, también las suspendidas por una tabla de enlace):
+     * la asociación automática por el mismo campo no se duplica ni revive lo que el usuario desactivó.
+     */
+    public static Set<String> explicitPairs(Map<String, Object> doc) {
+        Set<String> out = new HashSet<>();
+        for (Map<String, Object> r : list(doc, "relations")) {
+            Link l = toLink(r);
+            if (l == null) continue;
+            for (int i = 0; i < Math.min(l.af().size(), l.bf().size()); i++) out.add(pairKey(l.a(), l.af().get(i), l.b(), l.bf().get(i)));
+            // La tabla de enlace redirigió esta relación desde un hecho: el par original también queda cubierto.
+            if (r.get("link_redirect") instanceof Map<?, ?> red) {
+                String side = String.valueOf(red.get("side")), orig = String.valueOf(red.get("table"));
+                for (int i = 0; i < Math.min(l.af().size(), l.bf().size()); i++)
+                    out.add("from".equals(side) ? pairKey(orig, l.af().get(i), l.b(), l.bf().get(i)) : pairKey(l.a(), l.af().get(i), orig, l.bf().get(i)));
+            }
+        }
+        return out;
     }
 
     /** Asociaciones por nombre de campo (menos las desactivadas o borradas en {@code auto_overrides}). */

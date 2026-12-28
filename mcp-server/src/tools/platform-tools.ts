@@ -907,7 +907,7 @@ export const platformTools: ContextTool[] = [
   {
     name: "get_data_model",
     title: "Modelado de datos (leer)",
-    description: "Modelo entidad-relacion de la app que usa el motor asociativo: tables:[{name, kind (table|link|ml), rows, position, fields:[{name, type, distinct, filled, unique_pct, key_candidate}]}], relations:[{id, from_table, from_fields, to_table, to_fields, origin (manual | composite | link), active, state (active|inactive), cardinality (1:1|1:*|*:1|*:*, lado from primero), match_from_pct, match_to_pct, valid}], link_tables, warnings:{synthetic_keys, loops, broken_relations}, auto_associate (siempre false: las tablas NO se asocian solas por nombre de campo, solo por las relaciones creadas). Las sugerencias se piden aparte con suggest_relations. Las apps antiguas con asociaciones por nombre se convierten una sola vez en relaciones explicitas (converted:true). GET /api/v1/apps/{appId}/data-model.",
+    description: "Modelo entidad-relacion de la app que usa el motor asociativo: tables:[{name, kind (table|link|ml), rows, position, fields:[{name, type, distinct, filled, unique_pct, key_candidate}]}], relations:[{id, from_table, from_fields, to_table, to_fields, origin (auto | manual | composite | link; auto = mismo nombre de campo, id auto~TablaA~TablaB~campo), active, state (active|inactive|deleted), cardinality (1:1|1:*|*:1|*:*, lado from primero), match_from_pct, match_to_pct, valid}], link_tables, warnings:{synthetic_keys, loops, broken_relations}, auto_associate (true = como Qlik, las tablas se asocian solas por los campos con el mismo nombre; lo normal en apps nuevas; se cambia con set_auto_associate). Las sugerencias se piden aparte con suggest_relations. Las apps antiguas con asociaciones por nombre se convierten una sola vez en relaciones explicitas (converted:true). GET /api/v1/apps/{appId}/data-model.",
     inputShape: appId,
     handler: async (a) => toToolText(await get(`${A(a.appId)}/data-model`)),
   },
@@ -1002,6 +1002,13 @@ export const platformTools: ContextTool[] = [
     description: "Guarda la posicion de las tarjetas del lienzo de Modelado de datos (se fusiona con las guardadas): positions {tabla: {x, y}} y zoom opcional (0.2-3). PUT /api/v1/apps/{appId}/data-model/positions.",
     inputShape: { ...appId, positions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).describe("{tabla: {x, y}}"), zoom: z.number().optional() },
     handler: async (a) => toToolText(await put(`${A(a.appId)}/data-model/positions`, pick(a, ["positions", "zoom"]))),
+  },
+  {
+    name: "set_auto_associate",
+    title: "Asociar por nombre de campo",
+    description: "Enciende o apaga la asociacion automatica por nombre de campo de la app, como Qlik: encendida, dos tablas con un campo del MISMO nombre se asocian solas por el (cada una se puede quitar con delete_relation o desactivar con update_relation; varias entre el mismo par forman una clave sintetica). Las apps nuevas la traen encendida. Al apagarla, las asociaciones automaticas vigentes se convierten en relaciones explicitas para que el modelo no cambie. Devuelve {auto_associate, converted}. PUT /api/v1/apps/{appId}/data-model/settings.",
+    inputShape: { ...appId, enabled: z.boolean().describe("true = asociar por nombre de campo (como Qlik); false = solo relaciones creadas.") },
+    handler: async (a) => toToolText(await put(`${A(a.appId)}/data-model/settings`, { auto_associate: a.enabled })),
   },
 
   /* ============================ Preparar datos (pasos aplicados, estilo Power Query) ============================ */

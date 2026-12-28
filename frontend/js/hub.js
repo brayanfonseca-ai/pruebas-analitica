@@ -192,21 +192,20 @@ const PAGES = {
   // Apariencia real de ZENTRA: la aplica js/theme.js (preferencias por navegador).
   temas: {
     title: "Temas",
-    sub: "Modo, color de acento y fondo de ZENTRA en este navegador.",
+    sub: "Modo claro u oscuro y animaciones de ZENTRA en este navegador. Los colores son los de la marca.",
     body: () => temasHtml(),
     mount: (main) => mountTemas(main),
   },
 };
 
 /* -------------------------------------------------------------------------
-   Página «Temas»: modo, color de acento, fondo y animaciones
+   Página «Temas»: modo y animaciones. Color y fondo los fija la marca (css/zentra.css).
    ------------------------------------------------------------------------- */
 const TM_MODES = [
-  { v: "light", label: "Claro", desc: "Contenido claro con marco oscuro de neón." },
+  { v: "light", label: "Claro", desc: "Contenido claro con menú lateral petróleo (por defecto)." },
   { v: "dark", label: "Oscuro", desc: "Todo oscuro, ideal para salas y de noche." },
   { v: "system", label: "Sistema", desc: "Sigue el modo de Windows automáticamente." },
 ];
-const TM_BG_DESC = { grid: "Rejilla técnica con aurora de color.", aurora: "Solo resplandores de color difuminados.", plain: "Fondo limpio, sin decoración." };
 
 function temasHtml() {
   const T = window.DSTheme;
@@ -216,29 +215,16 @@ function temasHtml() {
       <div class="ds-tm-prev ${m.v}" aria-hidden="true"><i class="t"></i><i class="s"></i><div class="c"><i></i><i></i><i></i><i></i></div></div>
       <strong>${esc(m.label)}</strong><span class="ds-tm-desc">${esc(m.desc)}</span>
     </button>`).join("");
-  const swatches = T.accents.map((a) => `
-    <button type="button" class="ds-tm-sw" data-k="accent" data-v="${esc(a.id)}">
-      <b style="background:linear-gradient(135deg, ${esc(a.color)}, ${esc(a.second)})"></b>${esc(a.label)}
-    </button>`).join("");
-  const bgCards = T.backgrounds.map((b) => `
-    <button type="button" class="ds-tm-card" data-k="bg" data-v="${esc(b.id)}">
-      <div class="ds-tm-prev bg bg-${esc(b.id)}" aria-hidden="true"></div>
-      <strong>${esc(b.label)}</strong><span class="ds-tm-desc">${esc(TM_BG_DESC[b.id] || "")}</span>
-    </button>`).join("");
   return `
     <div class="ds-tm">
       <section class="ds-tm-sec"><h2>Modo</h2><p>Elige cómo se ve ZENTRA. También puedes cambiarlo con el botón junto a la campana.</p>
         <div class="ds-tm-grid">${modeCards}</div></section>
-      <section class="ds-tm-sec"><h2>Color de acento</h2><p>Botones, enlaces, brillos y el marco de neón usan este color.</p>
-        <div class="ds-tm-sws">${swatches}</div></section>
-      <section class="ds-tm-sec"><h2>Fondo</h2><p>Decoración del fondo de todas las páginas.</p>
-        <div class="ds-tm-grid">${bgCards}</div></section>
       <section class="ds-tm-sec"><h2>Movimiento y atajos</h2><p>Preferencias de este navegador.</p>
-        <div class="ds-tm-row"><div><strong>Animaciones</strong><small>Aurora, línea de neón, elevación de tarjetas y transiciones.</small></div>
+        <div class="ds-tm-row"><div><strong>Animaciones</strong><small>Transiciones de menús, paneles y cambios de modo.</small></div>
           <button type="button" class="ds-tm-switch" role="switch" id="dsTmMotion" aria-label="Animaciones"></button></div>
         <div class="ds-tm-row"><div><strong>Paleta de comandos</strong><small class="ds-tm-kbd">Pulsa <kbd>Ctrl</kbd> + <kbd>K</kbd> en cualquier página para buscar apps, páginas y acciones.</small></div>
           <button type="button" class="q-btn primary" id="dsTmPalette">Abrir paleta</button></div>
-        <div class="ds-tm-row"><div><strong>Restablecer apariencia</strong><small>Vuelve a modo sistema, acento Índigo, rejilla y animaciones activadas.</small></div>
+        <div class="ds-tm-row"><div><strong>Restablecer apariencia</strong><small>Vuelve a modo sistema y animaciones activadas.</small></div>
           <button type="button" class="q-btn" id="dsTmReset">Restablecer</button></div>
       </section>
     </div>`;
@@ -297,7 +283,7 @@ async function loadCollections(main) {
     _collections = await api.listCollections();
     renderCollections(main);
   } catch (e) {
-    wrap.innerHTML = `<p style="color:#b54848;padding:8px">No se pudieron cargar las colecciones: ${esc(e.message)}</p>`;
+    wrap.innerHTML = `<p style="color:#A12D36;padding:8px">No se pudieron cargar las colecciones: ${esc(e.message)}</p>`;
   }
 }
 
@@ -478,7 +464,7 @@ function openCollectionModal(main, existing = null, onSaved = null) {
         <label class="q-p-label" for="colVis" style="margin-top:12px;display:block">Visibilidad</label>
         <select id="colVis" class="q-input"><option value="privada">Privada: solo tú la ves</option><option value="publica" ${existing?.visibility === "publica" ? "selected" : ""}>Pública: la ven todos</option></select>
         <p class="cfg-hint" style="margin:10px 0 0">${esc(COLL_NOTE)}</p>
-        <p class="q-upload-status" id="colStatus" style="color:#b54848"></p>
+        <p class="q-upload-status" id="colStatus" style="color:#A12D36"></p>
       </div>
       <div class="q-modal-foot"><button class="q-btn" data-x>Cancelar</button><button class="q-btn primary" data-commit ${editing ? "" : "disabled"}>${editing ? "Guardar" : "Crear"}</button></div>
     </div>`;

@@ -737,10 +737,10 @@ export async function render(mount, ctx) {
           + (again.length ? ` Reemplazadas con el mismo nombre: ${again.map((t) => `${t.name}${delta(t) ? ` (${delta(t)})` : ""}`).join(", ")}. El dato anterior quedó respaldado y el script se actualizó.` : "")
           + again.flatMap((t) => t.script_notes || []).map((n) => " " + n).join("")
           + (res.errors.length ? ` No se cargó: ${res.errors.map((e) => `${e.sheet} (${e.message})`).join("; ")}.` : "") + " Pulsa “Cerrar”.";
-        if (res.errors.length) status.style.color = "#b54848";
+        if (res.errors.length) status.style.color = "#A12D36";
       } catch (err) {
         status.textContent = "Error: " + err.message;
-        status.style.color = "#b54848";
+        status.style.color = "#A12D36";
         return;
       }
       try { await refresh(); }

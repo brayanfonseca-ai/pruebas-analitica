@@ -202,17 +202,17 @@ export const READY = new Set(["s3", "athena", "postgres", "mysql", "mariadb", "s
 export const isReady = (id) => READY.has(id);
 
 export const PROVIDERS = [
-  { id: "aws", label: "Amazon Web Services", hint: "Almacenamiento, bases de datos e IA de AWS", color: "#b8902a",
+  { id: "aws", label: "Amazon Web Services", hint: "Almacenamiento, bases de datos e IA de AWS", color: "#B08B34",
     items: ["s3", "athena", "redshift", "rds", "dynamodb", "bedrock", "sagemaker", "comprehend"] },
-  { id: "microsoft", label: "Microsoft", hint: "SQL Server, OneDrive, SharePoint, Azure", color: "#1f5fbf",
+  { id: "microsoft", label: "Microsoft", hint: "SQL Server, OneDrive, SharePoint, Azure", color: "#216477",
     items: ["sqlserver", "onedrive", "sharepoint", "azureblob", "azureopenai"] },
-  { id: "google", label: "Google", hint: "Drive, Cloud Storage y BigQuery", color: "#6b9ad8",
+  { id: "google", label: "Google", hint: "Drive, Cloud Storage y BigQuery", color: "#77BACA",
     items: ["gdrive", "gcs", "bigquery"] },
-  { id: "db", label: "Bases de datos", hint: "PostgreSQL, MySQL, Oracle y más", color: "#1f5fbf",
+  { id: "db", label: "Bases de datos", hint: "PostgreSQL, MySQL, Oracle y más", color: "#216477",
     items: ["postgres", "mysql", "mariadb", "oracle", "snowflake", "databricks", "mongodb", "odbc"] },
-  { id: "web", label: "APIs y archivos web", hint: "REST, GraphQL, OData, URL y Dropbox", color: "#1f5fbf",
+  { id: "web", label: "APIs y archivos web", hint: "REST, GraphQL, OData, URL y Dropbox", color: "#216477",
     items: ["rest", "graphql", "odata", "webfile", "dropbox"] },
-  { id: "ai", label: "IA y agentes (MCP)", hint: "OpenAI y servidores MCP para agentes", color: "#c46a2b",
+  { id: "ai", label: "IA y agentes (MCP)", hint: "OpenAI y servidores MCP para agentes", color: "#A26642",
     items: ["openai", "mcp-stdio", "mcp-http"] },
 ];
 
@@ -237,7 +237,7 @@ export const providerOf = (connectorId) => PROVIDERS.find((p) => p.items.include
 /** Icono cuadrado de color con el glifo del conector (se tiñe con el color del proveedor). */
 export function connectorTile(connectorId, size = "") {
   const p = providerOf(connectorId);
-  const color = p ? p.color : "#64748b";
+  const color = p ? p.color : "#536C78";
   return `<span class="cn-tile ${size}" style="--cn-c:${color}">${svg(GLYPH[connectorId] || "plug")}</span>`;
 }
 

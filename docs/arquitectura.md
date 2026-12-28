@@ -110,22 +110,25 @@ Módulo ES cargado en todas las páginas con barra superior.
 
 ### Identidad visual y temas (`frontend/css/theme.css` + `frontend/js/theme.js`)
 
-`theme.css` se carga **después** del resto de hojas en todas las páginas y define la
-identidad «Neon Grid» de ZENTRA: marco oscuro (barra superior + menú lateral) con una
-línea de neón animada, fondo con rejilla y aurora que deriva lentamente, tarjetas con
-miniaturas generativas (rejilla + mini-gráfico), borde en degradado y brillo que sigue al
-cursor, botones principales con degradado animado y KPIs con texto en degradado. Solo
-cambia color, fondo, sombra, radio y transformaciones visuales: **no mueve ni redimensiona
-botones ni el layout**. El login (`index.html`) usa la misma identidad en su propio CSS.
+`theme.css` define los componentes y `zentra.css` (se carga **al final**, después de
+`theme.css` y `chrome.css`) aplica la **marca ZENTRA v1** del kit de marca: tokens `--z-*`
+(paleta petróleo `#123B4A` / `#216477` / `#3E7C88` / `#A7C7CE` / `#E7EFF2`, claro y oscuro),
+Inter 400/700 y DM Mono servidas desde `frontend/fonts/` (licencias OFL incluidas), barra
+superior clara, menú lateral petróleo, tarjetas con borde de 1 px, radio 8 y sin sombra,
+botón principal petróleo y la paleta de 8 series del kit en `chart-types.js` (`PALETTE`).
+Quita los efectos del tema anterior (rejilla, aurora, neón, degradados). Los colores por
+defecto antiguos guardados en los objetos de las hojas se traducen al par de la marca en
+`themeColor()`. El login (`index.html`) conserva su composición con los colores de la marca.
 
 Preferencias (por navegador, `localStorage`), aplicadas por `theme.js` en `<html>` antes de pintar:
 
 | Clave | Atributo | Valores |
 |---|---|---|
 | `ds.theme` | `data-theme` (resuelto) / `data-theme-pref` | `light`, `dark`, `system` (por defecto) |
-| `ds.accent` | `data-accent` | `indigo` (por defecto), `oceano`, `esmeralda`, `atardecer`, `magenta` |
-| `ds.bg` | `data-bg` | `grid` (rejilla + aurora, por defecto), `aurora`, `plain` |
 | `ds.motion` | `data-motion` | `on` / `off` (por defecto `off` si el sistema pide reducir movimiento) |
+
+`ds.accent` y `ds.bg` se siguen leyendo por compatibilidad, pero `zentra.css` fija un solo
+acento y fondo liso de marca.
 
 - Se cambian con el botón sol/luna (junto a la campana), con la página **Temas**
   (`hub.html?page=temas`, menú lateral) o con la **paleta de comandos** (`Ctrl + K`), que

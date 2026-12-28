@@ -123,12 +123,12 @@ Abre **http://localhost:8080/**. No lo corras a la vez que el contenedor `prothe
 
 ## Apariencia: modo claro / oscuro
 
-Identidad visual propia «Neon Grid»: marco oscuro con línea de neón, fondo con rejilla y
-aurora, tarjetas con miniaturas generativas y brillo que sigue al cursor.
+Marca ZENTRA v1 (kit de marca): paleta petróleo, Inter y DM Mono locales, barra superior
+clara, menú lateral petróleo, tarjetas sobrias y la paleta de gráficos del kit
+(`frontend/css/zentra.css`).
 
 - Botón **sol/luna** junto a la campana: modo claro / oscuro (se recuerda en el navegador).
-- Menú lateral **Temas**: modo (claro, oscuro, sistema), 5 colores de acento, 3 fondos y
-  animaciones activables.
+- Menú lateral **Temas**: modo (claro, oscuro, sistema) y animaciones. El color lo fija la marca.
 - **Ctrl + K** en cualquier página: paleta de comandos para abrir apps, ir a páginas y
   cambiar la apariencia.
 
