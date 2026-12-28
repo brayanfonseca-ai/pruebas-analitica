@@ -100,7 +100,8 @@ public class GlobalConnectionController {
     public Map<String, Object> create(HttpServletRequest req, @RequestBody Map<String, Object> body) {
         String name = str(body.get("name")).trim();
         String connector = str(body.get("connector"));
-        Map<String, Object> config = body.get("config") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+        Map<String, Object> config = ConnectionController.withMicrosoftAuth(req,
+                body.get("config") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of());
         if (name.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El nombre de la conexión es obligatorio.");
         if (connector.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debe elegir un conector.");
         List<String> missing = ConnectionController.missingFields(connector, config);
@@ -120,7 +121,8 @@ public class GlobalConnectionController {
         Object cfg = body.get("config");
         String gwErr = gatewayError(req, str(body.get("connector")), cfg instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of());
         if (gwErr != null) return Map.of("ok", false, "message", gwErr);
-        return ConnectionController.runTest(executors, body);
+        try { return ConnectionController.runTest(executors, ConnectionController.testBody(req, body)); }
+        catch (IllegalArgumentException e) { return Map.of("ok", false, "message", e.getMessage()); }
     }
 
     /** Edita nombre, descripción, espacio o config (solo el dueño). Un secreto enmascarado conserva su valor. */
@@ -130,7 +132,7 @@ public class GlobalConnectionController {
         ownerOnly(req, id);
         String name = body.containsKey("name") ? str(body.get("name")).trim() : null;
         if (name != null && name.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El nombre no puede estar vacío.");
-        Map<String, Object> cfg = body.get("config") instanceof Map<?, ?> m ? (Map<String, Object>) m : null;
+        Map<String, Object> cfg = body.get("config") instanceof Map<?, ?> m ? ConnectionController.withMicrosoftAuth(req, (Map<String, Object>) m) : null;
         if (cfg != null) {
             String gwErr = gatewayError(req, repo.getRaw(id).map(c -> String.valueOf(c.get("connector"))).orElse(""), cfg);
             if (gwErr != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, gwErr);

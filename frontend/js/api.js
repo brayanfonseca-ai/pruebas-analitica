@@ -512,6 +512,10 @@ export const cancelBigLoad = (appId, jobId) => request(`/apps/${encodeURICompone
 // Cada conexión es de quien la crea; solo ella/él y con quien la comparta la ven.
 export const createConnectionGlobal = (conn) => request("/connections", { method: "POST", body: conn });
 export const testConnectionGlobal = (conn) => request("/connections/test", { method: "POST", body: conn });
+// Iniciar sesión con Microsoft (OneDrive / SharePoint): código para la página de Microsoft y consulta del estado.
+export const microsoftAuthConfig = () => request("/connections/microsoft/config");
+export const startMicrosoftAuth = () => request("/connections/microsoft/device", { method: "POST" });
+export const pollMicrosoftAuth = (authRef) => request(`/connections/microsoft/device/${encodeURIComponent(authRef)}`);
 export const updateConnection = (connId, body) =>
   request(`/connections/${encodeURIComponent(connId)}`, { method: "PUT", body });
 export const deleteConnectionGlobal = (connId) =>

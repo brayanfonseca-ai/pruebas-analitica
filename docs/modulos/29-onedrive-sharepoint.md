@@ -6,15 +6,34 @@ subido o un objeto de S3.
 
 ## Diseño
 
-- **Autenticación: credenciales de aplicación (OAuth2 «client credentials»)** con una app registrada en
-  Microsoft Entra ID (antes Azure AD). ZENTRA pide el token a
+- **Forma normal: «Autenticar con Microsoft» con la cuenta de la persona (acceso delegado), como en Qlik.**
+  En el formulario se pulsa **Autenticar con Microsoft**; ZENTRA pide un código a Microsoft (flujo *device code*,
+  `POST https://login.microsoftonline.com/organizations/oauth2/v2.0/devicecode`), lo copia al portapapeles y abre
+  `https://microsoft.com/devicelogin` en otra pestaña. La persona pega el código y entra con su cuenta; ZENTRA consulta
+  cada pocos segundos y, al terminar, muestra **Estado: Autenticado**, el usuario y la fecha (como «Account details» de
+  Qlik) y propone el nombre «OneDrive - correo». **Actualizar** repite el inicio de sesión (por ejemplo, para cambiar de
+  cuenta o si caducó).
+  - **Por qué device code y no la página con el código de Qlik:** Qlik devuelve a la persona a su propia página https.
+    Microsoft solo admite URL de retorno https (o localhost), y ZENTRA se publica por http en una IP. El device code
+    no necesita URL de retorno.
+  - **Aplicación de ZENTRA, no del cliente:** se usa una sola aplicación pública registrada una vez
+    (`DATASENSE_MS_CLIENT_ID`, sin secreto). Cada organización no registra nada; la primera vez la persona acepta los
+    permisos de lectura (si su organización exige aprobación del administrador, Microsoft lo indica al entrar).
+  - **Permisos delegados (solo lectura):** `offline_access openid profile User.Read Files.Read.All Sites.Read.All`. La
+    conexión ve lo mismo que la cuenta que inició sesión.
+  - **El token nunca va al navegador:** el navegador solo recibe `authRef` (id del inicio de sesión, válido 30 min y
+    solo para quien lo empezó). Al probar, crear o editar la conexión, el servidor lo cambia por el refresh token
+    (`MicrosoftAuth.resolve`), que se guarda en `config.refreshToken` (enmascarado en la API, como los demás secretos)
+    junto a `authMode: delegated`, `tenantId` (el del token), `accountUpn`, `accountName` y `authenticatedAt`.
+  - **Recargas sin nadie delante:** el acceso se renueva con el refresh token (`grant_type=refresh_token`). Si
+    Microsoft entrega uno nuevo, se guarda en la conexión (`ConnectionRepository.replaceRefreshToken`). Si la sesión
+    caduca o se revoca (`invalid_grant`, por ejemplo tras cambiar la contraseña), el error pide pulsar «Actualizar».
+  - Unidad: sin `siteUrl` ni `driveId`, el OneDrive de la cuenta (`/me/drive`).
+- **Avanzado: aplicación propia (OAuth2 «client credentials»)** con una app registrada en Microsoft Entra ID por la
+  organización: campos Tenant ID, Client ID y secreto en la sección «Avanzado» del formulario. ZENTRA pide el token a
   `https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token` con `scope=https://graph.microsoft.com/.default`.
-- **Por qué no el flujo delegado (authorization code + refresh token)**: las conexiones de ZENTRA son un JSON de
-  configuración que se prueba, se comparte entre usuarios y se usa sin nadie delante (recarga de script, cápsulas,
-  automatizaciones). No existe ningún endpoint de retorno OAuth en el backend, y un refresh token delegado caduca o se
-  revoca cuando el usuario cambia la contraseña, lo que rompería las recargas desatendidas. El coste del flujo de
-  aplicación es que un administrador de Microsoft 365 debe conceder el consentimiento y que la app ve todos los
-  OneDrive/sitios del inquilino (salvo con `Sites.Selected`). Por eso ZENTRA solo pide permisos de **lectura**.
+  Requiere consentimiento de administrador y ve todos los OneDrive/sitios del inquilino (salvo con `Sites.Selected`).
+  Las conexiones creadas antes de este cambio siguen funcionando así.
 - **Un ejecutor, dos conectores**: `onedrive` (unidad de un usuario, de un sitio o un Drive ID) y `sharepoint`
   (sitio + biblioteca). Código: `engine/connect/MsGraphClient.java` (HTTP, token, errores, reintentos) y
   `engine/connect/MsGraphExecutor.java` (test, browse, load).
@@ -71,7 +90,29 @@ subido o un objeto de S3.
   subcarpetas (clic para abrir) y los archivos con casilla para marcarlos; cada archivo marcado se carga como una tabla.
 - El script de carga queda como `FROM [lib://<conexión>/<ruta>]`, igual que S3.
 
-## Registrar la aplicación en Azure
+## Activar «Autenticar con Microsoft» (una sola vez, administrador de ZENTRA)
+
+1. Portal de Azure → **Microsoft Entra ID** → **Registros de aplicaciones** → **Nuevo registro**. Nombre «ZENTRA».
+   Tipos de cuenta: **Cuentas en cualquier directorio organizativo (multiinquilino)**, o «solo esta organización» si
+   solo se usará con cuentas de la propia empresa. Sin URI de redirección.
+2. **Autenticación** → **Configuración avanzada** → **Permitir flujos de clientes públicos: Sí** → Guardar.
+3. **Permisos de API** → **Agregar un permiso** → **Microsoft Graph** → **Permisos delegados**: `Files.Read.All`,
+   `Sites.Read.All`, `User.Read` y `offline_access`. (Opcional: «Conceder consentimiento de administrador» para que nadie
+   de la organización tenga que aceptarlos.)
+4. Copiar el **Id. de aplicación (cliente)** y definirlo en el servidor: `DATASENSE_MS_CLIENT_ID=<id>` en el `.env` de
+   `/opt/protheo` y `sudo docker compose up -d protheo`. No hay secreto. Si la app es de un solo inquilino, definir
+   también `DATASENSE_MS_TENANT=<id del directorio>`.
+
+Sin `DATASENSE_MS_CLIENT_ID` el botón aparece deshabilitado con este aviso y sigue disponible la aplicación propia.
+
+| Acción | Ruta |
+|---|---|
+| ¿Está activo? | `GET /api/v1/connections/microsoft/config` → `{enabled}` |
+| Pedir el código | `POST /api/v1/connections/microsoft/device` → `{authRef, userCode, verificationUri, expiresIn, interval}` |
+| Consultar el estado | `GET /api/v1/connections/microsoft/device/{authRef}` → `{status: pending \| authenticated \| declined \| expired \| error, account?, message?}` |
+| Crear / probar / editar | `config.authRef` en `POST /connections`, `POST /connections/test`, `PUT /connections/{id}` |
+
+## Registrar la aplicación propia en Azure (avanzado)
 
 1. Portal de Azure → **Microsoft Entra ID** → **Registros de aplicaciones** → **Nuevo registro** (solo esta organización;
    no hace falta URI de redirección).
@@ -83,7 +124,8 @@ subido o un objeto de S3.
 
 ## MCP
 
-`create_onedrive_connection`, `test_onedrive_connection`, `browse_onedrive`, `load_onedrive_file`; además
+`start_microsoft_auth` (código + página de Microsoft), `get_microsoft_auth` (estado), `create_onedrive_connection`
+(con `authRef` o con aplicación propia), `test_onedrive_connection`, `browse_onedrive`, `load_onedrive_file`; además
 `browse_connection` acepta `path` y `preview_connection` / `load_connection` aceptan `key`. Ver [10](./10-mcp.md).
 
 ## Estado

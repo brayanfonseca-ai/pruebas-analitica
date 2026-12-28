@@ -411,15 +411,30 @@ export const platformTools: ContextTool[] = [
   },
   /* ---- OneDrive / SharePoint (Microsoft 365, Microsoft Graph) ---- */
   {
+    name: "start_microsoft_auth",
+    title: "Iniciar sesion con Microsoft (OneDrive / SharePoint)",
+    description: "Primer paso para conectar OneDrive o SharePoint con la cuenta de la persona, como en Qlik: devuelve {authRef, userCode, verificationUri, expiresIn, interval}. La persona abre verificationUri (https://microsoft.com/devicelogin), escribe userCode y entra con su cuenta de Microsoft. Despues consulta get_microsoft_auth hasta status 'authenticated' y pasa authRef a create_onedrive_connection. Requiere que el servidor tenga DATASENSE_MS_CLIENT_ID (si no, 400). POST /api/v1/connections/microsoft/device.",
+    inputShape: {},
+    handler: async () => toToolText(await post("/api/v1/connections/microsoft/device", {})),
+  },
+  {
+    name: "get_microsoft_auth",
+    title: "Estado del inicio de sesion con Microsoft",
+    description: "Consulta un inicio de sesion de start_microsoft_auth: {status: pending | authenticated | declined | expired | error, account?: {upn, name, tenantId}, message?}. Llamala cada 'interval' segundos mientras sea pending. El token nunca se devuelve: se queda en el servidor y se usa al crear la conexion con authRef. GET /api/v1/connections/microsoft/device/{authRef}.",
+    inputShape: { authRef: id("authRef devuelto por start_microsoft_auth.") },
+    handler: async (a) => toToolText(await get(`/api/v1/connections/microsoft/device/${E(a.authRef)}`)),
+  },
+  {
     name: "create_onedrive_connection",
     title: "Crear una conexion OneDrive / SharePoint (Microsoft 365)",
-    description: "Crea una conexion a OneDrive o SharePoint con una aplicacion registrada en Microsoft Entra ID (OAuth2 client credentials; permisos de aplicacion Files.Read.All y Sites.Read.All con consentimiento de administrador). connector 'onedrive': indica de quien es el OneDrive con userPrincipalName (correo), driveId o siteUrl (basta uno; prioridad driveId > siteUrl > usuario). connector 'sharepoint': siteUrl (https://<empresa>.sharepoint.com/sites/<sitio>) y library opcional (nombre de la biblioteca; vacio = la principal). 'folder' opcional limita todo a esa carpeta. clientSecret es el VALOR del secreto de cliente; se guarda en el servidor y la API lo devuelve enmascarado. Formatos que se pueden cargar: csv, tsv, txt, xlsx, xlsm, xlsb, xls (max 100 MB por archivo). Despues: test_onedrive_connection, browse_onedrive y load_onedrive_file. Devuelve 201 con la conexion. POST /api/v1/connections con connector 'onedrive' | 'sharepoint'.",
+    description: "Crea una conexion a OneDrive o SharePoint. Forma normal (como Qlik): con 'authRef' de start_microsoft_auth ya autenticado; la conexion usa la cuenta de esa persona (acceso delegado, solo lectura) y su OneDrive por defecto (/me/drive), o el sitio 'siteUrl' / 'driveId' si se indican. Forma avanzada: aplicacion propia registrada en Microsoft Entra ID (tenantId, clientId, clientSecret; permisos de aplicacion Files.Read.All y Sites.Read.All con consentimiento de administrador) y, para 'onedrive', userPrincipalName, driveId o siteUrl. connector 'sharepoint': siteUrl (https://<empresa>.sharepoint.com/sites/<sitio>) y library opcional. 'folder' opcional limita todo a esa carpeta. Los secretos (clientSecret, refreshToken) se guardan en el servidor y la API los devuelve enmascarados. Formatos: csv, tsv, txt, xlsx, xlsm, xlsb, xls (max 100 MB por archivo). Despues: test_onedrive_connection, browse_onedrive y load_onedrive_file. Devuelve 201 con la conexion. POST /api/v1/connections con connector 'onedrive' | 'sharepoint'.",
     inputShape: {
       name: id("Nombre de la conexion."),
       connector: z.enum(["onedrive", "sharepoint"]).optional().describe("onedrive (defecto) o sharepoint."),
-      tenantId: id("ID de directorio (Tenant ID, GUID o dominio .onmicrosoft.com)."),
-      clientId: id("ID de aplicacion (Client ID, GUID)."),
-      clientSecret: id("Valor del secreto de cliente (no su ID)."),
+      authRef: z.string().optional().describe("authRef de start_microsoft_auth con status authenticated (forma normal)."),
+      tenantId: z.string().optional().describe("Solo con aplicacion propia: ID de directorio (Tenant ID, GUID o dominio .onmicrosoft.com)."),
+      clientId: z.string().optional().describe("Solo con aplicacion propia: ID de aplicacion (Client ID, GUID)."),
+      clientSecret: z.string().optional().describe("Solo con aplicacion propia: valor del secreto de cliente (no su ID)."),
       userPrincipalName: z.string().optional().describe("Correo (UPN) del dueño del OneDrive."),
       driveId: z.string().optional().describe("Drive ID (b!...). Tiene prioridad sobre usuario y sitio."),
       siteUrl: z.string().optional().describe("URL del sitio de SharePoint (https://<empresa>.sharepoint.com/sites/<sitio>)."),
@@ -428,7 +443,7 @@ export const platformTools: ContextTool[] = [
       space: z.string().optional().describe("Espacio."),
     },
     handler: async (a) => {
-      const config = pick(a, ["tenantId", "clientId", "clientSecret", "userPrincipalName", "driveId", "siteUrl", "library", "folder"]);
+      const config = pick(a, ["authRef", "tenantId", "clientId", "clientSecret", "userPrincipalName", "driveId", "siteUrl", "library", "folder"]);
       return toToolText(await post("/api/v1/connections", { name: a.name, connector: a.connector ?? "onedrive", space: a.space, config }));
     },
   },
@@ -439,13 +454,14 @@ export const platformTools: ContextTool[] = [
     inputShape: {
       connId: z.string().optional().describe("Id de una conexion guardada. Si se indica, se ignoran los demas campos."),
       connector: z.enum(["onedrive", "sharepoint"]).optional().describe("onedrive (defecto) o sharepoint."),
+      authRef: z.string().optional().describe("authRef de start_microsoft_auth ya autenticado (cuenta de la persona)."),
       tenantId: z.string().optional(), clientId: z.string().optional(), clientSecret: z.string().optional(),
       userPrincipalName: z.string().optional(), driveId: z.string().optional(), siteUrl: z.string().optional(),
       library: z.string().optional(), folder: z.string().optional(),
     },
     handler: async (a) => {
       if (a.connId) return toToolText(await post(`/api/v1/connections/${E(a.connId)}/browse`, {}));
-      const config = pick(a, ["tenantId", "clientId", "clientSecret", "userPrincipalName", "driveId", "siteUrl", "library", "folder"]);
+      const config = pick(a, ["authRef", "tenantId", "clientId", "clientSecret", "userPrincipalName", "driveId", "siteUrl", "library", "folder"]);
       return toToolText(await post("/api/v1/connections/test", { connector: a.connector ?? "onedrive", config }));
     },
   },

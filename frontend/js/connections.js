@@ -20,7 +20,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
    type: text | password | number | select | checkbox
    --------------------------------------------------------------------------- */
 const F = (name, label, opts = {}) => ({ name, label, type: opts.type || "text", required: !!opts.required,
-  placeholder: opts.placeholder || "", options: opts.options || null, value: opts.value, help: opts.help, min: opts.min, max: opts.max, html: opts.html });
+  placeholder: opts.placeholder || "", options: opts.options || null, value: opts.value, help: opts.help, min: opts.min, max: opts.max, html: opts.html,
+  adv: !!opts.adv });
+const isM365 = (id) => id === "onedrive" || id === "sharepoint";
 
 const AWS_AUTH = [
   F("authType", "Autenticación", { type: "select", options: [["default","Credenciales por defecto"],["iam","Credenciales IAM"]], value: "default" }),
@@ -31,7 +33,8 @@ const AWS_AUTH = [
 const OAUTH = [ F("authType", "Autenticación", { type: "select", options: [["oauth","OAuth 2.0"],["token","Token de acceso"]], value: "oauth" }),
   F("accessToken", "Token de acceso", { type: "password" }) ];
 
-// Microsoft 365 (OneDrive / SharePoint) vía Microsoft Graph: aplicación registrada en Microsoft Entra ID.
+// Microsoft 365 (OneDrive / SharePoint) vía Microsoft Graph. Lo normal: «Autenticar con Microsoft» con la cuenta de la
+// persona (como Qlik). Avanzado: aplicación propia registrada en Microsoft Entra ID (credenciales de aplicación).
 const M365_GUIDE = `<details class="cn-guide"><summary>Cómo registrar la aplicación en Azure (Microsoft Entra ID)</summary>
   <ol>
     <li>Entra al <b>portal de Azure</b> → <b>Microsoft Entra ID</b> → <b>Registros de aplicaciones</b> → <b>Nuevo registro</b>. Ponle un nombre (por ejemplo «ZENTRA») y deja «Solo esta organización».</li>
@@ -43,9 +46,10 @@ const M365_GUIDE = `<details class="cn-guide"><summary>Cómo registrar la aplica
   </ol>
   <p>ZENTRA solo lee archivos (CSV, TSV, TXT y Excel). El secreto se guarda en el servidor y la interfaz nunca lo vuelve a mostrar (aparece enmascarado).</p></details>`;
 const M365_APP = [
-  F("tenantId", "ID de directorio (Tenant ID)", { required: true, placeholder: "00000000-0000-0000-0000-000000000000", help: "También sirve el dominio, por ejemplo empresa.onmicrosoft.com." }),
-  F("clientId", "ID de aplicación (Client ID)", { required: true, placeholder: "00000000-0000-0000-0000-000000000000" }),
-  F("clientSecret", "Secreto de cliente (Client Secret)", { type: "password", required: true, help: "El valor del secreto, no su ID." }),
+  F("guide", "", { type: "note", html: M365_GUIDE, adv: true }),
+  F("tenantId", "ID de directorio (Tenant ID)", { adv: true, placeholder: "00000000-0000-0000-0000-000000000000", help: "También sirve el dominio, por ejemplo empresa.onmicrosoft.com." }),
+  F("clientId", "ID de aplicación (Client ID)", { adv: true, placeholder: "00000000-0000-0000-0000-000000000000" }),
+  F("clientSecret", "Secreto de cliente (Client Secret)", { type: "password", adv: true, help: "El valor del secreto, no su ID." }),
 ];
 
 export const CONNECTORS = {
@@ -56,15 +60,15 @@ export const CONNECTORS = {
       F("prefix", "Prefijo / carpeta", { placeholder: "datos/ventas/" }), ...AWS_AUTH,
     ]},
     { id: "onedrive", name: "Microsoft OneDrive", icon: "cloud", fields: [
-      F("guide", "", { type: "note", html: M365_GUIDE }),
-      ...M365_APP,
-      F("userPrincipalName", "Usuario (OneDrive personal de la organización)", { placeholder: "ana@empresa.com", help: "Correo del dueño del OneDrive. Alternativa: Drive ID o URL de un sitio de SharePoint (basta uno de los tres)." }),
-      F("driveId", "Drive ID (opcional)", { placeholder: "b!AbC…", help: "Si lo indicas, tiene prioridad sobre el usuario." }),
-      F("siteUrl", "URL del sitio de SharePoint (opcional)", { placeholder: "https://empresa.sharepoint.com/sites/datos" }),
+      F("msauth", "", { type: "msauth" }),
       F("folder", "Carpeta inicial", { placeholder: "Documentos/Datos", help: "Opcional. Si la indicas, solo se podrá explorar y cargar lo que cuelga de ella." }),
+      F("siteUrl", "URL de un sitio de SharePoint (opcional)", { placeholder: "https://empresa.sharepoint.com/sites/datos", help: "Vacío = tu OneDrive." }),
+      F("driveId", "Drive ID (opcional)", { placeholder: "b!AbC…", help: "Si lo indicas, tiene prioridad." }),
+      ...M365_APP,
+      F("userPrincipalName", "Usuario dueño del OneDrive (solo con aplicación propia)", { adv: true, placeholder: "ana@empresa.com" }),
     ]},
     { id: "sharepoint", name: "Microsoft SharePoint", icon: "cloud", fields: [
-      F("guide", "", { type: "note", html: M365_GUIDE }),
+      F("msauth", "", { type: "msauth" }),
       ...M365_APP,
       F("siteUrl", "URL del sitio", { required: true, placeholder: "https://empresa.sharepoint.com/sites/datos" }),
       F("library", "Biblioteca de documentos", { placeholder: "Documents", help: "Vacío = la biblioteca principal del sitio." }),
@@ -299,6 +303,17 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
         ${f.help ? `<small class="cn-help">${esc(f.help)}</small>` : ""}</label>`;
     }
     if (f.type === "note") return `<div class="cn-wide">${f.html}</div>`;
+    if (f.type === "msauth") {
+      // Cuenta de Microsoft (como Qlik): el estado lo pinta msAccountHtml; authRef viaja al servidor al probar/crear.
+      return `<div class="cn-wide cn-ms" id="cnMs">
+        <div class="cn-ms-h"><strong>Cuenta de Microsoft</strong>
+          <small>Entra con tu cuenta del trabajo. ZENTRA solo lee tus archivos (CSV y Excel) y no ve tu contraseña.</small></div>
+        <div class="cn-ms-box" id="cnMsBox">${msAccountHtml(saved)}</div>
+        <div class="cn-ms-code" id="cnMsCode" hidden></div>
+        <div class="cn-ms-actions"><button type="button" class="ho-btn primary" id="cnMsBtn">${saved && saved.authMode === "delegated" ? "Actualizar" : "Autenticar con Microsoft"}</button></div>
+        <input type="hidden" data-field="authRef" id="cnMsRef" value="" />
+      </div>`;
+    }
     if (f.type === "gateway") {
       // Las opciones se cargan al abrir el formulario (GET /gateways).
       return `<label class="ed-field cn-wide"><span>${esc(f.label)}</span>
@@ -312,6 +327,110 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
     return `<label class="ed-field"><span>${esc(f.label)}${req}</span>
       <input id="${id}" data-field="${f.name}" type="${f.type}" ${f.type === "number" ? `min="${f.min ?? ""}" max="${f.max ?? ""}" step="1" inputmode="numeric"` : ""} ${f.type === "password" ? 'autocomplete="new-password"' : ""} placeholder="${esc(f.placeholder)}" value="${val !== undefined && val !== null ? esc(val) : ""}" />
       ${f.help ? `<small class="cn-help">${esc(f.help)}</small>` : ""}</label>`;
+  }
+
+  /** ¿Conexión con la cuenta de Microsoft? (recién autenticada en este diálogo o ya guardada así). */
+  function msDelegated(config) {
+    return !!(config.authRef || (editing && editing.config && editing.config.authMode === "delegated"));
+  }
+
+  /** Datos de la cuenta autenticada (como «Account details» de Qlik). */
+  function msAccountHtml(saved, account) {
+    const a = account || (saved && saved.authMode === "delegated" ? { upn: saved.accountUpn, name: saved.accountName } : null);
+    if (!a) return `<p class="cn-ms-st off">Estado: <b>Sin autenticar</b></p>`;
+    const when = account ? new Date() : (saved.authenticatedAt ? new Date(saved.authenticatedAt) : null);
+    return `<p class="cn-ms-st ok">Estado: <b>Autenticado</b></p>
+      <dl class="cn-ms-dl"><dt>Usuario</dt><dd>${esc(a.upn || "—")}</dd>
+        ${a.name ? `<dt>Nombre</dt><dd>${esc(a.name)}</dd>` : ""}
+        ${when ? `<dt>Autenticado</dt><dd>${esc(when.toLocaleString("es-CO"))}</dd>` : ""}</dl>`;
+  }
+
+  /** Copia al portapapeles también fuera de https (navigator.clipboard solo existe en contextos seguros). */
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(() => true, () => false);
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    ta.remove();
+    return Promise.resolve(ok);
+  }
+
+  /**
+   * «Autenticar con Microsoft»: pide un código, abre la página de Microsoft en otra pestaña y consulta cada pocos
+   * segundos hasta que la persona entra. El token nunca llega al navegador: solo el authRef del inicio de sesión.
+   */
+  async function wireMicrosoft(m, saved, nameTouched) {
+    const btn = m.querySelector("#cnMsBtn");
+    if (!btn) return;
+    const box = m.querySelector("#cnMsBox"), codeEl = m.querySelector("#cnMsCode"), ref = m.querySelector("#cnMsRef");
+    let enabled = true;
+    try { enabled = (await api.microsoftAuthConfig()).enabled; } catch { enabled = false; }
+    if (!enabled) {
+      btn.disabled = true;
+      btn.title = "Falta configurar la aplicación de Microsoft de ZENTRA en el servidor";
+      codeEl.hidden = false;
+      codeEl.innerHTML = `<p class="cn-note">El inicio de sesión con Microsoft aún no está activo en este servidor: el administrador debe registrar la
+        aplicación de ZENTRA en Azure y definir <code>DATASENSE_MS_CLIENT_ID</code>. Mientras tanto puedes usar una aplicación propia en «Avanzado».</p>`;
+      return;
+    }
+    let timer = null, run = 0;
+    const stop = () => { if (timer) clearTimeout(timer); timer = null; };
+    btn.addEventListener("click", async () => {
+      stop();
+      const myRun = ++run;
+      // La pestaña se abre en el mismo clic (si se abre después de esperar al servidor, el navegador la bloquea).
+      const win = window.open("about:blank", "_blank");
+      btn.disabled = true;
+      codeEl.hidden = false;
+      codeEl.innerHTML = `<p class="cn-ms-wait">Pidiendo el código a Microsoft…</p>`;
+      let s;
+      try { s = await api.startMicrosoftAuth(); }
+      catch (e) { if (win) win.close(); codeEl.innerHTML = `<p class="cn-status err">${esc(e.message)}</p>`; btn.disabled = false; return; }
+      const copied = await copyText(s.userCode);
+      if (win) win.location.href = s.verificationUri;
+      codeEl.innerHTML = `
+        <p class="cn-ms-step">1. Copia el código${copied ? " (ya está copiado)" : ""}:</p>
+        <div class="cn-ms-otc"><code id="cnMsOtc">${esc(s.userCode)}</code>
+          <button type="button" class="ho-btn" id="cnMsCopy">Copiar</button></div>
+        <p class="cn-ms-step">2. En la página de Microsoft que se abrió, pégalo y entra con tu cuenta.
+          <a href="${esc(s.verificationUri)}" target="_blank" rel="noopener">Abrir la página de Microsoft</a></p>
+        <p class="cn-ms-step">3. Vuelve aquí: ZENTRA detecta sola que ya entraste.</p>
+        <p class="cn-ms-wait" id="cnMsWait" role="status" aria-live="polite">Esperando a que inicies sesión…</p>`;
+      codeEl.querySelector("#cnMsCopy").addEventListener("click", async (ev) => {
+        const ok = await copyText(s.userCode);
+        ev.target.textContent = ok ? "Copiado" : "Selecciona y copia";
+      });
+      btn.disabled = false;
+      btn.textContent = "Pedir otro código";
+      const deadline = Date.now() + (s.expiresIn || 900) * 1000;
+      const tick = async () => {
+        if (myRun !== run || !m.isConnected) return;
+        let p;
+        try { p = await api.pollMicrosoftAuth(s.authRef); } catch (e) { p = { status: "error", message: e.message }; }
+        if (myRun !== run || !m.isConnected) return;
+        const wait = codeEl.querySelector("#cnMsWait");
+        if (p.status === "authenticated") {
+          ref.value = s.authRef;
+          box.innerHTML = msAccountHtml(saved, p.account || {});
+          codeEl.hidden = true;
+          codeEl.innerHTML = "";
+          btn.textContent = "Actualizar";
+          const nameIn = m.querySelector("#cnName");
+          if (nameIn && !nameTouched() && p.account?.upn) nameIn.value = `${current.name.replace(/^Microsoft /, "")} - ${p.account.upn}`;
+          return;
+        }
+        if (p.status === "pending" && Date.now() < deadline) {
+          const left = Math.max(0, Math.round((deadline - Date.now()) / 60000));
+          if (wait) wait.textContent = `Esperando a que inicies sesión… (el código vence en ${left} min)`;
+          timer = setTimeout(tick, Math.max(3, s.interval || 5) * 1000);
+          return;
+        }
+        if (wait) { wait.className = "cn-status err"; wait.textContent = p.message || "El código caducó. Pulsa «Pedir otro código»."; }
+      };
+      timer = setTimeout(tick, Math.max(3, s.interval || 5) * 1000);
+    });
   }
 
   /** Rellena el selector «Conectar vía gateway» con los gateways del usuario y su estado. */
@@ -342,6 +461,7 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
     m.querySelectorAll("[data-field]").forEach((el) => {
       config[el.dataset.field] = el.type === "checkbox" ? el.checked : (el.type === "password" ? el.value : el.value.trim());
     });
+    if (!config.authRef) delete config.authRef;   // sin inicio de sesión nuevo: se conserva el guardado
     return config;
   }
 
@@ -359,14 +479,19 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
     const empty = (v) => String(v ?? "").trim() === "";
     const missing = current.fields.find((f) => f.required && f.type !== "checkbox" && empty(config[f.name]));
     if (missing) return bad(missing.name, `Falta «${missing.label}».`);
-    if (current.id === "onedrive" && empty(config.userPrincipalName) && empty(config.driveId) && empty(config.siteUrl))
-      return bad("userPrincipalName", "Indica de quién es el OneDrive: el correo del usuario, un Drive ID o la URL de un sitio de SharePoint.");
-    if (current.id === "onedrive" || current.id === "sharepoint") {
+    if (isM365(current.id)) {
+      if (!empty(config.siteUrl) && !/^https:\/\/[A-Za-z0-9-]+\.sharepoint\.com(\/.*)?$/.test(config.siteUrl.trim()))
+        return bad("siteUrl", "La URL del sitio debe ser https://<empresa>.sharepoint.com/sites/<sitio>.");
+      if (msDelegated(config)) return null;
+      // Sin cuenta de Microsoft: solo vale la aplicación propia de «Avanzado».
+      if (empty(config.tenantId) && empty(config.clientId) && empty(config.clientSecret))
+        return "Pulsa «Autenticar con Microsoft» y entra con tu cuenta.";
       const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       if (!/^[A-Za-z0-9][A-Za-z0-9.-]{1,253}$/.test(config.tenantId)) return bad("tenantId", "El Tenant ID debe ser un GUID (o un dominio como empresa.onmicrosoft.com).");
       if (!guid.test(config.clientId)) return bad("clientId", "El Client ID debe ser un GUID como 00000000-0000-0000-0000-000000000000.");
-      if (!empty(config.siteUrl) && !/^https:\/\/[A-Za-z0-9-]+\.sharepoint\.com(\/.*)?$/.test(config.siteUrl.trim()))
-        return bad("siteUrl", "La URL del sitio debe ser https://<empresa>.sharepoint.com/sites/<sitio>.");
+      if (empty(config.clientSecret)) return bad("clientSecret", "Falta el secreto de cliente.");
+      if (current.id === "onedrive" && empty(config.userPrincipalName) && empty(config.driveId) && empty(config.siteUrl))
+        return bad("userPrincipalName", "Con una aplicación propia indica de quién es el OneDrive: el correo del usuario, un Drive ID o la URL de un sitio.");
     }
     if (current.id === "sqlserver") {
       const host = String(config.host);
@@ -409,7 +534,11 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
       ${notReady ? `<p class="cn-note">Este conector guarda su configuración, pero todavía no se conecta de verdad: al probar o cargar datos verás un aviso en lugar de un resultado falso.</p>` : ""}
       <label class="ed-field"><span>Nombre de la conexión <span class="cn-req">*</span></span>
         <input id="cnName" value="${esc(editing ? editing.name : `${current.name} - ${space}`)}" /></label>
-      <div class="cn-fields">${current.fields.map((f) => fieldHtml(f, saved)).join("")}</div>
+      <div class="cn-fields">${current.fields.filter((f) => !f.adv).map((f) => fieldHtml(f, saved)).join("")}</div>
+      ${current.fields.some((f) => f.adv) ? `<details class="cn-adv" ${saved && saved.clientSecret && saved.authMode !== "delegated" ? "open" : ""}>
+        <summary>Avanzado: usar una aplicación propia de Azure (credenciales de aplicación)</summary>
+        <p class="cn-help">Solo si tu organización no permite iniciar sesión con la cuenta. Con «Autenticar con Microsoft» no hace falta nada de esto.</p>
+        <div class="cn-fields">${current.fields.filter((f) => f.adv).map((f) => fieldHtml(f, saved)).join("")}</div></details>` : ""}
       ${editing ? `<p class="cn-help">Los secretos guardados se muestran enmascarados: déjalos como están para conservarlos.</p>` : ""}
       <p class="cn-status" id="cnStatus"></p>`;
     const foot = `<button class="ho-btn" data-close>Cancelar</button>
@@ -420,6 +549,9 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
     if (back) back.addEventListener("click", () => renderPick());
     loadGatewayOptions(m).then(() => syncSqlServer(m));
     syncSqlServer(m);
+    let nameEdited = !!editing;
+    m.querySelector("#cnName")?.addEventListener("input", () => { nameEdited = true; });
+    wireMicrosoft(m, saved, () => nameEdited);
     m.querySelectorAll('[data-field="authType"], [data-field="gatewayId"]').forEach((el) => el.addEventListener("change", () => syncSqlServer(m)));
     m.querySelectorAll("[data-field]").forEach((el) => el.addEventListener("input", () => el.removeAttribute("aria-invalid")));
 
@@ -432,8 +564,10 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
       const config = collect(m);
       const problem = validate(m, config);
       if (problem) { setStatus(problem, false); return; }
-      if (editing && (current.id === "onedrive" || current.id === "sharepoint") && config.clientSecret === "••••••") {
-        setStatus("El secreto guardado está oculto. Para probarlo, guarda los cambios y usa el botón «Probar» de la tarjeta, o escribe el secreto otra vez.", false);
+      if (editing && isM365(current.id) && !config.authRef && (config.clientSecret === "••••••" || editing.config?.authMode === "delegated")) {
+        setStatus(editing.config?.authMode === "delegated"
+          ? "La sesión de Microsoft guardada se prueba con el botón «Probar» de la tarjeta. Para cambiar de cuenta pulsa «Actualizar»."
+          : "El secreto guardado está oculto. Para probarlo, guarda los cambios y usa el botón «Probar» de la tarjeta, o escribe el secreto otra vez.", false);
         return;
       }
       const viaGw = current.id === "sqlserver" && config.gatewayId;

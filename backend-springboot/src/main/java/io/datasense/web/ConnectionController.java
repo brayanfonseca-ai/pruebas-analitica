@@ -94,7 +94,7 @@ public class ConnectionController {
         requireApp(appId);
         String name = str(body.get("name"));
         String connector = str(body.get("connector"));
-        Map<String, Object> config = (Map<String, Object>) body.getOrDefault("config", Map.of());
+        Map<String, Object> config = withMicrosoftAuth(req, (Map<String, Object>) body.getOrDefault("config", Map.of()));
         if (name.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El nombre de la conexión es obligatorio.");
         if (connector.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debe elegir un conector.");
         List<String> missing = missingFields(connector, config);
@@ -129,7 +129,27 @@ public class ConnectionController {
             try { gatewayService.requireOwned(AccessService.current(req).id(), gid); }
             catch (io.datasense.gateway.GatewayService.GatewayException e) { return Map.of("ok", false, "message", e.getMessage()); }
         }
-        return runTest(executors, body);
+        try { return runTest(executors, testBody(req, body)); }
+        catch (IllegalArgumentException e) { return Map.of("ok", false, "message", e.getMessage()); }
+    }
+
+    /**
+     * Cambia {@code config.authRef} (inicio de sesión con Microsoft hecho en el navegador) por la autenticación real,
+     * que solo vive en el servidor. 400 si el inicio de sesión caducó o es de otra persona.
+     */
+    static Map<String, Object> withMicrosoftAuth(HttpServletRequest req, Map<String, Object> config) {
+        if (config == null || isBlank(config.get("authRef"))) return config;
+        try { return io.datasense.engine.connect.MicrosoftAuth.resolve(AccessService.current(req).id(), config); }
+        catch (IllegalArgumentException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage()); }
+    }
+
+    /** Cuerpo de /test con {@code config.authRef} ya resuelto. {@link IllegalArgumentException} si el inicio de sesión no vale. */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> testBody(HttpServletRequest req, Map<String, Object> body) {
+        if (!(body.get("config") instanceof Map<?, ?> cfg) || isBlank(cfg.get("authRef"))) return body;
+        Map<String, Object> out = new LinkedHashMap<>(body);
+        out.put("config", io.datasense.engine.connect.MicrosoftAuth.resolve(AccessService.current(req).id(), (Map<String, Object>) cfg));
+        return out;
     }
 
     /** Lógica de la prueba de conexión, compartida con {@code POST /api/v1/connections/test}. */
@@ -322,6 +342,10 @@ public class ConnectionController {
     }
 
     static List<String> missingFields(String connector, Map<String, Object> config) {
+        // Microsoft 365 con la cuenta de la persona (como Qlik): no lleva tenant, client id ni secreto propios.
+        if (("onedrive".equals(connector) || "sharepoint".equals(connector))
+                && (!isBlank(config.get("refreshToken")) || !isBlank(config.get("authRef")) || "delegated".equals(str(config.get("authMode")))))
+            return List.of();
         List<String> req = REQUIRED.getOrDefault(connector, List.of());
         List<String> missing = new ArrayList<>();
         for (String f : req) {

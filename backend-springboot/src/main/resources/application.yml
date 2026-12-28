@@ -41,6 +41,11 @@ datasense:
   # Datos de las tablas cargadas (CSV) y frontend. Docker usa /data y /app/frontend.
   data-dir: ${DATASENSE_DATA_DIR:./data}
   frontend-dir: ${DATASENSE_FRONTEND_DIR:../frontend}
+  # Aplicación pública de ZENTRA en Microsoft Entra ID para «Autenticar con Microsoft» (OneDrive / SharePoint).
+  # Solo es un ID (no hay secreto). Se registra una vez: ver docs/modulos/29-onedrive-sharepoint.md.
+  microsoft:
+    client-id: ${DATASENSE_MS_CLIENT_ID:}
+    tenant: ${DATASENSE_MS_TENANT:organizations}
   # Conexiones de datos reales (S3, Athena, JDBC, HTTP). Límites configurables.
   connections:
     row-limit: ${DATASENSE_CONN_ROW_LIMIT:1000}

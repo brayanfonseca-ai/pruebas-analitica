@@ -62,10 +62,22 @@ final class MsGraphClient {
         GraphException(int status, String message) { super(message); this.status = status; }
     }
 
-    /** Datos de la conexión ya validados. */
-    record Conn(String tenant, String clientId, String secret, String driveId, String upn, String siteUrl, String library, String folder) {
+    /**
+     * Datos de la conexión ya validados. {@code refreshToken} no vacío = acceso DELEGADO (la persona inició sesión con
+     * su cuenta de Microsoft, como en Qlik); vacío = credenciales de aplicación (tenant + client id + secreto).
+     */
+    record Conn(String tenant, String clientId, String secret, String driveId, String upn, String siteUrl, String library, String folder,
+                String refreshToken) {
+
+        Conn(String tenant, String clientId, String secret, String driveId, String upn, String siteUrl, String library, String folder) {
+            this(tenant, clientId, secret, driveId, upn, siteUrl, library, folder, "");
+        }
+
+        boolean delegated() { return refreshToken != null && !refreshToken.isBlank(); }
 
         static Conn from(Map<String, Object> cfg, String connector) {
+            String rt = AwsSupport.str(cfg.get("refreshToken")).trim();
+            if (!rt.isEmpty()) return delegatedFrom(cfg, connector, rt);
             String tenant = s(cfg, "tenantId");
             String clientId = s(cfg, "clientId");
             String secret = AwsSupport.str(cfg.get("clientSecret")).trim();
@@ -96,8 +108,39 @@ final class MsGraphClient {
             return new Conn(tenant, clientId, secret, driveId, upn, siteUrl, library, normalizePath(AwsSupport.str(cfg.get("folder"))));
         }
 
+        /** Acceso delegado: la unidad por defecto es el OneDrive de la cuenta que inició sesión (/me/drive). */
+        private static Conn delegatedFrom(Map<String, Object> cfg, String connector, String rt) {
+            String tenant = s(cfg, "tenantId");
+            if (tenant.isBlank()) tenant = "organizations";
+            String clientId = s(cfg, "clientId");
+            if (clientId.isBlank()) clientId = MicrosoftAuth.platformClientId();
+            if (!TENANT.matcher(tenant).matches()) throw new IllegalArgumentException("El directorio de la cuenta de Microsoft no es válido.");
+            if (clientId.isBlank() || !GUID.matcher(clientId).matches())
+                throw new IllegalArgumentException("ZENTRA no tiene configurada su aplicación de Microsoft (DATASENSE_MS_CLIENT_ID). Pide al administrador que la configure.");
+            if (rt.length() > 8192 || rt.chars().anyMatch(ch -> ch < 32)) throw new IllegalArgumentException("La autenticación de Microsoft guardada no es válida: vuelve a autenticarte.");
+            String driveId = s(cfg, "driveId"), siteUrl = s(cfg, "siteUrl"), library = s(cfg, "library");
+            if (!driveId.isBlank() && !DRIVE_ID.matcher(driveId).matches())
+                throw new IllegalArgumentException("El Drive ID no es válido. Es un texto como b!AbC… que devuelve Graph en /drives.");
+            if (!siteUrl.isBlank()) siteUrl = checkSite(siteUrl);
+            if (library.length() > 128) throw new IllegalArgumentException("El nombre de la biblioteca es demasiado largo.");
+            if ("sharepoint".equals(connector) && siteUrl.isBlank() && driveId.isBlank())
+                throw new IllegalArgumentException("Falta la URL del sitio de SharePoint (https://empresa.sharepoint.com/sites/datos).");
+            return new Conn(tenant, clientId, "", driveId, "", siteUrl, library, normalizePath(AwsSupport.str(cfg.get("folder"))), rt);
+        }
+
         private static String s(Map<String, Object> cfg, String k) { return AwsSupport.str(cfg.get(k)).trim(); }
     }
+
+    /** Permisos delegados que pide ZENTRA: solo lectura de archivos y sitios, el perfil y la renovación sin volver a entrar. */
+    static final String DELEGATED_SCOPE = "offline_access openid profile User.Read Files.Read.All Sites.Read.All";
+
+    /**
+     * Quien guarda la autenticación renovada: Microsoft puede devolver un refresh token nuevo al renovar el acceso y
+     * hay que conservarlo en la conexión (lo registra {@code MicrosoftAuthStore} al arrancar).
+     */
+    interface RotationListener { void rotated(String oldRefreshToken, String newRefreshToken); }
+    private static volatile RotationListener rotation = (a, b) -> { };
+    static void onRotation(RotationListener l) { rotation = l == null ? (a, b) -> { } : l; }
 
     /** Unidad resuelta. */
     record Drive(String id, String name, String type) {}
@@ -191,7 +234,11 @@ final class MsGraphClient {
         } catch (Exception e) { throw new IllegalStateException(e); }
     }
 
+    /** Refresh tokens ya rotados por Microsoft en esta ejecución: el viejo de la conexión apunta al nuevo. */
+    private final Map<String, String> rotated = new ConcurrentHashMap<>();
+
     private String token(Conn c, boolean force) {
+        if (c.delegated()) return delegatedToken(c, force);
         String key = c.tenant() + "|" + c.clientId() + "|" + sha(c.secret());
         Long exp = tokenExpiry.get(key);
         String cached = tokens.get(key);
@@ -209,6 +256,120 @@ final class MsGraphClient {
         tokens.put(key, j.path("access_token").asText());
         tokenExpiry.put(key, clock.getAsLong() + ttl * 1000);
         return j.path("access_token").asText();
+    }
+
+    /** Acceso delegado: renueva con el refresh token (grant refresh_token, cliente público, sin secreto). */
+    private String delegatedToken(Conn c, boolean force) {
+        String rt = c.refreshToken();
+        for (int i = 0; i < 5 && rotated.containsKey(sha(rt)); i++) rt = rotated.get(sha(rt));
+        String key = "rt|" + sha(rt);
+        Long exp = tokenExpiry.get(key);
+        String cached = tokens.get(key);
+        if (!force && exp != null && cached != null && exp - 60_000 > clock.getAsLong()) return cached;
+        String form = "client_id=" + enc(c.clientId()) + "&grant_type=refresh_token&refresh_token=" + enc(rt) + "&scope=" + enc(DELEGATED_SCOPE);
+        HttpRequest req = HttpRequest.newBuilder(URI.create(login + "/" + enc(c.tenant()) + "/oauth2/v2.0/token"))
+                .timeout(Duration.ofSeconds(30))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form)).build();
+        Resp r = exec(req);
+        JsonNode j = json(r.body());
+        if (r.status() != 200 || j.path("access_token").asText("").isEmpty()) throw delegatedError(r.status(), j);
+        long ttl = Math.max(60, j.path("expires_in").asLong(3600));
+        String access = j.path("access_token").asText();
+        String next = j.path("refresh_token").asText("");
+        if (!next.isEmpty() && !next.equals(rt)) {
+            rotated.put(sha(rt), next);
+            try { rotation.rotated(rt, next); } catch (RuntimeException ignored) { /* se reintenta en la próxima renovación */ }
+            key = "rt|" + sha(next);
+        }
+        tokens.put(key, access);
+        tokenExpiry.put(key, clock.getAsLong() + ttl * 1000);
+        return access;
+    }
+
+    static GraphException delegatedError(int status, JsonNode j) {
+        String desc = j.path("error_description").asText("");
+        String code = j.path("error").asText("");
+        if ("invalid_grant".equals(code) || desc.contains("AADSTS70008") || desc.contains("AADSTS700082") || desc.contains("AADSTS50173"))
+            return new GraphException(401, "La autenticación con Microsoft caducó o se revocó (por ejemplo, cambió la contraseña). Edita la conexión y pulsa «Actualizar» para autenticarte otra vez.");
+        if (desc.contains("AADSTS65001"))
+            return new GraphException(403, "La cuenta no dio permiso a ZENTRA para leer sus archivos. Autentícate otra vez y acepta los permisos.");
+        return tokenError(status, j);
+    }
+
+    /* ======================= inicio de sesión con código (device code) ======================= */
+
+    /** Código para iniciar sesión: la persona lo escribe en {@code verification_uri} y entra con su cuenta. */
+    record DeviceCode(String deviceCode, String userCode, String verificationUri, int expiresIn, int interval, String message) {}
+
+    /** Resultado de una consulta: {@code status} = pending | slow_down | authenticated | declined | expired. */
+    record DevicePoll(String status, String refreshToken, String accessToken, String message) {}
+
+    DeviceCode startDeviceCode(String clientId, String tenant) {
+        String form = "client_id=" + enc(clientId) + "&scope=" + enc(DELEGATED_SCOPE);
+        HttpRequest req = HttpRequest.newBuilder(URI.create(login + "/" + enc(tenant) + "/oauth2/v2.0/devicecode"))
+                .timeout(Duration.ofSeconds(30))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form)).build();
+        Resp r = exec(req);
+        JsonNode j = json(r.body());
+        if (r.status() != 200 || j.path("device_code").asText("").isEmpty()) {
+            String desc = j.path("error_description").asText("");
+            if (desc.contains("AADSTS7000218") || desc.contains("AADSTS70002"))
+                throw new GraphException(r.status(), "La aplicación de ZENTRA en Microsoft no permite este inicio de sesión: en Azure, «Autenticación» → «Permitir flujos de clientes públicos» debe estar en Sí.");
+            if (desc.contains("AADSTS700016") || desc.contains("AADSTS50059"))
+                throw new GraphException(r.status(), "Microsoft no reconoce la aplicación de ZENTRA (DATASENSE_MS_CLIENT_ID). Revisa el ID de aplicación configurado.");
+            throw tokenError(r.status(), j);
+        }
+        return new DeviceCode(j.path("device_code").asText(), j.path("user_code").asText(),
+                j.path("verification_uri").asText("https://microsoft.com/devicelogin"),
+                j.path("expires_in").asInt(900), Math.max(2, j.path("interval").asInt(5)), j.path("message").asText(""));
+    }
+
+    DevicePoll pollDeviceCode(String clientId, String tenant, String deviceCode) {
+        String form = "client_id=" + enc(clientId) + "&grant_type=" + enc("urn:ietf:params:oauth:grant-type:device_code")
+                + "&device_code=" + enc(deviceCode);
+        HttpRequest req = HttpRequest.newBuilder(URI.create(login + "/" + enc(tenant) + "/oauth2/v2.0/token"))
+                .timeout(Duration.ofSeconds(30))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form)).build();
+        Resp r = exec(req);
+        JsonNode j = json(r.body());
+        if (r.status() == 200 && !j.path("access_token").asText("").isEmpty())
+            return new DevicePoll("authenticated", j.path("refresh_token").asText(""), j.path("access_token").asText(), "");
+        String err = j.path("error").asText("");
+        return switch (err) {
+            case "authorization_pending" -> new DevicePoll("pending", "", "", "");
+            case "slow_down" -> new DevicePoll("slow_down", "", "", "");
+            case "authorization_declined" -> new DevicePoll("declined", "", "", "Se canceló el inicio de sesión en Microsoft.");
+            case "expired_token", "bad_verification_code" -> new DevicePoll("expired", "", "", "El código caducó. Pulsa «Autenticar» otra vez.");
+            default -> new DevicePoll("error", "", "", delegatedError(r.status(), j).getMessage());
+        };
+    }
+
+    /** Cuenta de la sesión delegada ({@code /me}): correo, nombre e id del directorio. */
+    Map<String, String> me(String accessToken) {
+        Resp r = exec(get(graph + "/me?$select=userPrincipalName,displayName,mail", accessToken, Duration.ofSeconds(30)));
+        if (r.status() != 200) throw graphError(r.status(), json(r.body()));
+        JsonNode j = json(r.body());
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        out.put("upn", j.path("userPrincipalName").asText(j.path("mail").asText("")));
+        out.put("name", j.path("displayName").asText(""));
+        out.put("tenantId", tenantOf(accessToken));
+        return out;
+    }
+
+    /** Id del directorio ({@code tid}) del token de acceso (JWT); vacío si no se puede leer. */
+    static String tenantOf(String jwt) {
+        try {
+            String[] p = jwt.split("\\.");
+            if (p.length < 2) return "";
+            JsonNode j = new ObjectMapper().readTree(java.util.Base64.getUrlDecoder().decode(p[1]));
+            String tid = j.path("tid").asText("");
+            return GUID.matcher(tid).matches() ? tid : "";
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     static GraphException tokenError(int status, JsonNode j) {
@@ -299,8 +460,17 @@ final class MsGraphClient {
 
     private JsonNode getJson(Conn c, String url) {
         Resp r = authed(c, url);
-        if (r.status() < 200 || r.status() >= 300) throw graphError(r.status(), json(r.body()));
+        if (r.status() < 200 || r.status() >= 300) throw error(c, r);
         return json(r.body());
+    }
+
+    /** Error de Graph; con acceso delegado, 401/403 se explican en términos de la cuenta que inició sesión. */
+    private GraphException error(Conn c, Resp r) {
+        if (c.delegated() && r.status() == 403)
+            return new GraphException(403, "Tu cuenta de Microsoft no tiene acceso a esa unidad, sitio, carpeta o archivo (403).");
+        if (c.delegated() && r.status() == 401)
+            return new GraphException(401, "Microsoft no aceptó la sesión guardada (401). Edita la conexión y pulsa «Actualizar» para autenticarte otra vez.");
+        return graphError(r.status(), json(r.body()));
     }
 
     static GraphException graphError(int status, JsonNode j) {
@@ -328,7 +498,8 @@ final class MsGraphClient {
 
     /** Resuelve la unidad (OneDrive del usuario, biblioteca de un sitio o Drive ID) y la recuerda en memoria. */
     Drive drive(Conn c) {
-        String key = c.tenant() + "|" + c.clientId() + "|" + c.driveId() + "|" + c.upn() + "|" + c.siteUrl() + "|" + c.library();
+        String key = c.tenant() + "|" + c.clientId() + "|" + c.driveId() + "|" + c.upn() + "|" + c.siteUrl() + "|" + c.library()
+                + (c.delegated() ? "|me|" + sha(c.refreshToken()) : "");
         Drive cached = drives.get(key);
         if (cached != null) return cached;
         JsonNode d;
@@ -351,6 +522,8 @@ final class MsGraphClient {
                 if (d == null) throw new GraphException(404, "No existe la biblioteca «" + c.library() + "» en el sitio."
                         + (names.isEmpty() ? "" : " Disponibles: " + String.join(", ", names) + "."));
             }
+        } else if (c.delegated()) {
+            d = getJson(c, graph + "/me/drive?$select=id,name,driveType");
         } else {
             d = getJson(c, graph + "/users/" + enc(c.upn()) + "/drive?$select=id,name,driveType");
         }
@@ -391,7 +564,7 @@ final class MsGraphClient {
             if (d.status() != 200) throw graphError(d.status(), json(d.body()));
             return checkSize(d.body());
         }
-        if (r.status() != 200) throw graphError(r.status(), json(r.body()));
+        if (r.status() != 200) throw error(c, r);
         return checkSize(r.body());
     }
 

@@ -35,7 +35,7 @@ public class ConnectionRepository {
     // Claves cuyo valor se enmascara al devolverlas.
     private static final java.util.Set<String> SECRET = java.util.Set.of(
             "secretKey", "sessionToken", "password", "proxyPassword", "accessKeyId", "kmsKey",
-            "accessToken", "apiKey", "authHeader", "token", "sasToken", "serviceAccount", "clientSecret");
+            "accessToken", "apiKey", "authHeader", "token", "sasToken", "serviceAccount", "clientSecret", "refreshToken");
 
     public ConnectionRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -150,6 +150,25 @@ public class ConnectionRepository {
                 description != null ? description : current.get().get("description"),
                 write(merged), Ids.now(), id);
         return getFor(ownerId, id);
+    }
+
+    /**
+     * Microsoft rotó el refresh token de una conexión de OneDrive / SharePoint con acceso delegado: se guarda el nuevo
+     * en las conexiones que tenían el viejo. Devuelve cuántas se actualizaron.
+     */
+    public int replaceRefreshToken(String oldToken, String newToken) {
+        if (oldToken == null || oldToken.isBlank() || newToken == null || newToken.isBlank()) return 0;
+        int n = 0;
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, config_json FROM data_connections WHERE connector IN ('onedrive', 'sharepoint')");
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> cfg = new LinkedHashMap<>(parse(String.valueOf(row.get("config_json"))));
+            if (!oldToken.equals(String.valueOf(cfg.get("refreshToken")))) continue;
+            cfg.put("refreshToken", newToken);
+            jdbc.update("UPDATE data_connections SET config_json = ? WHERE id = ?", write(cfg), row.get("id"));
+            n++;
+        }
+        return n;
     }
 
     public boolean delete(String id) {

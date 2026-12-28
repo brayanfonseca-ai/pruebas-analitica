@@ -925,6 +925,26 @@ html[data-theme="dark"] .cn-badge.soon { color: #E2C36E; }
 .cn-form-head small { color: var(--ds-muted); font-size: .76rem; }
 .cn-note { margin: 0 0 12px; padding: 9px 12px; border-radius: 10px; font-size: .8rem; line-height: 1.45; color: #825200; background: rgba(176, 139, 52, .1); border: 1px solid rgba(176, 139, 52, .32); }
 html[data-theme="dark"] .cn-note { color: #E2C36E; }
+/* Cuenta de Microsoft (OneDrive / SharePoint): estado, código para la página de Microsoft y avanzado. */
+.cn-ms { border: 1px solid var(--ds-border); border-radius: 8px; padding: 14px 16px; background: var(--ds-surface-2); display: grid; gap: 10px; }
+.cn-ms-h { display: grid; gap: 2px; }
+.cn-ms-h small { color: var(--ds-muted); font-size: .78rem; }
+.cn-ms-st { margin: 0; font-size: .84rem; }
+.cn-ms-st.ok b { color: var(--z-success, #226446); }
+.cn-ms-st.off b { color: var(--ds-muted); }
+.cn-ms-dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 6px 0 0; font-size: .82rem; }
+.cn-ms-dl dt { color: var(--ds-muted); }
+.cn-ms-dl dd { margin: 0; overflow-wrap: anywhere; }
+.cn-ms-code { border-top: 1px solid var(--ds-border); padding-top: 10px; display: grid; gap: 6px; }
+.cn-ms-step { margin: 0; font-size: .82rem; }
+.cn-ms-step a { margin-left: 6px; font-weight: 700; }
+.cn-ms-otc { display: flex; align-items: center; gap: 10px; }
+.cn-ms-otc code { font-size: 1.35rem; font-weight: 700; letter-spacing: .12em; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--ds-border); background: var(--ds-surface); user-select: all; }
+.cn-ms-wait { margin: 0; font-size: .8rem; color: var(--ds-muted); }
+.cn-ms-actions { display: flex; gap: 8px; }
+.cn-adv { margin-top: 12px; border: 1px solid var(--ds-border); border-radius: 8px; padding: 8px 12px; }
+.cn-adv summary { cursor: pointer; font-weight: 700; font-size: .84rem; }
+.cn-adv[open] summary { margin-bottom: 8px; }
 .cn-cat-hint { margin: 0 0 14px; }
 .cn-cat-hint .cn-badge { margin: 0 2px; }
 
