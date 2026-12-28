@@ -5,6 +5,7 @@ import io.datasense.engine.DataModel;
 import io.datasense.engine.DataModelService;
 import io.datasense.engine.EffectiveFields;
 import io.datasense.engine.TableStore;
+import io.datasense.engine.connect.ScriptSqlEdit;
 import io.datasense.repo.AppRepository;
 import io.datasense.repo.FieldOverrideRepository;
 import io.datasense.repo.Ids;
@@ -263,7 +264,8 @@ public class DataModelController {
 
     /** Borra una relación explícita; en una automática la quita (equivale a renombrar el campo en una de las tablas). */
     @DeleteMapping("/relations/{relId}")
-    public synchronized ResponseEntity<Void> delete(@PathVariable String appId, @PathVariable String relId) {
+    public synchronized ResponseEntity<Void> delete(@PathVariable String appId, @PathVariable String relId,
+                                                    jakarta.servlet.http.HttpServletRequest request) {
         requireApp(appId);
         Map<String, Object> doc = models.doc(appId);
         if (relId.startsWith("auto~")) {
@@ -272,6 +274,7 @@ public class DataModelController {
         } else {
             Map<String, Object> gone = rels(doc).stream().filter(x -> relId.equals(x.get("id"))).findFirst()
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Relación no encontrada: " + relId));
+            if (gone.get("script_tab") != null) { dropCompositeKey(appId, doc, gone, request); return ResponseEntity.noContent().build(); }
             rels(doc).remove(gone);
             // Una clave compuesta sustituyó las asociaciones automáticas de sus campos: al borrarla, vuelven.
             DataModel.Link lk = DataModel.toLink(gone);
@@ -282,20 +285,51 @@ public class DataModelController {
         return ResponseEntity.noContent().build();
     }
 
+    /** Borra la llave compuesta {@code DELETE /composite-key/{relId}}: lo mismo que borrar su relación. */
+    @DeleteMapping("/composite-key/{relId}")
+    public synchronized ResponseEntity<Void> deleteCompositeKey(@PathVariable String appId, @PathVariable String relId,
+                                                                jakarta.servlet.http.HttpServletRequest request) {
+        requireApp(appId);
+        Map<String, Object> doc = models.doc(appId);
+        Map<String, Object> gone = rels(doc).stream().filter(x -> relId.equals(x.get("id")) && "composite".equals(x.get("origin"))).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Llave compuesta no encontrada: " + relId));
+        if (gone.get("script_tab") != null) dropCompositeKey(appId, doc, gone, request);
+        else { rels(doc).remove(gone); models.save(appId, doc); }
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Quita la pestaña de la llave del script, reconstruye las dos tablas (sin el campo %Key) y devuelve las relaciones que unió. */
+    @SuppressWarnings("unchecked")
+    private void dropCompositeKey(String appId, Map<String, Object> doc, Map<String, Object> gone, jakarta.servlet.http.HttpServletRequest request) {
+        String a = str(gone.get("from_table")), b = str(gone.get("to_table")), tab = str(gone.get("script_tab"));
+        String text = ScriptSqlEdit.removeTab(scriptText(appId), tab);
+        rebuild(appId, request, text, List.of(a, b));
+        saveScript(appId, text, "Modelo de datos: quitar la llave compuesta " + a + " ↔ " + b, request);
+        rels(doc).remove(gone);
+        if (gone.get("replaced") instanceof List<?> old) for (Object o : old) if (o instanceof Map<?, ?> m) rels(doc).add((Map<String, Object>) m);
+        for (String f : DataModel.strings(gone.get("source_fields_from")))
+            listOf(doc, "auto_overrides").removeIf(o -> pairIs(o, a, b, f) && o.get("by_link") == null);
+        models.save(appId, doc);
+    }
+
     /**
-     * Clave compuesta entre dos tablas (resuelve una clave sintética): las relaciones que ya unen ese par se sustituyen
-     * por UNA relación con todos los campos. Body {@code {left, right, fields?}}; sin {@code fields} se unen todas las
-     * relaciones explícitas activas del par; con {@code fields} (mismo nombre en las dos tablas) se crea con ellos.
+     * Llave compuesta entre dos tablas (resuelve una clave sintética, como en Qlik): se escribe en el script una pestaña
+     * {@code Llave_<A>_<B>} que añade a las dos tablas el campo {@code %Key_<A>_<B>} = campos unidos con «|», y las
+     * relaciones que ya unen ese par se sustituyen por UNA relación {@code A.%Key ↔ B.%Key}. Los campos originales se
+     * conservan. Body {@code {left, right, fields?}}; sin {@code fields} se unen todas las relaciones explícitas activas
+     * del par; con {@code fields} (mismo nombre en las dos tablas) se crea con ellos.
      */
     @PostMapping("/composite-key")
     @ResponseStatus(HttpStatus.CREATED)
-    public synchronized Map<String, Object> compositeKey(@PathVariable String appId, @RequestBody Map<String, Object> body) {
+    public synchronized Map<String, Object> compositeKey(@PathVariable String appId, @RequestBody Map<String, Object> body,
+                                                         jakarta.servlet.http.HttpServletRequest request) {
         requireApp(appId);
         Map<String, Object> doc = models.doc(appId);
         Loaded l = load(appId, doc);
         String a = str(body.get("left")), b = str(body.get("right"));
         DataFrame da = l.frames.get(a), db = l.frames.get(b);
         if (da == null || db == null) throw bad("Indica dos tablas existentes en «left» y «right».");
+        if (l.linkNames.contains(a) || l.linkNames.contains(b)) throw bad("Una tabla de enlace no lleva llave compuesta.");
         List<String> fields = DataModel.strings(body.get("fields"));
         List<String> af = new ArrayList<>(), bf = new ArrayList<>();
         List<Map<String, Object>> merged = new ArrayList<>();
@@ -322,34 +356,59 @@ public class DataModelController {
             }
         }
         if (af.size() < 2) throw bad("Una clave compuesta necesita al menos dos campos: relaciónalos antes o indica «fields».");
+        String key = "%Key_" + a + "_" + b, tab = "Llave_" + a + "_" + b;
+        if (da.indexOf(key) >= 0 || db.indexOf(key) >= 0) throw conflict("Ya existe el campo «" + key + "»: esa llave compuesta ya está creada.");
+        String text0 = scriptText(appId);
+        requireBlocks(text0, List.of(a, b));
+        if (ScriptSqlEdit.hasTab(text0, tab)) throw conflict("El script ya tiene una pestaña «" + tab + "».");
+        String stmt = addKey(a, af, key) + "\n\n" + addKey(b, bf, key);
+        String text = ScriptSqlEdit.appendTab(text0, tab, stmt);
+        rebuildOrRestore(appId, request, text, text0, List.of(a, b), null);
+        for (String t : List.of(a, b))
+            if (load(appId, doc).frames.get(t).indexOf(key) < 0) {
+                rebuild(appId, request, text0, List.of(a, b));
+                throw bad("No se creó la llave (el script no se modificó): «" + t + "» no recibió el campo «" + key + "».");
+            }
+        saveScript(appId, text, "Modelo de datos: llave compuesta " + a + " ↔ " + b + " (" + String.join(" + ", af) + ")", request);
+
         rels(doc).removeAll(merged);
         if (DataModel.autoAssociate(doc)) for (String f : af) if (af.equals(bf)) setOverride(doc, a, b, f, "deleted", null);
         Map<String, Object> rel = new LinkedHashMap<>();
         rel.put("id", "rel_" + Ids.newId());
         rel.put("from_table", a);
-        rel.put("from_fields", af);
+        rel.put("from_fields", List.of(key));
         rel.put("to_table", b);
-        rel.put("to_fields", bf);
+        rel.put("to_fields", List.of(key));
         rel.put("active", true);
         rel.put("origin", "composite");
+        rel.put("script_tab", tab);
+        rel.put("source_fields_from", af);
+        rel.put("source_fields_to", bf);
+        rel.put("replaced", merged);
         rel.put("created_at", Ids.now());
         rels(doc).add(rel);
         models.save(appId, doc);
-        return find(l.frames, doc, str(rel.get("id")));
+        Map<String, Object> out = new LinkedHashMap<>(find(load(appId, doc).frames, doc, str(rel.get("id"))));
+        out.put("key_field", key);
+        out.put("script_tab", tab);
+        out.put("script", stmt);
+        return out;
     }
 
     /* ============================== Tablas de enlace ============================== */
 
     /**
-     * Crea una tabla de enlace (link table, como en Qlik): combinaciones distintas de los campos comunes de las tablas
-     * indicadas, con una clave {@code %Key_…}. Cada tabla de origen se relaciona con ella por la clave compuesta, las
-     * asociaciones directas entre ellas por esos campos se quitan y las demás tablas que tenían esos campos se asocian
-     * con la tabla de enlace (ya no con las de origen), lo que elimina la clave sintética y el bucle.
-     * Body {@code {tables:[A,B,…], fields?:[…], name?}}.
+     * Crea una tabla de enlace (link table, como en Qlik) como tabla real del script: una pestaña {@code Link_Table} con
+     * {@code CREATE TABLE <nombre> AS SELECT DISTINCT <campos comunes unidos> AS "Pk_Link_<Ti>", <comunes> FROM Ti UNION ALL BY NAME …}
+     * y, para cada hecho, {@code CREATE OR REPLACE TABLE Ti AS SELECT * [EXCLUDE (<comunes>)], <misma unión> AS "Pk_Link_<Ti>" FROM Ti}.
+     * Cada hecho se relaciona solo con la tabla de enlace por su {@code Pk_Link}; las relaciones directas entre hechos por
+     * esos campos se suspenden y las de las dimensiones (p. ej. el calendario por fecha) pasan a la tabla de enlace.
+     * Body {@code {tables:[A,B,…], fields?:[…], name?, drop_common_fields?=true}}.
      */
     @PostMapping("/link-tables")
     @ResponseStatus(HttpStatus.CREATED)
-    public synchronized Map<String, Object> createLinkTable(@PathVariable String appId, @RequestBody Map<String, Object> body) {
+    public synchronized Map<String, Object> createLinkTable(@PathVariable String appId, @RequestBody Map<String, Object> body,
+                                                            jakarta.servlet.http.HttpServletRequest request) {
         requireApp(appId);
         Map<String, Object> doc = models.doc(appId);
         Loaded l = load(appId, doc);
@@ -370,25 +429,59 @@ public class DataModelController {
         if (fields.isEmpty()) throw bad("Las tablas no tienen campos en común: indica «fields».");
         for (String f : fields) for (String t : srcs)
             if (l.frames.get(t).indexOf(f) < 0) throw bad("El campo «" + f + "» no está en «" + t + "».");
-        String name = body.get("name") == null || str(body.get("name")).isBlank() ? "Link_" + String.join("_", srcs) : str(body.get("name")).trim();
-        if (l.frames.containsKey(name)) throw conflict("Ya existe una tabla llamada «" + name + "».");
-        String key = "%Key_" + name;
+        boolean drop = !Boolean.FALSE.equals(body.get("drop_common_fields"));
+        String text0 = scriptText(appId);
+        String name = body.get("name") == null || str(body.get("name")).isBlank() ? null : str(body.get("name")).trim();
+        if (name == null) { name = "LINK_TABLE"; for (int k = 2; taken(l, text0, name); k++) name = "LINK_TABLE_" + k; }
+        else if (taken(l, text0, name)) throw conflict("Ya existe una tabla llamada «" + name + "».");
+        Map<String, String> pk = new LinkedHashMap<>();
+        for (String t : srcs) {
+            String k = "Pk_Link_" + t;
+            if (l.frames.get(t).indexOf(k) >= 0) throw conflict("«" + t + "» ya tiene el campo «" + k + "».");
+            pk.put(t, k);
+        }
+        requireBlocks(text0, srcs);
+        String tab = ScriptSqlEdit.hasTab(text0, "Link_Table") ? "Link_Table_" + name : "Link_Table";
+        if (ScriptSqlEdit.hasTab(text0, tab)) throw conflict("El script ya tiene una pestaña «" + tab + "».");
+        String commons = String.join(", ", fields.stream().map(ScriptSqlEdit::ident).toList());
+        List<String> parts = new ArrayList<>();
+        for (String t : srcs)
+            parts.add("SELECT DISTINCT " + concat(fields) + " AS " + ScriptSqlEdit.ident(pk.get(t)) + ", " + commons + " FROM " + ScriptSqlEdit.ident(t));
+        StringBuilder stmt = new StringBuilder("CREATE TABLE " + ScriptSqlEdit.ident(name) + " AS\n" + String.join("\nUNION ALL BY NAME\n", parts) + ";");
+        for (String t : srcs)
+            stmt.append("\n\nCREATE OR REPLACE TABLE ").append(ScriptSqlEdit.ident(t)).append(" AS\nSELECT *").append(drop ? " EXCLUDE (" + commons + ")" : "")
+                .append(", ").append(concat(fields)).append(" AS ").append(ScriptSqlEdit.ident(pk.get(t))).append("\nFROM ").append(ScriptSqlEdit.ident(t)).append(';');
+        String text = ScriptSqlEdit.appendTab(text0, tab, stmt.toString());
+        List<String> touched = new ArrayList<>(srcs);
+        touched.add(name);
+        rebuildOrRestore(appId, request, text, text0, touched, name);
+        Loaded built = load(appId, doc);
+        String failed = !built.frames.containsKey(name) ? name
+                : srcs.stream().filter(t -> built.frames.get(t).indexOf(pk.get(t)) < 0).findFirst().orElse(null);
+        if (failed != null) {
+            rebuild(appId, request, text0, srcs);
+            dropTable(appId, name);
+            throw bad("No se creó la tabla de enlace (el script no se modificó): «" + failed + "» no se pudo construir.");
+        }
+        saveScript(appId, text, "Modelo de datos: tabla de enlace " + name + " (" + String.join(", ", srcs) + ")", request);
 
         Map<String, Object> lt = new LinkedHashMap<>();
         lt.put("name", name);
-        lt.put("key", key);
         lt.put("tables", srcs);
         lt.put("fields", fields);
+        lt.put("keys", pk);
+        lt.put("materialized", true);
+        lt.put("script_tab", tab);
+        lt.put("drop_common_fields", drop);
         lt.put("created_at", Ids.now());
         listOf(doc, "link_tables").add(lt);
-
         for (String s : srcs) {
             Map<String, Object> rel = new LinkedHashMap<>();
             rel.put("id", "rel_" + Ids.newId());
             rel.put("from_table", s);
-            rel.put("from_fields", fields);
+            rel.put("from_fields", List.of(pk.get(s)));
             rel.put("to_table", name);
-            rel.put("to_fields", List.of(key));
+            rel.put("to_fields", List.of(pk.get(s)));
             rel.put("active", true);
             rel.put("origin", "link");
             rel.put("link_table", name);
@@ -416,44 +509,63 @@ public class DataModelController {
                 break;
             }
         }
-        // Las relaciones explícitas directas entre dos tablas de origen por esos campos las sustituye la tabla de enlace:
-        // se suspenden (y vuelven al quitarla).
+        // Como en Qlik, los hechos ya no se relacionan entre sí (por ningún campo): solo con la tabla de enlace. Las relaciones
+        // directas entre ellos se suspenden y vuelven al quitarla.
         for (Map<String, Object> r : rels(doc)) {
             DataModel.Link x = DataModel.toLink(r);
             if (x == null || "link".equals(r.get("origin")) || Boolean.FALSE.equals(r.get("active")) || r.get("link_redirect") != null) continue;
-            if (srcs.contains(x.a()) && srcs.contains(x.b()) && fields.containsAll(x.af()) && fields.containsAll(x.bf())) {
+            if (srcs.contains(x.a()) && srcs.contains(x.b())) {
                 r.put("active", false);
                 r.put("suspended_by", name);
             }
         }
-        // Quita los enlaces directos por esos campos: entre las tablas de origen, de cada origen con la tabla de enlace
-        // (la sustituye la clave) y de las demás tablas con los orígenes (pasan a asociarse con la tabla de enlace).
-        Set<String> srcSet = new HashSet<>(srcs);
-        for (String f : fields) {
-            for (int i = 0; i < srcs.size(); i++) {
-                for (int j = i + 1; j < srcs.size(); j++) setOverride(doc, srcs.get(i), srcs.get(j), f, "deleted", name);
-                setOverride(doc, srcs.get(i), name, f, "deleted", name);
-            }
-            for (var e : l.frames.entrySet()) {
-                String t = e.getKey();
-                if (srcSet.contains(t) || l.linkNames.contains(t) || e.getValue().indexOf(f) < 0) continue;
-                for (String s : srcs) setOverride(doc, t, s, f, "deleted", name);
+        // Asociación automática por nombre (apps antiguas): se quitan los enlaces directos por esos campos.
+        if (DataModel.autoAssociate(doc)) {
+            Set<String> srcSet = new HashSet<>(srcs);
+            for (String f : fields) {
+                for (int i = 0; i < srcs.size(); i++) {
+                    for (int j = i + 1; j < srcs.size(); j++) setOverride(doc, srcs.get(i), srcs.get(j), f, "deleted", name);
+                    setOverride(doc, srcs.get(i), name, f, "deleted", name);
+                }
+                for (var e : built.frames.entrySet()) {
+                    String t = e.getKey();
+                    if (srcSet.contains(t) || t.equals(name) || built.linkNames.contains(t) || e.getValue().indexOf(f) < 0) continue;
+                    for (String s : srcs) setOverride(doc, t, s, f, "deleted", name);
+                }
             }
         }
         models.save(appId, doc);
         Map<String, Object> out = new LinkedHashMap<>(lt);
-        DataFrame built = DataModel.buildLinkTable(l.frames, lt);
-        out.put("rows", built == null ? 0 : built.rowCount());
+        out.put("rows", load(appId, doc).frames.get(name).rowCount());
+        out.put("script", stmt.toString());
+        List<String> warnings = new ArrayList<>();
+        String linkName = name;
+        int moved = drop ? repoint(appId, new HashSet<>(srcs), new HashSet<>(fields), t -> linkName, warnings) : 0;
+        out.put("repointed_objects", moved);
+        if (moved > 0) warnings.add(0, moved + " campo(s) de objetos de las hojas que usaban los campos comunes de los hechos ahora usan «" + name + "».");
+        out.put("warnings", warnings);
         return out;
     }
 
-    /** Borra una tabla de enlace y deshace lo que hizo (sus relaciones y las asociaciones que quitó vuelven). */
+    /** Borra una tabla de enlace y deshace lo que hizo (su pestaña del script, sus relaciones y las que reemplazaba vuelven). */
     @DeleteMapping("/link-tables/{name}")
-    public synchronized ResponseEntity<Void> deleteLinkTable(@PathVariable String appId, @PathVariable String name) {
+    public synchronized ResponseEntity<Void> deleteLinkTable(@PathVariable String appId, @PathVariable String name,
+                                                             jakarta.servlet.http.HttpServletRequest request) {
         requireApp(appId);
         Map<String, Object> doc = models.doc(appId);
-        if (!listOf(doc, "link_tables").removeIf(x -> name.equals(x.get("name"))))
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Tabla de enlace no encontrada: " + name);
+        Map<String, Object> lt = listOf(doc, "link_tables").stream().filter(x -> name.equals(x.get("name"))).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tabla de enlace no encontrada: " + name));
+        if (Boolean.TRUE.equals(lt.get("materialized"))) {
+            List<String> srcs = DataModel.strings(lt.get("tables"));
+            String text = ScriptSqlEdit.removeTab(scriptText(appId), str(lt.get("script_tab")));
+            rebuild(appId, request, text, srcs);
+            dropTable(appId, name);
+            saveScript(appId, text, "Modelo de datos: quitar la tabla de enlace " + name, request);
+            // Los objetos que usaban la tabla de enlace vuelven al primer hecho que tiene el campo.
+            Map<String, DataFrame> frames = load(appId, doc).frames;
+            repoint(appId, Set.of(name), null, f -> srcs.stream().filter(t -> frames.containsKey(t) && frames.get(t).indexOf(f) >= 0).findFirst().orElse(null), new ArrayList<>());
+        }
+        listOf(doc, "link_tables").remove(lt);
         rels(doc).removeIf(x -> name.equals(x.get("link_table")));
         listOf(doc, "auto_overrides").removeIf(x -> name.equals(x.get("by_link")));
         for (Map<String, Object> r : rels(doc)) {
@@ -467,8 +579,124 @@ public class DataModelController {
             else r.put("active", true);
             r.remove("link_redirect");
         }
+        positions(doc).remove(name);
         models.save(appId, doc);
         return ResponseEntity.noContent().build();
+    }
+
+    /* ---------------- Script de carga (llaves y tablas de enlace materializadas) ---------------- */
+
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy
+    private ScriptController scripts;
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.datasense.repo.SheetRepository sheets;
+
+    private String scriptText(String appId) { return String.valueOf(scripts.get(appId).get("text")); }
+
+    private void saveScript(String appId, String text, String message, jakarta.servlet.http.HttpServletRequest request) {
+        Map<String, String> put = new LinkedHashMap<>();
+        put.put("text", text);
+        put.put("message", message.length() > 240 ? message.substring(0, 237) + "…" : message);
+        scripts.put(appId, put, request);
+    }
+
+    /** Las tablas deben tener su sentencia CREATE TABLE en el script (si no, la llave no tendría dónde vivir). */
+    private static void requireBlocks(String text, List<String> names) {
+        if (!io.datasense.engine.connect.ScriptSql.isSql(text)) throw bad("El script de carga no está en SQL: ábrelo una vez en el editor de script y guárdalo.");
+        for (String t : names)
+            if (!ScriptSqlEdit.hasBlock(text, t)) throw bad("«" + t + "» no tiene su sentencia CREATE TABLE en el script de carga.");
+    }
+
+    /** ¿Nombre de tabla ya usado (en el modelo o en el script)? */
+    private static boolean taken(Loaded l, String text, String name) {
+        if (l.frames.keySet().stream().anyMatch(n -> n.equalsIgnoreCase(name))) return true;
+        try { return io.datasense.engine.connect.ScriptSql.statements(text).stream().anyMatch(s -> s.name().strip().equalsIgnoreCase(name)); }
+        catch (RuntimeException e) { return false; }
+    }
+
+    /** {@code CREATE OR REPLACE TABLE t AS SELECT *, <campos unidos> AS "<clave>" FROM t;} */
+    private static String addKey(String table, List<String> fields, String key) {
+        return "CREATE OR REPLACE TABLE " + ScriptSqlEdit.ident(table) + " AS\nSELECT *, " + concat(fields) + " AS " + ScriptSqlEdit.ident(key)
+                + "\nFROM " + ScriptSqlEdit.ident(table) + ";";
+    }
+
+    /** Campos unidos con «|» como el {@code &'|'&} de Qlik (un nulo cuenta como texto vacío). */
+    private static String concat(List<String> fields) {
+        return String.join(" || '|' || ", fields.stream().map(f -> "COALESCE(CAST(" + ScriptSqlEdit.ident(f) + " AS VARCHAR), '')").toList());
+    }
+
+    /** Reconstruye las tablas con el texto dado; devuelve el motivo del primer fallo o null. */
+    private String rebuild(String appId, jakarta.servlet.http.HttpServletRequest request, String text, List<String> names) {
+        List<String> log = new ArrayList<>();
+        Set<String> only = new HashSet<>();
+        for (String n : names) only.add(n.strip().toLowerCase(java.util.Locale.ROOT));
+        scripts.buildScriptTables(appId, io.datasense.auth.AccessService.current(request), text, log, only);
+        return log.stream().filter(x -> x.startsWith("ADVERTENCIA")).findFirst()
+                .map(x -> x.replaceFirst("^ADVERTENCIA: ", "")).orElse(null);
+    }
+
+    /** Como {@link #rebuild}; si falla, vuelve a construir con el script anterior y responde 400 (el script no se guarda). */
+    private void rebuildOrRestore(String appId, jakarta.servlet.http.HttpServletRequest request, String text, String previous,
+                                  List<String> names, String created) {
+        String why = rebuild(appId, request, text, names);
+        if (why == null) return;
+        List<String> back = new ArrayList<>(names);
+        if (created != null) { back.remove(created); dropTable(appId, created); }
+        rebuild(appId, request, previous, back);
+        throw bad("No se aplicó (el script no se modificó): " + why);
+    }
+
+    private void dropTable(String appId, String name) {
+        for (Map<String, Object> t : tables.listTables(appId))
+            if (String.valueOf(t.get("name")).equalsIgnoreCase(name)) {
+                String id = String.valueOf(t.get("id"));
+                tables.deleteTable(id);
+                store.delete(appId, id);
+            }
+    }
+
+    /**
+     * Reapunta en las hojas los campos {@code {table, field}} de las tablas {@code from} (y, si se indica, solo de los
+     * campos {@code only}) a la tabla que devuelve {@code to(campo)}. Las expresiones que nombran esos campos no se
+     * reescriben: se avisa en {@code warnings}. Devuelve cuántos campos se reapuntaron.
+     */
+    private int repoint(String appId, Set<String> from, Set<String> only, java.util.function.Function<String, String> to, List<String> warnings) {
+        int total = 0;
+        for (Map<String, Object> sh : sheets.list(appId)) {
+            int[] n = {0};
+            Object objects = walkRepoint(sh.get("objects"), from, only, to, n, warnings, String.valueOf(sh.get("title")));
+            if (n[0] == 0) continue;
+            Map<String, Object> upd = new LinkedHashMap<>();
+            upd.put("title", sh.get("title"));
+            upd.put("description", sh.get("description"));
+            upd.put("objects", objects);
+            upd.put("props", sh.get("props"));
+            sheets.update(String.valueOf(sh.get("id")), upd);
+            total += n[0];
+        }
+        return total;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Object walkRepoint(Object o, Set<String> from, Set<String> only, java.util.function.Function<String, String> to,
+                                      int[] n, List<String> warnings, String sheet) {
+        if (o instanceof List<?> l) {
+            List<Object> out = new ArrayList<>();
+            for (Object x : l) out.add(walkRepoint(x, from, only, to, n, warnings, sheet));
+            return out;
+        }
+        if (!(o instanceof Map<?, ?> m)) return o;
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (var e : m.entrySet()) out.put(String.valueOf(e.getKey()), walkRepoint(e.getValue(), from, only, to, n, warnings, sheet));
+        String t = str(out.get("table")), f = str(out.get("field"));
+        if (t != null && f != null && from.contains(t) && (only == null || only.contains(f))) {
+            String dest = to.apply(f);
+            if (dest != null && !dest.equals(t)) { out.put("table", dest); n[0]++; }
+        } else if (t != null && from.contains(t) && out.get("expression") instanceof String ex && only != null
+                && only.stream().anyMatch(ex::contains)) {
+            warnings.add("Hoja «" + sheet + "»: una expresión usa campos comunes de «" + t + "» que ahora están en la tabla de enlace; revísala.");
+        }
+        return out;
     }
 
     /* ============================== Lienzo ============================== */
@@ -516,6 +744,9 @@ public class DataModelController {
         models.migrate(appId, doc, all); // una sola vez: asociaciones por nombre antiguas -> relaciones explícitas
         Set<String> linkNames = new LinkedHashSet<>(all.keySet());
         linkNames.removeAll(frames.keySet());
+        // Las tablas de enlace materializadas son tablas reales del script, pero se siguen mostrando como tablas de enlace.
+        for (Map<String, Object> lt : listOf(doc, "link_tables"))
+            if (Boolean.TRUE.equals(lt.get("materialized")) && frames.containsKey(str(lt.get("name")))) linkNames.add(str(lt.get("name")));
         return new Loaded(all, ids, linkNames, eff);
     }
 

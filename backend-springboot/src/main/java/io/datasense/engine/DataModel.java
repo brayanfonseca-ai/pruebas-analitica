@@ -92,7 +92,8 @@ public final class DataModel {
         Map<String, DataFrame> out = new LinkedHashMap<>(tables);
         for (Map<String, Object> lt : lts) {
             String name = String.valueOf(lt.get("name"));
-            if (out.containsKey(name)) continue;
+            // Una tabla de enlace materializada es una tabla real del script: nunca se genera al vuelo.
+            if (out.containsKey(name) || Boolean.TRUE.equals(lt.get("materialized"))) continue;
             DataFrame df = buildLinkTable(tables, lt);
             if (df != null) out.put(name, df);
         }

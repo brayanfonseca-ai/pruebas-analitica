@@ -70,12 +70,34 @@ por app, `app_id` + `doc_json`. El documento:
   campos de la fuente se unen con `|` y se comparan con la clave `%Key`).
 - `auto_overrides`: estado de una asociación automática por nombre (`inactive` o `deleted`; ausente = activa). Su id en la API
   es `auto~TablaMenor~TablaMayor~campo`. `by_link` indica qué tabla de enlace la sustituyó.
-- `link_tables`: solo la definición. Las filas (combinaciones distintas de `fields` en las tablas de origen, primera columna =
+- `link_tables` con `materialized: true` (las que se crean hoy): la tabla es real y vive en el script (ver «Llave compuesta y tabla
+  de enlace en el script»); guarda `tables`, `fields`, `keys` {hecho: `Pk_Link_<hecho>`}, `script_tab` y `drop_common_fields`.
+- `link_tables` sin `materialized` (apps anteriores, solo lectura compatible): solo la definición. Las filas (combinaciones distintas de `fields` en las tablas de origen, primera columna =
   clave `v1|v2|…`) se generan en cada consulta desde los datos actuales (`DataModel.buildLinkTable`), así una recarga no deja
   la tabla desfasada. Al crearla, las asociaciones automáticas de esos campos entre las fuentes (y entre la tabla de enlace y
   las fuentes) quedan `deleted`, y las relaciones fuente → dimensión pasan a salir de la tabla de enlace (su
   `link_redirect` guarda la tabla original; si dos quedan iguales, la repetida se desactiva). Quitar la tabla de enlace
   borra sus relaciones `link_table`, sus `auto_overrides` `by_link` y devuelve cada `link_redirect` a su tabla.
+
+### Llave compuesta y tabla de enlace en el script (como Qlik)
+- **Llave compuesta** (`POST /composite-key`): añade al script la pestaña `-- #pestaña Llave_<A>_<B>` con
+  `CREATE OR REPLACE TABLE A AS SELECT *, COALESCE(CAST(f1 AS VARCHAR), '') || '|' || … AS "%Key_<A>_<B>" FROM A;` (y lo mismo
+  para B), reconstruye las dos tablas (`ScriptController.buildScriptTables`) y guarda una versión del script. Las relaciones que
+  unían el par se sustituyen por UNA relación `A.%Key_<A>_<B> ↔ B.%Key_<A>_<B>` (`origin: composite`, con `script_tab`,
+  `source_fields_from/to` y las relaciones sustituidas en `replaced`). Los campos originales se conservan. Borrarla
+  (`DELETE /relations/{id}` o `DELETE /composite-key/{id}`) quita la pestaña, reconstruye las tablas y devuelve las relaciones.
+- **Tabla de enlace** (`POST /link-tables`, `{tables, fields?, name? = LINK_TABLE, drop_common_fields? = true}`): pestaña
+  `-- #pestaña Link_Table` con `CREATE TABLE LINK_TABLE AS SELECT DISTINCT <comunes unidos con |> AS "Pk_Link_<Ti>", <comunes> FROM Ti
+  UNION ALL BY NAME …` (uno por hecho) y, por hecho, `CREATE OR REPLACE TABLE Ti AS SELECT * EXCLUDE (<comunes>), <misma unión> AS
+  "Pk_Link_<Ti>" FROM Ti` (sin `EXCLUDE` con `drop_common_fields: false`). Cada hecho queda relacionado solo con la tabla de enlace
+  por su `Pk_Link`, las relaciones directas entre hechos por esos campos se suspenden (`suspended_by`) y las de las dimensiones
+  (p. ej. el calendario por fecha) pasan a la tabla de enlace (`link_redirect`). Los objetos de las hojas que usaban
+  `<hecho>.<común>` se reapuntan a `LINK_TABLE.<común>` (la respuesta trae `repointed_objects` y `warnings`).
+  Quitarla (`DELETE /link-tables/{name}`) borra la pestaña y la tabla, reconstruye los hechos, devuelve los objetos al hecho y
+  restaura las relaciones.
+- Si el script no se puede ejecutar, se reconstruye con el script anterior y la API responde 400: el script no cambia.
+- Límite: las tablas deben tener su sentencia `CREATE TABLE` en el script; si luego se renombra en Preparar datos un campo que
+  usa la llave, hay que volver a crearla.
 
 ### Cuando una tabla sale del modelo
 - **Borrada** (`DELETE /tables/{id}`, `DataController.deleteTable`) o **retirada por el script** (tablas huérfanas,
@@ -109,9 +131,9 @@ por app, `app_id` + `doc_json`. El documento:
 | `POST /relations/preview` | Cardinalidad y coincidencia sin guardar |
 | `POST /relations` | Crea (`from_table`, `from_field(s)`, `to_table`, `to_field(s)`, `active?`). 409 si ya existe |
 | `PUT /relations/{id}` | Campos y/o `active`. Cambiar los campos de una automática la convierte en explícita |
-| `DELETE /relations/{id}` | Borra la explícita; la automática queda `deleted`. Borrar una clave compuesta devuelve las asociaciones automáticas que sustituía |
-| `POST /composite-key` | `{left, right, fields?}` |
-| `POST /link-tables` · `DELETE /link-tables/{name}` | Crea / quita una tabla de enlace (`{tables, fields?, name?}`) |
+| `DELETE /relations/{id}` | Borra la explícita; la automática queda `deleted`. Borrar una clave compuesta quita su pestaña del script y devuelve las relaciones que sustituía |
+| `POST /composite-key` · `DELETE /composite-key/{relId}` | `{left, right, fields?}`: pestaña `Llave_<A>_<B>` con `%Key_<A>_<B>` en el script |
+| `POST /link-tables` · `DELETE /link-tables/{name}` | Crea / quita una tabla de enlace real del script (`{tables, fields?, name?, drop_common_fields?}`) |
 | `PUT /positions` | `{positions: {tabla: {x, y}}, zoom?}` (se fusiona) |
 
 Permisos: lectura con `apps:view`; escritura con `data:model` (`Permissions.java`). En el frontend el item y la edición
@@ -119,7 +141,7 @@ dependen de `data:import`. Duplicar o publicar la app copia el documento (`AppCo
 
 ## Paridad MCP
 `get_data_model`, `preview_relation`, `create_relation`, `update_relation`, `delete_relation`, `create_composite_key`,
-`create_link_table`, `delete_link_table`, `save_model_layout` en `mcp-server/src/tools/platform-tools.ts` (ver [10](./10-mcp.md)).
+`delete_composite_key`, `create_link_table`, `delete_link_table`, `save_model_layout` en `mcp-server/src/tools/platform-tools.ts` (ver [10](./10-mcp.md)).
 
 ## Archivos
 `frontend/js/app-modelo.js`, `frontend/css/modelado.css`, `frontend/js/api.js` (sección Modelado de datos),

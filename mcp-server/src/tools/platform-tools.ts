@@ -968,21 +968,31 @@ export const platformTools: ContextTool[] = [
   {
     name: "create_composite_key",
     title: "Crear clave compuesta",
-    description: "Resuelve una clave sintetica: une en UNA relacion con todos los campos las relaciones activas que ya hay entre dos tablas (o, con fields del mismo nombre en ambas, crea la clave con ellos; minimo 2 campos). POST /api/v1/apps/{appId}/data-model/composite-key.",
+    description: "Resuelve una clave sintetica como en Qlik: escribe en el script de carga una pestana 'Llave_<A>_<B>' con CREATE OR REPLACE TABLE A AS SELECT *, COALESCE(CAST(f1 AS VARCHAR),'') || '|' || ... AS \"%Key_<A>_<B>\" FROM A (y lo mismo para B), reconstruye las dos tablas y sustituye las relaciones que ya unen el par por UNA relacion A.%Key_<A>_<B> -> B.%Key_<A>_<B>. Los campos originales se conservan. Sin fields usa las relaciones activas del par; con fields (mismo nombre en ambas) los usa (minimo 2). Devuelve la relacion con key_field, script_tab y script. Se quita con delete_composite_key. POST /api/v1/apps/{appId}/data-model/composite-key.",
     inputShape: { ...appId, left: id("Tabla A."), right: id("Tabla B."), fields: z.array(z.string()).optional().describe("Campos comunes de la clave.") },
     handler: async (a) => toToolText(await post(`${A(a.appId)}/data-model/composite-key`, pick(a, ["left", "right", "fields"]))),
   },
   {
+    name: "delete_composite_key",
+    title: "Quitar clave compuesta",
+    description: "ACCION DESTRUCTIVA: quita una clave compuesta: borra su pestana 'Llave_<A>_<B>' del script, reconstruye las dos tablas sin el campo %Key y restaura las relaciones que habia unido. DELETE /api/v1/apps/{appId}/data-model/composite-key/{relId} (equivale a DELETE /relations/{relId}).",
+    inputShape: { ...appId, relId: id("Id de la relacion de la clave compuesta (get_data_model, origin composite).") },
+    handler: async (a) => toToolText(await del(`${A(a.appId)}/data-model/composite-key/${E(a.relId)}`)),
+  },
+  {
     name: "create_link_table",
     title: "Crear tabla de enlace",
-    description: "Crea una tabla de enlace (link table de Qlik) generada al vuelo con las combinaciones distintas de los campos comunes de las tablas indicadas y una clave %Key_<nombre> (valores unidos con |). Cada tabla de origen se relaciona con ella por la clave compuesta, se suspenden las relaciones directas entre ellas por esos campos (vuelven al quitar la tabla de enlace) y las demas tablas con esos campos se asocian con la tabla de enlace: desaparecen la clave sintetica y el bucle. {tables:[A,B,...], fields? (por defecto los comunes a todas), name? (por defecto Link_A_B)}. Devuelve {name, key, tables, fields, rows}. POST /api/v1/apps/{appId}/data-model/link-tables.",
-    inputShape: { ...appId, tables: z.array(z.string()).min(2).describe("Tablas de hechos a enlazar."), fields: z.array(z.string()).optional(), name: z.string().optional() },
-    handler: async (a) => toToolText(await post(`${A(a.appId)}/data-model/link-tables`, pick(a, ["tables", "fields", "name"]))),
+    description: "Crea una tabla de enlace (link table de Qlik) como tabla REAL del script de carga: pestana 'Link_Table' con CREATE TABLE <name> AS SELECT DISTINCT <comunes unidos con |> AS \"Pk_Link_<Ti>\", <comunes> FROM Ti UNION ALL BY NAME ... (uno por hecho) y, por hecho, CREATE OR REPLACE TABLE Ti AS SELECT * EXCLUDE (<comunes>), <misma union> AS \"Pk_Link_<Ti>\" FROM Ti. Con dropCommonFields=false (por defecto true, como Qlik) los hechos conservan los campos comunes (sin EXCLUDE). Cada hecho queda relacionado SOLO con la tabla de enlace por su Pk_Link_<Ti>; las relaciones directas entre hechos por esos campos se suspenden y las de dimensiones (p. ej. calendario por fecha) pasan a la tabla de enlace. Los objetos de hojas que usaban los campos comunes de los hechos se reapuntan a <name>.<campo>. {tables:[A,B,...], fields? (por defecto los comunes a todas), name? (por defecto LINK_TABLE), dropCommonFields?}. Devuelve {name, tables, fields, keys, script_tab, rows, script, repointed_objects, warnings}. POST /api/v1/apps/{appId}/data-model/link-tables.",
+    inputShape: {
+      ...appId, tables: z.array(z.string()).min(2).describe("Tablas de hechos a enlazar."), fields: z.array(z.string()).optional(), name: z.string().optional(),
+      dropCommonFields: z.boolean().optional().describe("Quitar los campos comunes de las tablas de hechos (por defecto true, como Qlik)."),
+    },
+    handler: async (a) => toToolText(await post(`${A(a.appId)}/data-model/link-tables`, { ...pick(a, ["tables", "fields", "name"]), drop_common_fields: a.dropCommonFields })),
   },
   {
     name: "delete_link_table",
     title: "Quitar tabla de enlace",
-    description: "ACCION DESTRUCTIVA: quita una tabla de enlace y sus relaciones; las relaciones que reemplazaba vuelven a activarse. DELETE /api/v1/apps/{appId}/data-model/link-tables/{name}.",
+    description: "ACCION DESTRUCTIVA: quita una tabla de enlace: borra su pestana del script, reconstruye los hechos (recuperan sus campos y pierden Pk_Link), elimina la tabla, reapunta los objetos de hojas al hecho original y reactiva las relaciones que reemplazaba. Tambien quita las tablas de enlace virtuales antiguas. DELETE /api/v1/apps/{appId}/data-model/link-tables/{name}.",
     inputShape: { ...appId, name: id("Nombre de la tabla de enlace.") },
     handler: async (a) => toToolText(await del(`${A(a.appId)}/data-model/link-tables/${E(a.name)}`)),
   },
@@ -2574,7 +2584,7 @@ export const platformTools: ContextTool[] = [
         .describe("Capsulas a cargar."),
     },
     handler: async (a) => toToolText(await post(`${A(a.appId)}/capsules/load`, {
-      capsules: a.capsules.map((c: { id: string; tableName?: string }) => (c.tableName ? { id: c.id, table_name: c.tableName } : { id: c.id })),
+      capsules: (a.capsules as { id: string; tableName?: string }[]).map((c) => (c.tableName ? { id: c.id, table_name: c.tableName } : { id: c.id })),
     })),
   },
   {

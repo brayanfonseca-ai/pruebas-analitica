@@ -347,7 +347,7 @@ export async function render(mount, ctx) {
   async function removeRel(r) {
     if (!canEdit) return;
     if (r.origin === "link") { dropLink(r.link_table); return; }
-    const yes = await confirmBox({ title: "Eliminar relación", message: `Se eliminará ${esc(relLabel(r))}.`, okLabel: "Eliminar", danger: true });
+    const yes = await confirmBox({ title: "Eliminar relación", message: `Se eliminará ${esc(relLabel(r))}.${r.script_tab ? ` También se quita la pestaña «${esc(r.script_tab)}» del script y vuelven las relaciones que reemplazaba.` : ""}`, okLabel: "Eliminar", danger: true });
     if (!yes) return;
     st.sel = null;
     await act(() => deleteRelation(appId, r.id), "Relación eliminada.");
@@ -426,7 +426,7 @@ export async function render(mount, ctx) {
     });
     side.querySelectorAll("[data-fix]").forEach((b) => b.addEventListener("click", () => {
       const k = synth[+b.dataset.i];
-      if (b.dataset.fix === "composite") act(() => createCompositeKey(appId, { left: k.left, right: k.right }), "Clave compuesta creada.");
+      if (b.dataset.fix === "composite") act(() => createCompositeKey(appId, { left: k.left, right: k.right }), `Llave compuesta creada en el script (pestaña Llave_${k.left}_${k.right}).`);
       else openLinkDialog([k.left, k.right]);
     }));
     side.querySelectorAll("[data-unlink]").forEach((b) => b.addEventListener("click", () => act(() => deleteRelation(appId, b.dataset.unlink), "Relación eliminada.")));
@@ -733,7 +733,7 @@ export async function render(mount, ctx) {
     });
     m.el.querySelector("#rfDel").addEventListener("click", async () => {
       if (r.origin === "link") { m.close(); dropLink(r.link_table); return; }
-      const yes = await confirmBox({ title: "Eliminar relación", message: `Se eliminará ${esc(relLabel(r))}.`, okLabel: "Eliminar", danger: true });
+      const yes = await confirmBox({ title: "Eliminar relación", message: `Se eliminará ${esc(relLabel(r))}.${r.script_tab ? ` También se quita la pestaña «${esc(r.script_tab)}» del script y vuelven las relaciones que reemplazaba.` : ""}`, okLabel: "Eliminar", danger: true });
       if (!yes) return;
       m.close();
       st.sel = null;
@@ -747,16 +747,15 @@ export async function render(mount, ctx) {
     const m = modal({
       title: "Crear tabla de enlace",
       wide: true,
-      body: `<div class="mdl-dlg"><p class="mdl-muted">Como en Qlik, la tabla de enlace guarda las combinaciones de los campos comunes de dos o más tablas de hechos (p. ej. ventas y presupuesto por fecha y producto) con una clave <code>%Key</code>. Cada tabla se relaciona con ella y las dimensiones se asocian con la tabla de enlace: desaparecen la clave sintética y el bucle.</p>
+      body: `<div class="mdl-dlg"><p class="mdl-muted">Como en Qlik, se crea en el script (pestaña <code>Link_Table</code>) una tabla real con las combinaciones de los campos comunes de las tablas de hechos (p. ej. ventas y presupuesto por fecha y sucursal). Cada hecho recibe su clave <code>Pk_Link_&lt;tabla&gt;</code> y se relaciona solo con la tabla de enlace; las dimensiones (p. ej. el calendario) pasan a colgar de ella: desaparecen la clave sintética y el bucle.</p>
         <div class="mdl-pick">${ts.map((t) => `<label><input type="checkbox" value="${esc(t.name)}" ${pre.includes(t.name) ? "checked" : ""}/> ${esc(t.name)} <small>${num(t.rows)} filas</small></label>`).join("")}</div>
         <div id="ltCommon"></div>
-        <label class="mdl-lbl">Nombre<input type="text" id="ltName" maxlength="60"/></label></div>`,
+        <label class="mdl-lbl">Nombre<input type="text" id="ltName" maxlength="60" placeholder="LINK_TABLE"/></label>
+        <label class="mdl-opt"><input type="checkbox" id="ltDrop" checked/> Quitar los campos comunes de las tablas de hechos (como Qlik)</label></div>`,
       actions: `<button type="button" class="q-btn" data-x>Cancelar</button><button type="button" class="q-btn primary" id="ltOk" disabled>Crear tabla de enlace</button>`,
     });
     const ok = m.el.querySelector("#ltOk");
     const nameIn = m.el.querySelector("#ltName");
-    let touched = false;
-    nameIn.addEventListener("input", () => { touched = true; });
     const chosen = () => [...m.el.querySelectorAll(".mdl-pick input:checked")].map((i) => i.value);
     const refresh = () => {
       const c = chosen();
@@ -766,21 +765,23 @@ export async function render(mount, ctx) {
         ? `<p class="mdl-muted">Marca al menos dos tablas.</p>`
         : common.length ? `<p>Campos comunes: ${common.map((f) => `<code>${esc(f)}</code>`).join(" ")}</p>`
           : `<p class="cfg-err">Esas tablas no tienen campos con el mismo nombre.</p>`;
-      if (!touched) nameIn.value = c.length >= 2 ? `Link_${c.join("_")}`.slice(0, 60) : "";
       ok.disabled = !(c.length >= 2 && common.length);
     };
     m.el.querySelectorAll(".mdl-pick input").forEach((i) => i.addEventListener("change", refresh));
     refresh();
     ok.addEventListener("click", async () => {
       ok.disabled = true;
-      const res = await act(() => createLinkTable(appId, { tables: chosen(), name: nameIn.value.trim() || undefined }), "Tabla de enlace creada.");
+      const drop = m.el.querySelector("#ltDrop").checked;
+      const res = await act(() => createLinkTable(appId, { tables: chosen(), name: nameIn.value.trim() || undefined, drop_common_fields: drop }),
+        "Tabla de enlace creada en el script (pestaña Link_Table).");
+      (res?.warnings || []).forEach((w) => toast(w));
       // La tabla de enlace pasa a ser el centro del modelo: se reorganiza el lienzo para que las líneas no crucen tarjetas.
       if (res) { m.close(); await arrange(); } else ok.disabled = false;
     });
   }
 
   async function dropLink(name) {
-    const yes = await confirmBox({ title: "Quitar tabla de enlace", message: `Se quitará «${esc(name)}» y sus relaciones; las asociaciones que reemplazaba vuelven a activarse.`, okLabel: "Quitar", danger: true });
+    const yes = await confirmBox({ title: "Quitar tabla de enlace", message: `Se quitará «${esc(name)}» y su pestaña del script; las tablas de hechos recuperan sus campos y las relaciones que reemplazaba vuelven a activarse.`, okLabel: "Quitar", danger: true });
     if (yes) await act(() => deleteLinkTable(appId, name), "Tabla de enlace quitada.");
   }
 

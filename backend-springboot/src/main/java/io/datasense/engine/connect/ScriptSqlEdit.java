@@ -1174,6 +1174,27 @@ public final class ScriptSqlEdit {
         return crlf ? out.replace("\n", "\r\n") : out;
     }
 
+    private static final Pattern TAB_LINE = Pattern.compile("(?m)^[ \\t]*--[ \\t]*#pesta[ñn]a[ \\t]*(.*?)[ \\t]*$");
+    /** ¿Hay en el script una pestaña con ese nombre (sin distinguir mayúsculas)? */
+    public static boolean hasTab(String script, String tab) {
+        Matcher m = TAB_LINE.matcher(script.replace("\r\n", "\n"));
+        while (m.find()) if (m.group(1).equalsIgnoreCase(tab)) return true;
+        return false;
+    }
+    /** Quita la pestaña (de su línea {@code -- #pestaña} a la siguiente pestaña o al final); el resto no cambia. */
+    public static String removeTab(String script, String tab) {
+        boolean crlf = script.contains("\r\n");
+        String s = script.replace("\r\n", "\n");
+        Matcher m = TAB_LINE.matcher(s);
+        int a = -1, b = s.length();
+        while (m.find()) {
+            if (a >= 0) { b = m.start(); break; }
+            if (m.group(1).equalsIgnoreCase(tab)) a = m.start();
+        }
+        if (a < 0) return script;
+        String out = (s.substring(0, a).stripTrailing() + "\n\n" + s.substring(b)).strip() + "\n";
+        return crlf ? out.replace("\n", "\r\n") : out;
+    }
     /* ---- tablas enteras: duplicar, referenciar, renombrar, eliminar (menú «⋮» de la tabla) ---- */
 
     /** Texto del bloque de la tabla: su {@code CREATE TABLE} y los {@code CREATE OR REPLACE} que lo siguen; null si no tiene. */
