@@ -142,7 +142,7 @@ public class SpaceController {
         if (name == null) throw bad("El espacio necesita un nombre.");
         if (name.length() > 120) throw bad("El nombre del espacio es demasiado largo (máximo 120).");
         if (!type.equals(SpaceRepository.SHARED) && !type.equals(SpaceRepository.MANAGED)) throw bad("type debe ser «shared» (compartido) o «managed» (gestionado).");
-        if (SpaceRepository.MANAGED.equals(type) && !me.isAdmin()) throw forbidden("Solo un administrador puede crear espacios gestionados.");
+        if (SpaceRepository.MANAGED.equals(type) && !me.isAdmin() && !me.has(Permissions.PUBLISH)) throw forbidden("Crear espacios gestionados (producción) requiere el permiso «Publicación» (apps:publish).");
         if (!me.isAdmin() && !me.has(Permissions.APPS_CREATE)) throw forbidden("Crear espacios requiere el permiso «Crear aplicaciones» (apps:create).");
         if (spaces.findByName(name).isPresent()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un espacio llamado «" + name + "».");
         SpaceRow s = spaces.create(name, type, str(body.get("description")), me.id());

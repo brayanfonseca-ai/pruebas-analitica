@@ -19,6 +19,8 @@ if (!authService.isAuthenticated()) location.replace("index.html");
 const main = document.getElementById("main");
 const isAdmin = () => authService.can("users:manage");
 const canCreateShared = () => isAdmin() || authService.can("charts:edit");
+// Crear espacios gestionados (producción): el administrador o quien tenga el permiso «Publicación» (apps:publish).
+const canCreateManaged = () => isAdmin() || authService.can("apps:publish");
 
 export const ROLES_BY_TYPE = {
   shared: ["manage", "edit", "view"],
@@ -90,7 +92,7 @@ function listView() {
       : `<div class="cfg-card cn-empty"><div class="cn-empty-ic">${svg("spaces")}</div><p>${st.spaces.some((s) => s.type === type) && q
         ? "Ningún espacio coincide con la búsqueda."
         : type === "shared" ? "No perteneces a ningún espacio compartido. Crea uno para trabajar en equipo."
-          : isAdmin() ? "No hay espacios gestionados. Crea uno para publicar apps en producción." : "No tienes acceso a ningún espacio gestionado."}</p></div>`;
+          : canCreateManaged() ? "No hay espacios gestionados. Crea uno para publicar apps en producción." : "No tienes acceso a ningún espacio gestionado."}</p></div>`;
     return `<section class="cn-group" style="margin-bottom:22px">
       <h2 class="cn-group-h">${esc(TYPE_INFO[type].title)}<em>${items.length}</em></h2>${body}</section>`;
   };
@@ -164,7 +166,7 @@ function spaceFormModal(space) {
         <label>Tipo
           <select id="sType" ${editing ? 'disabled title="El tipo no se cambia después de crear el espacio"' : ""}>
             <option value="shared" ${space?.type !== "managed" ? "selected" : ""}>Compartido (desarrollo)</option>
-            <option value="managed" ${space?.type === "managed" ? "selected" : ""} ${!editing && !isAdmin() ? "disabled" : ""}>Gestionado (producción)${!editing && !isAdmin() ? " · solo administradores" : ""}</option>
+            <option value="managed" ${space?.type === "managed" ? "selected" : ""} ${!editing && !canCreateManaged() ? "disabled" : ""}>Gestionado (producción)${!editing && !canCreateManaged() ? " · necesita permiso de Publicación" : ""}</option>
           </select>
           <small id="sTypeHint"></small></label>
         <label>Descripción<input id="sDesc" type="text" value="${esc(space?.description || "")}" placeholder="Para qué sirve (opcional)" autocomplete="off" /></label>

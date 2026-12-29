@@ -89,7 +89,7 @@ public final class Permissions {
             d(APPS_CREATE, "apps", "crear", "bajo", "Crear aplicaciones", "Crear aplicaciones nuevas (nacen en etapa Personal)."),
             d(APPS_EDIT, "apps", "editar", "medio", "Editar aplicaciones", "Renombrar, cambiar la descripción y organizar en colecciones."),
             d(APPS_DELETE, "apps", "eliminar", "alto", "Eliminar aplicaciones", "Borrar aplicaciones completas con sus datos y hojas."),
-            d(PUBLISH, "apps", "publicar", "alto", "Publicar aplicaciones", "Pasar una app a Producción o sacarla, y modificar lo que ya está publicado."),
+            d(PUBLISH, "apps", "publicar", "alto", "Publicación", "Crear espacios de Producción, publicar apps en ellos (y sacarlas), y modificar lo que ya está publicado."),
 
             d(SHEETS_CREATE, "sheets", "crear", "bajo", "Crear hojas", "Hojas nuevas, plantillas y «De archivo a tablero»."),
             d(SHEETS_EDIT, "sheets", "editar", "medio", "Editar hojas y gráficos", "Cambiar objetos, gráficos, filtros y diseño de las hojas."),

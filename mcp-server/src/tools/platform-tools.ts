@@ -2336,7 +2336,7 @@ export const platformTools: ContextTool[] = [
     name: "create_space",
     title: "Crear espacio",
     description:
-      "Crea un espacio y te hace su dueño. type=shared: cualquiera con apps:create. type=managed: solo administradores. Nombre unico. " +
+      "Crea un espacio y te hace su dueño. type=shared: cualquiera con apps:create. type=managed (produccion): el administrador o quien tenga el permiso de Publicacion (apps:publish). Nombre unico. " +
       "{name, type (shared|managed), description?}. Devuelve el espacio. POST /api/v1/spaces.",
     inputShape: {
       name: id("Nombre del espacio (unico)."),
