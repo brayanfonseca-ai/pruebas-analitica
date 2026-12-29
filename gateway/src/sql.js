@@ -142,7 +142,7 @@ async function browse(conn, cfg) {
   const pool = await connect(conn, cfg);
   try {
     const r = await pool.request().query(
-      "SELECT TOP 1000 TABLE_SCHEMA AS s, TABLE_NAME AS n, TABLE_TYPE AS t FROM INFORMATION_SCHEMA.TABLES " +
+      "SELECT TOP 100000 TABLE_SCHEMA AS s, TABLE_NAME AS n, TABLE_TYPE AS t FROM INFORMATION_SCHEMA.TABLES " +
       "WHERE TABLE_SCHEMA NOT IN ('sys','INFORMATION_SCHEMA') ORDER BY TABLE_SCHEMA, TABLE_NAME");
     return { items: r.recordset.map((x) => ({ name: `${x.s}.${x.n}`, type: x.t === 'VIEW' ? 'VIEW' : 'TABLE' })) };
   } finally { await pool.close().catch(() => {}); }

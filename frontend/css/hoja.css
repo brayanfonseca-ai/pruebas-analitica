@@ -873,7 +873,7 @@
 @container (max-height: 120px) { .ho-ghost { justify-content: center; padding-top: 0; } }
 @container (max-height: 80px) { .ho-ghost span, .ho-ghost small { display: none; } }
 @container (max-width: 120px) { .ho-ghost em { display: none; } }
-.ho-obj.pushing { border-style: dashed !important; border-color: var(--q-green) !important; }
+.ho-obj.ho-no-fit { border-style: dashed !important; border-color: #A12D36 !important; box-shadow: 0 0 0 1px #A12D36 !important; }
 .ho-obj.drop-into { border-color: #216477 !important; box-shadow: 0 0 0 3px rgba(33, 100, 119,.35) !important; background: rgba(33, 100, 119,.04); }
 
 /* Contenido adaptable: el objeto es el «contenedor de consulta» de sus propios textos y estados vacíos. */

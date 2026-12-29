@@ -27,7 +27,7 @@ import {
   esc, fmt, limitIdx,
 } from "./hoja-render.js";
 import { TEMPLATES, TEMPLATE_CATEGORIES, GRID_COLS, GRID_ROWS, layoutThumb } from "./hoja-templates.js";
-import { findPlacement, pushDown, isFree, bottomOf } from "./hoja-layout.js";
+import { findPlacement, isFree, bottomOf } from "./hoja-layout.js";
 import {
   isContainer, ensureContainer, findChild, addChild, removeChildFrom, matrixSize, containerPropsHtml, wireContainerProps, renderContainerBody,
 } from "./hoja-containers.js";
@@ -2072,11 +2072,14 @@ export async function render(mount, ctx) {
         const under = document.elementsFromPoint(ev.clientX, ev.clientY).map((x) => x.closest?.(".ho-obj:not(.ho-child)")).find((x) => x && x.dataset.id !== id && isContainer(objById(x.dataset.id)?.type));
         if (under) { intoId = under.dataset.id; under.classList.add("drop-into"); }
       }
-      pushed = intoId ? new Map() : pushDown(st.sheet.objects, id, r, { maxRows: MAX_ROWS });
+      // Los demas objetos nunca se mueven: si la posicion pedida choca, se marca como no valida y al soltar se descarta.
+      pushed = new Map();
+      const fits = !!intoId || isFree(r, st.sheet.objects, { cols: cols(), maxRows: MAX_ROWS, ignoreId: id });
       previewPush();
       placeEl(el, r);
-      el.classList.toggle("pushing", pushed.size > 0);
-      el.querySelector(".ho-obj-size").textContent = intoId ? "Soltar dentro del contenedor" : `(${r.x},${r.y}) ${r.w} x ${r.h}${pushed.size ? ` · empuja ${pushed.size}` : ""}`;
+      el.classList.toggle("pushing", false);
+      el.classList.toggle("ho-no-fit", !fits);
+      el.querySelector(".ho-obj-size").textContent = intoId ? "Soltar dentro del contenedor" : (fits ? `(${r.x},${r.y}) ${r.w} x ${r.h}` : "No cabe aqui (choca con otro objeto)");
     };
     // Vista previa de los objetos que bajan para dejar sitio.
     const previewPush = () => {
@@ -2099,14 +2102,20 @@ export async function render(mount, ctx) {
         moveIntoContainer(id, intoId, containerAt(els.get(intoId), objById(intoId), lastEv.clientX, lastEv.clientY, null));
         return;
       }
-      if (cand.x !== start.x || cand.y !== start.y || cand.w !== start.w || cand.h !== start.h) {
+      const changed = cand.x !== start.x || cand.y !== start.y || cand.w !== start.w || cand.h !== start.h;
+      const fitsFinal = isFree(cand, st.sheet.objects, { cols: cols(), maxRows: MAX_ROWS, ignoreId: id });
+      if (changed && fitsFinal) {
         pushHistory();
         Object.assign(obj, cand);
-        pushed.forEach((p, oid) => { const o = objById(oid); if (o) Object.assign(o, p); });
-        if (bottomOf(st.sheet.objects) > baseRows() && !st.sheet.props.extend) { st.sheet.props.extend = true; status("La hoja se amplió hacia abajo para dar sitio."); }
+        if (bottomOf(st.sheet.objects) > baseRows() && !st.sheet.props.extend) { st.sheet.props.extend = true; status("La hoja se amplio hacia abajo para dar sitio."); }
         relayout();
         scheduleSave();
-      } else { pushed = new Map(); previewPush(); placeEl(el, obj); }
+      } else {
+        // No cabe (choca con otro) o no hubo cambio: nada se mueve, el objeto vuelve a su sitio.
+        if (changed && !fitsFinal) status("Ahi no cabe: choca con otro objeto. Hazlo mas pequeno o muevelo a un hueco libre.");
+        el.classList.remove("ho-no-fit");
+        placeEl(el, obj);
+      }
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
