@@ -11,6 +11,7 @@
 
 import * as api from "./api.js";
 import { svg } from "./hub-nav.js";
+import { authService } from "./auth-service.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -265,8 +266,10 @@ export function openConnectionWizard(appId, host, onCreated, opts = {}) {
 
   function renderPick(filter = "") {
     const q = filter.trim().toLowerCase();
+    // Los conectores en «Vista previa» (sin ejecutor real) solo los ve el administrador; el resto de roles ve solo los activos.
+    const showPreview = authService.current()?.role === "admin";
     const sections = PROVIDERS.map((p) => {
-      const vis = p.items.map(connectorById).filter((c) => c && (!q || c.name.toLowerCase().includes(q) || p.label.toLowerCase().includes(q)));
+      const vis = p.items.map(connectorById).filter((c) => c && (showPreview || isReady(c.id)) && (!q || c.name.toLowerCase().includes(q) || p.label.toLowerCase().includes(q)));
       if (!vis.length) return "";
       return `<section class="cn-prov" style="--cn-c:${p.color}">
         <header class="cn-prov-h"><span class="cn-prov-dot"></span><strong>${esc(p.label)}</strong><small>${esc(p.hint)}</small></header>

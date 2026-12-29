@@ -295,17 +295,26 @@ async function gatewayAction(g, act, btn) {
 
 /* =======================  CATÁLOGO  ======================= */
 function catalogView() {
-  return `<p class="cfg-hint cn-cat-hint">Elige un conector para crear una conexión. Los marcados <i class="cn-badge ready">Disponible</i> se conectan de verdad;
+  // Los conectores en «Vista previa» (sin ejecutor real) solo los ve el administrador; el resto de roles ve solo los activos.
+  const showPreview = authService.current()?.role === "admin";
+  const intro = showPreview
+    ? `<p class="cfg-hint cn-cat-hint">Elige un conector para crear una conexión. Los marcados <i class="cn-badge ready">Disponible</i> se conectan de verdad;
     los de <i class="cn-badge soon">Vista previa</i> guardan la configuración pero aún no abren la conexión (verás un aviso claro, nunca un resultado falso).</p>`
-    + PROVIDERS.map((p) => `
+    : `<p class="cfg-hint cn-cat-hint">Elige un conector para crear una conexión.</p>`;
+  return intro
+    + PROVIDERS.map((p) => {
+      const items = p.items.map(connectorById).filter(Boolean).filter((c) => showPreview || isReady(c.id));
+      if (!items.length) return "";
+      return `
     <section class="cn-prov cn-prov-big" style="--cn-c:${p.color}">
       <header class="cn-prov-h"><span class="cn-prov-dot"></span><strong>${esc(p.label)}</strong><small>${esc(p.hint)}</small></header>
-      <div class="cn-tiles">${p.items.map(connectorById).filter(Boolean).map((c) => `
+      <div class="cn-tiles">${items.map((c) => `
         <button type="button" class="cn-pick" data-new="${c.id}">
           ${connectorTile(c.id)}
           <span class="cn-pick-t"><b>${esc(c.name)}</b><i class="cn-badge ${isReady(c.id) ? "ready" : "soon"}">${isReady(c.id) ? "Disponible" : "Vista previa"}</i></span>
         </button>`).join("")}</div>
-    </section>`).join("");
+    </section>`;
+    }).join("");
 }
 
 /* =======================  CONECTAR UN AGENTE  ======================= */
