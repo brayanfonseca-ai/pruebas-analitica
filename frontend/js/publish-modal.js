@@ -52,8 +52,36 @@ export async function openPublishModal(app, { onDone } = {}) {
   $("#pbLoad").hidden = true;
   const body = $("#pbBody"); body.hidden = false;
   if (!spaces.length) {
-    body.innerHTML = `<div class="cfg-callout">No tienes ningún <strong>espacio gestionado</strong> donde puedas publicar. Pide a un administrador que cree uno
-      y te dé el rol <em>Publicar</em> o <em>Gestionar</em>.</div>`;
+    // Si la persona puede publicar (apps:publish) pero aún no tiene un espacio de producción, lo crea aquí mismo y publica en él.
+    const canCreate = authService.can("apps:publish") || authService.can("users:manage");
+    if (!canCreate) {
+      body.innerHTML = `<div class="cfg-callout">No tienes ningún <strong>espacio gestionado</strong> donde puedas publicar. Pide a un administrador el permiso
+        <em>Publicación</em>, o que te dé el rol <em>Publicar</em> o <em>Gestionar</em> en un espacio de producción.</div>`;
+      return m;
+    }
+    body.innerHTML = `
+      <div class="cfg-callout">Aún no tienes un <strong>espacio de producción</strong>. Crea uno ahora y publica «${esc(app.name)}» en él; quedarás como su dueño.</div>
+      <div class="cfg-form">
+        <label>Nombre del espacio de producción<input id="pbNewSpace" type="text" value="Producción" autocomplete="off" /></label>
+        <label>Nombre de la copia publicada<input id="pbNewName" type="text" value="${esc(app.name)}" autocomplete="off" /></label>
+      </div>`;
+    const go = $("#pbGo"); go.disabled = false; go.textContent = "Crear espacio y publicar";
+    go.addEventListener("click", async () => {
+      $("#pbErr").hidden = true;
+      const spaceName = ($("#pbNewSpace")?.value || "").trim();
+      const copyName = ($("#pbNewName")?.value || app.name).trim();
+      if (!spaceName) { showErr($("#pbErr"), "Escribe el nombre del espacio de producción."); return; }
+      go.disabled = true; go.textContent = "Creando y publicando…";
+      try {
+        const space = await api.createSpace({ name: spaceName, type: "managed", description: "Espacio de producción." });
+        const payload = { space_id: space.id, mode: "new" };
+        if (copyName && copyName !== app.name) payload.name = copyName;
+        const published = await api.publishApp(app.id, payload);
+        toast(`«${app.name}» publicada en «${spaceName}»${published?.publish_version ? ` · v${published.publish_version}` : ""}.`);
+        m.close();
+        if (onDone) onDone(published);
+      } catch (e) { showErr($("#pbErr"), e.message); go.disabled = false; go.textContent = "Crear espacio y publicar"; }
+    });
     return m;
   }
   const st = { space: spaces[0].id, mode: "new", target: "" };
