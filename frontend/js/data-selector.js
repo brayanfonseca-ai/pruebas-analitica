@@ -64,7 +64,11 @@ export function openDataSelector(conn, host) {
       Object.assign(st, { database: s.database || st.database, object: s.object || "", target: s.target || "", query: s.query || "", useQuery: !!s.useQuery && !!s.query, limit: s.limit || st.limit });
       if (okMode) st.mode = s.mode;
       restored = true;
-      if (st.object) st.picked.add(st.object);       // lo último que se eligió vuelve marcado
+      // Con explorador (Athena, SQL Server…) NO se marca sola la última tabla vista: el usuario debe marcar con la
+      // casilla lo que quiere cargar. Antes se auto-marcaba y previsualizar una tabla equivalía a cargarla, así
+      // que una carga arrastraba tablas ajenas (p. ej. una analítica vieja). Sin explorador (tabla escrita a mano)
+      // sí se conserva, porque ahí no hay casillas y la tabla escrita es la que se carga.
+      if (st.object && !canBrowse) st.picked.add(st.object);
     }
   } catch {}
 
