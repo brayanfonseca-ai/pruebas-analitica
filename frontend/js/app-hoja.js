@@ -39,7 +39,8 @@ const CHART_TYPES = [...BASE_TYPES.filter((t) => t.group !== "ml"), ...ML_TYPE_D
 const GROUPS = BASE_GROUPS.some((g) => g.key === "ml") ? BASE_GROUPS
   : [BASE_GROUPS[0], { key: "ml", label: "Machine Learning" }, ...BASE_GROUPS.slice(1)];
 const getType = (type) => baseGetType(type) || ML_TYPE_DEFS.find((d) => d.type === type) || EXT_TYPES.find((d) => d.type === type) || null;
-import { EXT_TYPES, loadExtensionTypes, renderExtension } from "./extension-runtime.js";
+import { EXT_TYPES, loadExtensionTypes, renderExtension, loadModule } from "./extension-runtime.js";
+import { renderExtensionProps } from "./extension-props.js";
 import { mountEstrellita } from "./estrellita.js";
 import { openExprStudio } from "./expr-studio.js";
 import { evalTextExpr } from "./text-expr.js";
@@ -3195,6 +3196,7 @@ export async function render(mount, ctx) {
       ${sec("datos", "Datos", datos)}
       ${sec("ordenar", "Ordenar", ordenar)}
       ${sec("modulos", "Módulos adicionales", modulos)}
+      ${def.render === "extension" ? sec("extprops", "Opciones de la extensión", `<div id="hoExtProps"><p class="ho-p-hint">Cargando opciones…</p></div>`) : ""}
       ${sec("aspecto", "Aspecto", aspecto)}`;
 
     wireObjectProps(pane, obj, def);
@@ -3300,6 +3302,20 @@ export async function render(mount, ctx) {
     if (def.ml) wireMlDatos(pane, obj);
     if (DASH_TYPES.has(obj.type)) wireDashPanel(pane, obj, def, dashHost);
     if (isContainer(obj.type)) wireContainerProps(pane, obj, containerHelpers(obj));
+    // Extensiones: su panel de propiedades (definition) se interpreta y se muestra en «Opciones de la extensión».
+    // Cada cambio se guarda en props.extProps (por ref) y repinta el objeto, sin tocar el resto del panel.
+    if (def.render === "extension" && def.ext) {
+      const host = pane.querySelector("#hoExtProps");
+      if (host) {
+        loadModule(def.ext).then((mod) => {
+          if (!pane.isConnected) return;
+          renderExtensionProps(host, mod, obj.props, () => {
+            updateObjProps(obj, () => {}, { rerender: false, history: true });
+            clearTimeout(host._extT); host._extT = setTimeout(() => renderContent(obj), 200);
+          });
+        }).catch((e) => { host.innerHTML = `<p class="ho-p-hint err">No se pudieron cargar las opciones: ${esc(e.message)}</p>`; });
+      }
+    }
     pane.querySelector("[data-up-parent]")?.addEventListener("click", (e) => select(e.currentTarget.dataset.upParent));
 
     // Datos
