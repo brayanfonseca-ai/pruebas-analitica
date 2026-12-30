@@ -13,6 +13,12 @@ services:
     image: postgres:16-alpine
     container_name: protheo-postgres
     restart: unless-stopped
+    # Logs con tope: máximo 3 archivos de 10 MB por contenedor. Sin esto crecen sin límite y llenan el disco.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       POSTGRES_DB: protheo
       POSTGRES_USER: protheo                               # dueño del esquema (migraciones)
@@ -48,6 +54,12 @@ services:
     image: protheo:latest
     container_name: protheo
     restart: unless-stopped
+    # Logs con tope: máximo 3 archivos de 10 MB. Sin esto crecen sin límite y llenan el disco.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       db-migrate:
         condition: service_completed_successfully
