@@ -1353,6 +1353,13 @@ export async function render(mount, ctx) {
         return "No había un script que aplicar.";
       }
       const script = action.script;
+      // Barrera: el asistente a veces devuelve el EJEMPLO del prompt sin rellenar (placeholders como
+      // 'nombre_de_la_conexión', 'conexión' o 'archivo.csv'). Un script así no apunta a ninguna conexión real:
+      // ejecutarlo mete bloques fantasma al modelo y falla con TABLE_NOT_FOUND. No se aplica ni se ejecuta.
+      const placeholder = /\bnombre_de_la_conexi|lib:\/\/\s*(nombre_de_la_conexi|conexi[oó]n)\s*\/|read_file\(\s*'lib:\/\/conexi[oó]n\/archivo\.csv'|USE\s+CONNECTION\s+'nombre'|\/archivo\.csv'/i;
+      if (placeholder.test(script)) {
+        return "El asistente devolvió un script de ejemplo sin rellenar (usa marcadores como «nombre_de_la_conexión» o «archivo.csv» en lugar de una conexión real). No lo apliqué. Pídele que lo rehaga usando el nombre exacto de tu conexión y tus tablas, o cárgalas desde «Seleccionar datos».";
+      }
       const current = getCode();
       const hasContent = (current && current.trim().length > 0) || dirty;
       let feedback;

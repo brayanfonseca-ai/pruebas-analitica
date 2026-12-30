@@ -89,7 +89,17 @@ public class ScriptController {
             // Los campos calculados no vienen de la fuente: se reflejan aparte en el bloque #calculados.
             java.util.Set<String> calcNames = new java.util.HashSet<>();
             calcFields.list(tableId).forEach(d -> calcNames.add(d.name()));
-            DataFrame df = io.datasense.engine.CalculatedFields.without(store.load(appId, (String) row.get("id")), calcNames);
+            // Una tabla registrada puede no tener datos en disco si su carga falló a medias (p. ej. la fuente
+            // ya no existe en el origen). No se puede generar su bloque: se deja anotada y se sigue, en vez de
+            // romper con 500 toda la generación del script.
+            DataFrame df;
+            try {
+                df = io.datasense.engine.CalculatedFields.without(store.load(appId, (String) row.get("id")), calcNames);
+            } catch (RuntimeException ex) {
+                sb.append("-- La tabla [").append(name).append("] está registrada pero no tiene datos cargados")
+                  .append(" (su última carga no se completó). Vuelve a cargarla o retírala del modelo.\n\n");
+                continue;
+            }
             Map<String, Object> src = sources.get(tableId);
             if (src != null && "capsule".equals(src.get("connector"))) {
                 // Tabla alimentada por una cápsula: cada recarga trae su versión más reciente.

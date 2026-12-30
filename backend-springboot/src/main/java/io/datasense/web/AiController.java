@@ -160,6 +160,10 @@ public class AiController {
                   FROM ( consulta que se envía a la conexión ) AS origen
                   WHERE col1 IS NOT NULL;
                 o FROM read_file('lib://conexión/archivo.csv'). Antes de las tablas de una conexión: USE CONNECTION 'nombre';
+                OBLIGATORIO: usa SIEMPRE el nombre REAL de la conexión y de las tablas/archivos que ves en el contexto.
+                NUNCA dejes marcadores de ejemplo como 'nombre_de_la_conexión', 'conexión', 'nombre' o 'archivo.csv' en el
+                script que emites en el bloque DS_ACTION: eso produce un script que no carga nada. Si no conoces el nombre
+                exacto de la conexión o del archivo, NO emitas el bloque apply-script; pídeselo al usuario en prosa.
                 Secciones: -- #pestaña Nombre. Campos con espacios o tildes entre comillas dobles. Una columna comentada con -- no se carga.
                 Medidas y dimensiones también en SQL: SUM(x), COUNT(DISTINCT x), COUNT(*) FILTER (WHERE …), CASE WHEN … END.""";
         return run(system, "Perfil de datos cargado (JSON):\n", body, Mode.MODELAR);
